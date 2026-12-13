@@ -23,7 +23,7 @@ export async function POST(request: Request) {
       {
         configured: false,
         error:
-          "Password reset email delivery is not configured yet. Configure RESEND_API_KEY and EMAIL_FROM in your deployment environment, or ask a VASTRA Store Administrator for assistance.",
+          "Password reset email delivery is not configured yet. Configure RESEND_API_KEY and EMAIL_FROM in your deployment environment, or ask a MANHAR Store Administrator for assistance.",
       },
       { status: 503 }
     )

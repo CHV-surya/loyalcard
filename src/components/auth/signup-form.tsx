@@ -24,7 +24,7 @@ export function SignupForm() {
               Admin-Provisioned Store Access
             </p>
             <p className="text-xs leading-relaxed text-[#5B6662]">
-              For store security, VASTRA Admin and Staff accounts cannot be
+              For store security, MANHAR Admin and Staff accounts cannot be
               created through public signup. Ask your Store Administrator to
               provision your team credentials from Store Settings.
             </p>

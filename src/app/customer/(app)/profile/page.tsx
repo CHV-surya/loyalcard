@@ -79,7 +79,7 @@ export default function CustomerProfilePage() {
 
   const handleSignOut = async () => {
     await logout()
-    vastraToast.success("Signed out", "See you soon at VASTRA.")
+    vastraToast.success("Signed out", "See you soon at MANHAR.")
     router.push(ROUTES.customer.welcome)
     router.refresh()
   }
@@ -329,7 +329,7 @@ export default function CustomerProfilePage() {
       <ConfirmModal
         open={confirmSignOut}
         onOpenChange={setConfirmSignOut}
-        title="Log out of VASTRA Circle?"
+        title="Log out of MANHAR Circle?"
         description="You can sign back in anytime with your registered mobile number or email."
         confirmLabel="Log Out"
         variant="destructive"

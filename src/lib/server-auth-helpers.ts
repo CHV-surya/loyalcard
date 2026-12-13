@@ -66,7 +66,7 @@ export async function ensureStoreRolesAndSettings(): Promise<{
         code: "admin",
         name: "Store Administrator",
         description:
-          "Full access to VASTRA store administration, staff management, campaigns, reports, and settings.",
+          "Full access to MANHAR store administration, staff management, campaigns, reports, and settings.",
         permissions: [...ROLE_PERMISSIONS.admin],
       },
       {

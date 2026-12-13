@@ -52,7 +52,7 @@ export function TopRewardsCard({ rewards }: TopRewardsCardProps) {
             Top Rewards
           </h2>
           <p className="mt-0.5 text-xs text-[#5B6662]">
-            Most frequently redeemed VASTRA loyalty privileges
+            Most frequently redeemed MANHAR loyalty privileges
           </p>
         </div>
 
@@ -94,7 +94,7 @@ export function TopRewardsCard({ rewards }: TopRewardsCardProps) {
             compact
             icon={<Gift className="size-5" />}
             title="No rewards match this status"
-            description="Select another status filter to view active VASTRA privileges."
+            description="Select another status filter to view active MANHAR privileges."
           />
         ) : (
           <table className="w-full min-w-[460px] text-left text-sm">

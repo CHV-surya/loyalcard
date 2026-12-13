@@ -91,7 +91,7 @@ export function ResetPasswordForm() {
             Password successfully reset
           </h2>
           <p className="text-sm text-[#5B6662]">
-            Your VASTRA credentials have been updated. Return to sign in.
+            Your MANHAR credentials have been updated. Return to sign in.
           </p>
         </div>
         <Button

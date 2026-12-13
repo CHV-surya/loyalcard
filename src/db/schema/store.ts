@@ -14,7 +14,7 @@ import {
 import { users } from "./auth"
 
 /**
- * 16. Store Settings & Loyalty Configuration (single-store VASTRA flagship config)
+ * 16. Store Settings & Loyalty Configuration (single-store MANHAR flagship config)
  */
 export const storeSettings = pgTable(
   "store_settings",
@@ -25,13 +25,13 @@ export const storeSettings = pgTable(
       .default("vastra_flagship"),
     storeName: varchar("store_name", { length: 120 })
       .notNull()
-      .default("VASTRA"),
+      .default("MANHAR"),
     tagline: varchar("tagline", { length: 160 })
       .notNull()
       .default("Style. Loyalty. Rewards."),
     storeTitle: varchar("store_title", { length: 160 })
       .notNull()
-      .default("VASTRA Atelier & Flagship"),
+      .default("MANHAR Atelier & Flagship"),
     location: varchar("location", { length: 255 })
       .notNull()
       .default("Flagship Boutique, Indiranagar, Bengaluru"),
@@ -43,7 +43,7 @@ export const storeSettings = pgTable(
       .default("+91 80 4128 9400"),
     supportEmail: varchar("support_email", { length: 160 })
       .notNull()
-      .default("concierge@vastraatelier.in"),
+      .default("concierge@manharatelier.in"),
     stampsPerPurchase: integer("stamps_per_purchase").notNull().default(1),
     stampsPerCard: integer("stamps_per_card").notNull().default(8),
     completionRewardTitle: varchar("completion_reward_title", { length: 160 })
@@ -57,7 +57,7 @@ export const storeSettings = pgTable(
       .default(true),
     birthdayTitle: varchar("birthday_title", { length: 160 })
       .notNull()
-      .default("Happy Birthday from VASTRA Atelier!"),
+      .default("Happy Birthday from MANHAR Atelier!"),
     birthdayMessage: text("birthday_message")
       .notNull()
       .default(

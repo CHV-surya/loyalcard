@@ -181,7 +181,7 @@ export function ScanStampView() {
       <PageHeader
         eyebrow={`${BRAND.name} Flagship Counter · Loyalty Terminal`}
         title="Scan & Stamp"
-        description="Scan a customer's VASTRA membership QR or enter their Membership ID to verify loyalty status and issue a purchase stamp."
+        description="Scan a customer's MANHAR membership QR or enter their Membership ID to verify loyalty status and issue a purchase stamp."
         actions={
           <Link
             href={ROUTES.customer.card}

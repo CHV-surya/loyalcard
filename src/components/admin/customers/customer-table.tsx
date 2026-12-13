@@ -147,7 +147,7 @@ export function CustomerTable({
         }
         description={
           totalUnfilteredCount === 0
-            ? "Add your first VASTRA Atelier Circle member to begin tracking visits and loyalty progress."
+            ? "Add your first MANHAR Atelier Circle member to begin tracking visits and loyalty progress."
             : "Try adjusting your search query, status, registration date, or segment filter."
         }
         action={

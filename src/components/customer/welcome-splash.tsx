@@ -112,7 +112,7 @@ export function WelcomeSplash() {
             "h-12 w-full rounded-xl border-[#F8F5EC]/25 bg-transparent text-sm text-[#F8F5EC] hover:border-[#D9AD52] hover:bg-[#022B20] hover:text-[#F8F5EC]"
           )}
         >
-          Join VASTRA Circle
+          Join MANHAR Circle
         </Link>
 
         <p className="pt-1 text-center text-[11px] text-[#F8F5EC]/55">

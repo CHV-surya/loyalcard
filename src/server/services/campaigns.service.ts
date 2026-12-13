@@ -349,7 +349,7 @@ export const campaignsService = {
 
       const grantBonusStamp = settings?.birthdayGrantBonusStamp ?? true
       const title =
-        settings?.birthdayTitle ?? "Happy Birthday from VASTRA Atelier!"
+        settings?.birthdayTitle ?? "Happy Birthday from MANHAR Atelier!"
       const message =
         settings?.birthdayMessage ??
         "Wishing you a joyful birthday month. Visit our flagship boutique for a complimentary artisanal silk care gift and celebrate in style."
@@ -434,7 +434,7 @@ export const campaignsService = {
               : message.slice(0, 110),
             details: `${message}${
               bonusStampAwarded
-                ? " We also credited +1 complimentary Birthday Bonus Stamp to your VASTRA digital loyalty card!"
+                ? " We also credited +1 complimentary Birthday Bonus Stamp to your MANHAR digital loyalty card!"
                 : ""
             }`,
             actionLabel: bonusStampAwarded

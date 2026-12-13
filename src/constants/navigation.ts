@@ -26,7 +26,7 @@ export const ADMIN_NAV_ITEMS: NavItem[] = [
     title: "Customers",
     href: ROUTES.admin.customers,
     icon: Users,
-    description: "Manage VASTRA loyalty members",
+    description: "Manage MANHAR loyalty members",
   },
   {
     title: "Scan & Stamp",
@@ -65,7 +65,7 @@ export const ADMIN_NAV_ITEMS: NavItem[] = [
     title: "Store Settings",
     href: ROUTES.admin.settings,
     icon: Settings,
-    description: "VASTRA boutique details, roles, and stamp rules",
+    description: "MANHAR boutique details, roles, and stamp rules",
     adminOnly: true,
   },
 ]
@@ -115,6 +115,6 @@ export function getAdminPageMeta(pathname: string): {
 
   return {
     title: matched?.title ?? "Store Portal",
-    description: matched?.description ?? "VASTRA Digital Loyalty Platform",
+    description: matched?.description ?? "MANHAR Digital Loyalty Platform",
   }
 }

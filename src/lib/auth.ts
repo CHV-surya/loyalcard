@@ -84,7 +84,7 @@ const isProd = process.env.NODE_ENV === "production"
 const useHttpsCookies = isProd && resolveBaseUrl().startsWith("https://")
 
 export const auth = betterAuth({
-  appName: "VASTRA Digital Loyalty",
+  appName: "MANHAR Digital Loyalty",
   baseURL: resolveBaseUrl(),
   secret: resolveSecret(),
   trustedOrigins: resolveTrustedOrigins(),
@@ -109,7 +109,7 @@ export const auth = betterAuth({
     async sendResetPassword({ user, url }) {
       await sendPasswordResetEmail({
         to: user.email,
-        userName: user.name || "VASTRA Member",
+        userName: user.name || "MANHAR Member",
         resetUrl: url,
       })
     },
@@ -192,7 +192,7 @@ export const auth = betterAuth({
     user: {
       create: {
         before: async (user) => {
-          const cleanName = (user.name || "").trim() || "VASTRA Member"
+          const cleanName = (user.name || "").trim() || "MANHAR Member"
           return {
             data: {
               ...user,

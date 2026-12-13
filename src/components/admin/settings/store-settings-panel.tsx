@@ -20,11 +20,11 @@ interface StoreSettingsFormState {
 }
 
 const EMPTY_STATE: StoreSettingsFormState = {
-  storeTitle: "VASTRA Atelier & Flagship",
+  storeTitle: "MANHAR Atelier & Flagship",
   location: "Flagship Boutique, Indiranagar, Bengaluru",
   hours: "10:30 AM – 8:30 PM · Open All Days",
   supportPhone: "+91 80 4128 9400",
-  supportEmail: "concierge@vastraatelier.in",
+  supportEmail: "concierge@manharatelier.in",
   stampsPerPurchase: 1,
   stampsPerCard: 8,
   completionRewardTitle: "1 Free Signature Linen Shirt",

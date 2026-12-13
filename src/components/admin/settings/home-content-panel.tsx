@@ -258,7 +258,7 @@ export function HomeContentPanel() {
         open={open}
         onOpenChange={setOpen}
         title="Add Customer Home Highlight"
-        description="Published items appear live in the VASTRA Customer Mobile App."
+        description="Published items appear live in the MANHAR Customer Mobile App."
         className="max-h-[90vh] overflow-y-auto rounded-2xl border border-[#E5DFCF] bg-white p-6 shadow-vastra-lg sm:max-w-lg"
       >
         <form onSubmit={(e) => void handleCreate(e)} className="space-y-4">

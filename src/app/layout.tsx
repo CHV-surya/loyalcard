@@ -24,7 +24,7 @@ export const metadata: Metadata = {
     template: `%s | ${BRAND.name}`,
   },
   description:
-    "VASTRA Digital Loyalty & Customer Retention Platform. Digital loyalty cards, stamps, exclusive rewards, and personalized retail experiences.",
+    "MANHAR Digital Loyalty & Customer Retention Platform. Digital loyalty cards, stamps, exclusive rewards, and personalized retail experiences.",
 }
 
 export const viewport: Viewport = {

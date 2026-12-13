@@ -6,7 +6,7 @@ import { RequireStoreGuard } from "@/components/auth/server-route-guards"
 export const metadata: Metadata = {
   title: {
     default: "Store Admin",
-    template: "%s · Store Admin | VASTRA",
+    template: "%s · Store Admin | MANHAR",
   },
 }
 

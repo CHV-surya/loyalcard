@@ -141,8 +141,8 @@ export async function mintEligibleVouchersInTx(
           category: "loyalty_updates",
           categoryLabel: "Reward Unlocked",
           title: `New Reward Voucher Ready: ${reward.name}`,
-          preview: `Use code ${voucher.voucherCode} at VASTRA Flagship before ${voucher.expiryDate}.`,
-          details: `Congratulations! Reaching ${reward.requiredStamps} stamps unlocked ${reward.name}. Present voucher code ${voucher.voucherCode} at the VASTRA billing counter to redeem.`,
+          preview: `Use code ${voucher.voucherCode} at MANHAR Flagship before ${voucher.expiryDate}.`,
+          details: `Congratulations! Reaching ${reward.requiredStamps} stamps unlocked ${reward.name}. Present voucher code ${voucher.voucherCode} at the MANHAR billing counter to redeem.`,
           actionLabel: "View Voucher",
           actionHref: "/customer/rewards",
           isRead: false,
@@ -387,9 +387,9 @@ export const loyaltyTransactionService = {
             categoryLabel: "Loyalty Update",
             title: cardCompleted
               ? `Reward Unlocked: ${completionRewardTitle}!`
-              : `Stamp #${newStamps} Added to Your VASTRA Card`,
+              : `Stamp #${newStamps} Added to Your MANHAR Card`,
             preview: cardCompleted
-              ? `You completed all ${membership.stampsPerCard} stamps at VASTRA Flagship!`
+              ? `You completed all ${membership.stampsPerCard} stamps at MANHAR Flagship!`
               : `You now have ${newStamps}/${membership.stampsPerCard} stamps — ${remaining} more ${
                   remaining === 1 ? "purchase" : "purchases"
                 } to unlock ${completionRewardTitle}.`,
@@ -565,7 +565,7 @@ export const loyaltyTransactionService = {
             title: `Reward Redeemed: ${voucher.rewardNameSnapshot}`,
             preview: shouldResetCycle
               ? `Voucher ${voucher.voucherCode} redeemed! A fresh ${membership.stampsPerCard}-stamp loyalty card cycle has started.`
-              : `Voucher ${voucher.voucherCode} was redeemed at VASTRA Flagship.`,
+              : `Voucher ${voucher.voucherCode} was redeemed at MANHAR Flagship.`,
             details: `Thank you for redeeming ${voucher.rewardNameSnapshot} (${voucher.voucherCode}) with ${params.staffName} (${redemptionCode}).${
               shouldResetCycle
                 ? ` Your completed ${membership.stampsPerCard}-stamp cycle has been reset to 0/${membership.stampsPerCard} while all historical visits and redemptions remain preserved.`

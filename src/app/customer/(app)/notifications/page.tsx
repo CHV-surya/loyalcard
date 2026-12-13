@@ -159,7 +159,7 @@ export default function CustomerNotificationsPage() {
           title="No notifications here"
           description={
             unreadOnly
-              ? "You've read all updates in this category. New VASTRA alerts will appear here."
+              ? "You've read all updates in this category. New MANHAR alerts will appear here."
               : "No announcements in this category right now."
           }
           action={

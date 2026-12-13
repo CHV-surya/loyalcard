@@ -75,13 +75,13 @@ export function VastraLogo({
             strokeOpacity="0.55"
           />
           <path
-            d="M8.5 9.2L14 19.8L19.5 9.2"
+            d="M9 18.2V10.6L14 15.2L19 10.6V18.2"
             stroke="currentColor"
             strokeWidth="2"
             strokeLinecap="round"
             strokeLinejoin="round"
           />
-          <circle cx="14" cy="7.2" r="1.35" fill="currentColor" />
+          <circle cx="14" cy="7.2" r="1.2" fill="currentColor" />
         </svg>
       </div>
 

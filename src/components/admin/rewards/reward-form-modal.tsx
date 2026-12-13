@@ -92,7 +92,7 @@ export function RewardFormModal({
             status: "active",
             imagePreset: "linen-shirt",
             termsText:
-              "Valid exclusively at VASTRA Flagship Boutique.\nPresent your unique voucher code at checkout.",
+              "Valid exclusively at MANHAR Flagship Boutique.\nPresent your unique voucher code at checkout.",
           },
   })
 
@@ -176,7 +176,7 @@ export function RewardFormModal({
             : values.imagePreset,
         customImageDataUrl:
           values.imagePreset === "custom" ? customImageDataUrl : undefined,
-        terms: terms.length > 0 ? terms : ["Valid at VASTRA Flagship Boutique."],
+        terms: terms.length > 0 ? terms : ["Valid at MANHAR Flagship Boutique."],
       },
       reward?.id
     )
@@ -190,8 +190,8 @@ export function RewardFormModal({
       title={isEdit ? "Edit Reward Configuration" : "Create Loyalty Reward"}
       description={
         isEdit
-          ? "Update stamp threshold, validity, availability, or artwork for this VASTRA reward."
-          : "Configure a new loyalty privilege for VASTRA Atelier Circle patrons."
+          ? "Update stamp threshold, validity, availability, or artwork for this MANHAR reward."
+          : "Configure a new loyalty privilege for MANHAR Atelier Circle patrons."
       }
       className="max-h-[90vh] max-w-[calc(100%-2rem)] overflow-y-auto rounded-2xl border border-[#E5DFCF] bg-white p-6 shadow-vastra-lg sm:max-w-2xl"
     >
@@ -300,7 +300,7 @@ export function RewardFormModal({
 
         <FormInput
           label="Short Subtitle"
-          placeholder="e.g. Complete all 8 stamps on your VASTRA loyalty card"
+          placeholder="e.g. Complete all 8 stamps on your MANHAR loyalty card"
           error={errors.subtitle?.message}
           required
           {...register("subtitle")}

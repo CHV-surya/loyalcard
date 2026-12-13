@@ -19,7 +19,7 @@ export function Spinner({
 }
 
 export function LoadingState({
-  title = "Loading VASTRA...",
+  title = "Loading MANHAR...",
   description = "Preparing your workspace experience.",
   className,
 }: {

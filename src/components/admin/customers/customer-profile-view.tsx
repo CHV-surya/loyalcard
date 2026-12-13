@@ -116,7 +116,7 @@ export function CustomerProfileView({ customerId }: CustomerProfileViewProps) {
         <EmptyState
           icon={<User className="size-6" />}
           title="Customer not found"
-          description="This customer profile may have been deleted or does not exist in your current VASTRA workspace."
+          description="This customer profile may have been deleted or does not exist in your current MANHAR workspace."
           action={
             <Link
               href={ROUTES.admin.customers}
@@ -349,7 +349,7 @@ export function CustomerProfileView({ customerId }: CustomerProfileViewProps) {
           <div className="flex items-start justify-between gap-3">
             <div>
               <p className="text-[11px] font-semibold tracking-[0.16em] text-[#063D2E] uppercase">
-                VASTRA Atelier Circle
+                MANHAR Atelier Circle
               </p>
               <h2 className="mt-0.5 font-serif text-xl font-semibold text-[#1C2321]">
                 Loyalty Information
@@ -673,7 +673,7 @@ export function CustomerProfileView({ customerId }: CustomerProfileViewProps) {
                           {rw.voucherCode}
                         </td>
                         <td className="px-3 py-3 text-xs text-[#5B6662]">
-                          {rw.staffName ?? "VASTRA Staff"}
+                          {rw.staffName ?? "MANHAR Staff"}
                         </td>
                         <td className="px-3 py-3 text-center text-xs font-medium text-[#5B6662] tabular-nums">
                           {rw.stampsUsed}

@@ -98,7 +98,7 @@ export async function GET(request: Request) {
       birthdayGrants: grantRows.map((g) =>
         mapBirthdayGrantToDto({
           grant: g,
-          customerName: g.customer?.fullName ?? "VASTRA Member",
+          customerName: g.customer?.fullName ?? "MANHAR Member",
           membershipCode: g.membership?.membershipCode ?? "VST-0000",
         })
       ),

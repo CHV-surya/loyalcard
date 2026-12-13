@@ -69,7 +69,7 @@ export function CustomerVerificationPanel({
           icon={<ScanLine className="size-6" />}
           badge="Step 1 · Identify Patron"
           title="Waiting for Customer Verification"
-          description="Scan a patron's VASTRA QR pass using the camera or enter their Membership ID to verify loyalty status before issuing a stamp."
+          description="Scan a patron's MANHAR QR pass using the camera or enter their Membership ID to verify loyalty status before issuing a stamp."
         />
       </SurfaceCard>
     )

@@ -13,7 +13,7 @@ import { parseVastraQrPayload } from "@/lib/qr-utils"
 import { mapCustomerToDto } from "@/server/mappers"
 
 const validateQrSchema = z.object({
-  payload: z.string().trim().min(1, "Enter or scan a VASTRA membership ID"),
+  payload: z.string().trim().min(1, "Enter or scan a MANHAR membership ID"),
   mode: z.enum(["qr", "manual"]).default("qr"),
 })
 
@@ -53,7 +53,7 @@ export async function POST(request: Request) {
     if (!membership?.customer || membership.customer.isArchived) {
       return NextResponse.json(
         {
-          error: `No active VASTRA member found for "${membershipCode}".`,
+          error: `No active MANHAR member found for "${membershipCode}".`,
         },
         { status: 404 }
       )

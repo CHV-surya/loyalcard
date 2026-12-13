@@ -25,7 +25,7 @@ interface SessionProfilePayload {
 
 const UNAUTHENTICATED_STORE_USER: StoreUser = {
   id: "",
-  name: "VASTRA Team",
+  name: "MANHAR Team",
   email: "",
   role: "staff",
   designation: "Store Associate",
@@ -123,7 +123,7 @@ export function StoreAuthProvider({ children }: { children: React.ReactNode }) {
     const displayName =
       (sessionUser as { fullName?: string }).fullName ||
       sessionUser.name ||
-      "VASTRA Team"
+      "MANHAR Team"
 
     return {
       id: sessionUser.id,

@@ -77,7 +77,7 @@ export default function VastraPortalPage() {
                   Store Admin Dashboard
                 </h2>
                 <p className="mt-2 text-sm leading-relaxed text-[#5B6662]">
-                  Responsive web workspace for the VASTRA store owner and
+                  Responsive web workspace for the MANHAR store owner and
                   associates, with Admin & Staff role support, collapsible
                   sidebar navigation, and store notification center.
                 </p>
@@ -138,7 +138,7 @@ export default function VastraPortalPage() {
                   Customer Application
                 </h2>
                 <p className="mt-2 text-sm leading-relaxed text-[#F8F5EC]/78">
-                  Native-feeling mobile experience for VASTRA patrons featuring
+                  Native-feeling mobile experience for MANHAR patrons featuring
                   a welcome splash, digital stamp card with counter QR pass,
                   reward privileges, alerts, and member profile.
                 </p>

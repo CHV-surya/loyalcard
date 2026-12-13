@@ -17,7 +17,7 @@ function GuardLoadingFallback({ compact = false }: { compact?: boolean }) {
       <div className="flex flex-col items-center gap-3 text-center">
         <div className="size-8 animate-spin rounded-full border-2 border-[#063D2E]/20 border-t-[#063D2E]" />
         <p className="text-xs font-medium tracking-wider text-[#063D2E]/70 uppercase">
-          Verifying VASTRA session…
+          Verifying MANHAR session…
         </p>
       </div>
     </div>

@@ -81,7 +81,7 @@ export function AdminPlaceholderPage({
             icon={icon}
             badge="Ready for Phase 2 Integration"
             title={`${title} Module`}
-            description={`This clean placeholder confirms routing, responsive layout, and VASTRA branding for ${title}. Business workflows and live data connections will be implemented in the next phase.`}
+            description={`This clean placeholder confirms routing, responsive layout, and MANHAR branding for ${title}. Business workflows and live data connections will be implemented in the next phase.`}
             action={
               <div className="flex flex-wrap items-center justify-center gap-3">
                 <Link

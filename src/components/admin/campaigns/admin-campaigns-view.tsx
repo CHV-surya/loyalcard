@@ -136,7 +136,7 @@ export function AdminCampaignsView() {
       <PageHeader
         eyebrow={`${BRAND.name} Flagship · Patron Engagement`}
         title="Campaigns & Notifications"
-        description="Segment VASTRA patrons, launch in-app collection announcements, manage birthday rewards, and track in-app read engagement."
+        description="Segment MANHAR patrons, launch in-app collection announcements, manage birthday rewards, and track in-app read engagement."
         actions={
           <>
             <Link

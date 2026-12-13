@@ -34,7 +34,7 @@ export function UserProfileMenu() {
     await logout()
     vastraToast.success(
       "Signed out",
-      "Your VASTRA Store Portal session has been securely ended."
+      "Your MANHAR Store Portal session has been securely ended."
     )
     router.push(ROUTES.auth.login)
     router.refresh()
@@ -127,7 +127,7 @@ export function UserProfileMenu() {
       <ConfirmModal
         open={confirmSignOut}
         onOpenChange={setConfirmSignOut}
-        title="Sign out of VASTRA?"
+        title="Sign out of MANHAR?"
         description="Your server session will be invalidated and you will be returned to the Store Sign In screen."
         confirmLabel="Sign Out"
         variant="destructive"

@@ -44,7 +44,7 @@ export function RewardRedemptionHistoryTable({
             Reward Redemption History
           </h2>
           <p className="mt-0.5 text-xs text-[#5B6662]">
-            Preserved history of all redeemed VASTRA vouchers and staff verifications
+            Preserved history of all redeemed MANHAR vouchers and staff verifications
           </p>
         </div>
 

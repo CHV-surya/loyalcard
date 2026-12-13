@@ -12,7 +12,7 @@ export default function SignupPage() {
   return (
     <AuthShell
       title="Store team access"
-      subtitle="VASTRA Admin & Staff accounts are provisioned by your Store Administrator."
+      subtitle="MANHAR Admin & Staff accounts are provisioned by your Store Administrator."
       footer={
         <>
           Already have store credentials?{" "}

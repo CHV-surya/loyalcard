@@ -12,7 +12,7 @@ export default function ResetPasswordPage() {
   return (
     <AuthShell
       title="Create a new password"
-      subtitle="Choose a strong password for your VASTRA store account."
+      subtitle="Choose a strong password for your MANHAR store account."
       footer={
         <>
           Return to{" "}

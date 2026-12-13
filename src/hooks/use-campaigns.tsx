@@ -23,7 +23,7 @@ export function notifyCampaignsRefresh() {
 
 const DEFAULT_BIRTHDAY_CONFIG: BirthdayCampaignConfig = {
   enabled: true,
-  title: "Happy Birthday from VASTRA Atelier!",
+  title: "Happy Birthday from MANHAR Atelier!",
   message:
     "Wishing you a joyful birthday month. Visit our flagship boutique for a complimentary artisanal silk care gift and celebrate in style.",
   rewardHighlight: "Complimentary Silk Care Gift + Optional 1 Bonus Stamp",

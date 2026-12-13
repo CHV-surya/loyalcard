@@ -12,7 +12,7 @@ export default function LoginPage() {
   return (
     <AuthShell
       title="Welcome back"
-      subtitle="Sign in to access the VASTRA Store Admin dashboard."
+      subtitle="Sign in to access the MANHAR Store Admin dashboard."
       footer={
         <>
           New team member?{" "}

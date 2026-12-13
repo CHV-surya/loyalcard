@@ -388,7 +388,7 @@ export function useCustomerWallet() {
     () => ({
       membershipId: customer.memberCode,
       qrPayload: `vastra:member:${customer.memberCode}`,
-      programName: "VASTRA Atelier Circle",
+      programName: "MANHAR Atelier Circle",
       customerName: customer.name,
       tier: customer.tier,
       stampsCollected: 0,

@@ -369,7 +369,7 @@ export const dashboardService = {
         customerInitials: getInitials(p.fullName),
         memberCode: p.loyaltyMembership?.membershipCode ?? "VST-NEW",
         type: "registration" as const,
-        summary: `Joined VASTRA Atelier Circle (${dbTierToUi(p.loyaltyMembership?.tier)} Tier)`,
+        summary: `Joined MANHAR Atelier Circle (${dbTierToUi(p.loyaltyMembership?.tier)} Tier)`,
         timestamp: toRelativeTimestamp(p.createdAt),
         status: "new" as const,
       })),

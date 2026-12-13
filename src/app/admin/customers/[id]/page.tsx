@@ -26,7 +26,7 @@ export default function AdminCustomerDetailPage({
       fallback={
         <LoadingState
           title="Loading customer profile..."
-          description="Retrieving VASTRA patron details and activity."
+          description="Retrieving MANHAR patron details and activity."
         />
       }
     >

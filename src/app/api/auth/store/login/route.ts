@@ -68,7 +68,7 @@ export async function POST(request: Request) {
       return NextResponse.json(
         {
           error:
-            "This account has been deactivated. Contact your VASTRA Store Administrator.",
+            "This account has been deactivated. Contact your MANHAR Store Administrator.",
         },
         { status: 403 }
       )

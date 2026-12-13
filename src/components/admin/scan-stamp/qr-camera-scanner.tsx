@@ -266,7 +266,7 @@ export function QrCameraScanner({
             </div>
 
             <div className="absolute bottom-3 left-1/2 -translate-x-1/2 rounded-full bg-[#022B20]/85 px-3.5 py-1 text-[11px] font-medium text-[#F8F5EC] backdrop-blur-xs">
-              Align VASTRA member QR inside frame
+              Align MANHAR member QR inside frame
             </div>
           </>
         ) : status === "requesting" ? (
@@ -301,7 +301,7 @@ export function QrCameraScanner({
               </p>
               <p className="text-xs leading-relaxed text-[#F8F5EC]/75">
                 {errorMessage ??
-                  "Launch your device camera to scan a patron's VASTRA QR pass (vastra:member:VST-XXXX)."}
+                  "Launch your device camera to scan a patron's MANHAR QR pass (vastra:member:VST-XXXX)."}
               </p>
             </div>
           </div>

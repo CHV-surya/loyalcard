@@ -32,7 +32,7 @@ export function AdminHeader({ onOpenMobileMenu }: AdminHeaderProps) {
           <Menu className="size-4 text-[#063D2E]" />
         </Button>
 
-        {/* Compact VASTRA mark on mobile/tablet where sidebar is hidden */}
+        {/* Compact MANHAR mark on mobile/tablet where sidebar is hidden */}
         <div className="lg:hidden">
           <VastraLogo variant="dark" size="sm" iconOnly />
         </div>

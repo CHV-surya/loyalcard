@@ -36,7 +36,7 @@ export function RewardDefinitionsGrid({
       <EmptyState
         icon={<Gift className="size-6" />}
         title="No loyalty rewards configured"
-        description="Create your first VASTRA loyalty reward to start issuing vouchers when patrons hit stamp milestones."
+        description="Create your first MANHAR loyalty reward to start issuing vouchers when patrons hit stamp milestones."
         action={
           <Button size="sm" onClick={onCreateNew}>
             Create First Reward

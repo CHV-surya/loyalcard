@@ -19,7 +19,7 @@ export default function AdminSettingsPage() {
         <PageHeader
           eyebrow="Admin Exclusive"
           title="Store Settings & Access Control"
-          description="Manage VASTRA flagship configuration, Admin/Staff credentials, and safe data migration into Neon PostgreSQL."
+          description="Manage MANHAR flagship configuration, Admin/Staff credentials, and safe data migration into Neon PostgreSQL."
           actions={
             <StatusBadge tone="gold">
               <ShieldCheck className="size-3.5" />

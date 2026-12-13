@@ -69,7 +69,7 @@ export function DashboardFilters({
     setCustomModalOpen(false)
     vastraToast.info(
       "Custom date range applied",
-      `Showing VASTRA metrics from ${draftFrom} to ${draftTo}.`
+      `Showing MANHAR metrics from ${draftFrom} to ${draftTo}.`
     )
   }
 
@@ -165,7 +165,7 @@ export function DashboardFilters({
         open={customModalOpen}
         onOpenChange={setCustomModalOpen}
         title="Select Custom Date Range"
-        description="Filter VASTRA loyalty metrics, visits, and redemptions across a specific period."
+        description="Filter MANHAR loyalty metrics, visits, and redemptions across a specific period."
         footer={
           <>
             <Button

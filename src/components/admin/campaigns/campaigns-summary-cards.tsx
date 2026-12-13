@@ -29,7 +29,7 @@ export function CampaignsSummaryCards({
     {
       title: "Total Campaigns",
       value: total,
-      subtext: "All VASTRA retention initiatives",
+      subtext: "All MANHAR retention initiatives",
       icon: Megaphone,
       iconBg: "bg-[#F8F5EC] text-[#063D2E] border-[#E5DFCF]",
     },

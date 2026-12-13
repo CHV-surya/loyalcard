@@ -89,7 +89,7 @@ export async function POST(request: Request) {
     return NextResponse.json({
       voucher: mapVoucherToDto({
         voucher: found,
-        customerName: found.customer?.fullName ?? "VASTRA Member",
+        customerName: found.customer?.fullName ?? "MANHAR Member",
         membershipCode: found.membership?.membershipCode ?? "VST-0000",
         redemption: found.redemption,
       }),

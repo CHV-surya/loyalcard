@@ -26,7 +26,7 @@ export function CustomerSummaryCards({ customers }: CustomerSummaryCardsProps) {
     {
       title: "Active Customers",
       value: stats.active.toLocaleString("en-IN"),
-      subtext: `${activePct}% of registered VASTRA members`,
+      subtext: `${activePct}% of registered MANHAR members`,
       icon: UserCheck,
       iconClasses: "bg-[#E7F3EE] text-[#063D2E] border-[#063D2E]/15",
     },

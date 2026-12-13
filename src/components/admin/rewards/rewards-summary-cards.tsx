@@ -27,7 +27,7 @@ export function RewardsSummaryCards({
     {
       title: "Active Rewards",
       value: `${activeRewardsCount} / ${definitions.length}`,
-      subtext: "Configured VASTRA loyalty privileges",
+      subtext: "Configured MANHAR loyalty privileges",
       icon: Gift,
       iconBg: "bg-[#F8F5EC] text-[#063D2E] border-[#E5DFCF]",
     },

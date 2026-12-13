@@ -79,7 +79,7 @@ export async function GET(request: Request) {
 
     const membership = membershipRows[0]
     const settings = settingsRows[0]
-    const storeTitle = settings?.storeTitle ?? "VASTRA Atelier & Flagship"
+    const storeTitle = settings?.storeTitle ?? "MANHAR Atelier & Flagship"
     const completionRewardTitle =
       settings?.completionRewardTitle ?? "1 Free Signature Linen Shirt"
 
@@ -128,7 +128,7 @@ export async function GET(request: Request) {
     const loyaltyCard: CustomerLoyaltyCard = {
       membershipId: membership?.membershipCode ?? profile.membershipCode,
       qrPayload: membership?.qrPayload ?? profile.qrPayload,
-      programName: "VASTRA Atelier Circle",
+      programName: "MANHAR Atelier Circle",
       customerName: profile.fullName,
       tier: dbTierToUi(membership?.tier ?? profile.tier),
       stampsCollected,
@@ -157,17 +157,17 @@ export async function GET(request: Request) {
         subtitle: def?.subtitle ?? `Unlocked at ${v.requiredStampsSnapshot} stamps`,
         description:
           def?.description ??
-          `Present voucher code ${v.voucherCode} at the VASTRA Flagship counter to redeem this privilege.`,
+          `Present voucher code ${v.voucherCode} at the MANHAR Flagship counter to redeem this privilege.`,
         category: dbRewardCategoryToUi(v.rewardCategorySnapshot),
         stampsRequired: v.requiredStampsSnapshot,
         status: "available",
         expiryText: `Expires ${formatIsoDate(v.expiryDate)}`,
-        unlockGuide: `Eligible now! Show voucher code ${v.voucherCode} to your VASTRA associate at the billing counter before ${formatIsoDate(v.expiryDate)}.`,
+        unlockGuide: `Eligible now! Show voucher code ${v.voucherCode} to your MANHAR associate at the billing counter before ${formatIsoDate(v.expiryDate)}.`,
         voucherCode: v.voucherCode,
         terms: Array.isArray(def?.terms)
           ? def.terms
           : [
-              "Present this unique voucher code at the VASTRA Flagship counter.",
+              "Present this unique voucher code at the MANHAR Flagship counter.",
               "Single-use voucher; cannot be redeemed more than once.",
             ],
       }
@@ -242,7 +242,7 @@ export async function GET(request: Request) {
             {
               id: `vis-enroll-${profile.id}`,
               date: formatIsoDate(profile.registrationDate),
-              purchaseSummary: "Joined VASTRA Atelier Circle",
+              purchaseSummary: "Joined MANHAR Atelier Circle",
               category: "Enrollment",
               stampsEarned: 0,
               storeLocation: storeTitle,
@@ -260,7 +260,7 @@ export async function GET(request: Request) {
           settings?.location ?? "Flagship Boutique, Indiranagar, Bengaluru",
         hours: settings?.hours ?? "10:30 AM – 8:30 PM · Open All Days",
         supportPhone: settings?.supportPhone ?? "+91 80 4128 9400",
-        supportEmail: settings?.supportEmail ?? "concierge@vastraatelier.in",
+        supportEmail: settings?.supportEmail ?? "concierge@manharatelier.in",
       },
     })
   } catch (error) {

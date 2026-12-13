@@ -89,7 +89,7 @@ async function main() {
         code: "admin",
         name: "Store Administrator",
         description:
-          "Full access to VASTRA store administration, staff management, campaigns, reports, and settings.",
+          "Full access to MANHAR store administration, staff management, campaigns, reports, and settings.",
         permissions: [...ROLE_PERMISSIONS.admin],
       },
       {
@@ -167,7 +167,7 @@ async function main() {
     return createdUser
   })
 
-  console.log("VASTRA initial Store Admin bootstrapped successfully:")
+  console.log("MANHAR initial Store Admin bootstrapped successfully:")
   console.log(`  User ID: ${created.id}`)
   console.log(`  Email:   ${created.email}`)
   console.log(`  Role:    ${created.role}`)

@@ -111,10 +111,10 @@ export default function CustomerCardPage() {
         }
         description={
           selectedStamp?.earned
-            ? `Credited on ${selectedStamp.date} at VASTRA Flagship Boutique.`
+            ? `Credited on ${selectedStamp.date} at MANHAR Flagship Boutique.`
             : selectedStamp?.position === loyaltyCard.stampsRequired
               ? `Collect all ${loyaltyCard.stampsRequired} stamps to unlock ${loyaltyCard.rewardGoalTitle}.`
-              : "Show your VASTRA membership QR at the counter on your next visit to collect this stamp."
+              : "Show your MANHAR membership QR at the counter on your next visit to collect this stamp."
         }
         footer={
           <Button

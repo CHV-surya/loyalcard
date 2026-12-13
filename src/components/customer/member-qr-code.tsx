@@ -47,7 +47,7 @@ export function MemberQrCode({
             Show QR Code at Store Counter
           </h2>
           <p className="text-xs leading-relaxed text-[#5B6662]">
-            Present this pass to your VASTRA associate during checkout to
+            Present this pass to your MANHAR associate during checkout to
             identify your membership and earn stamps.
           </p>
         </div>
@@ -61,7 +61,7 @@ export function MemberQrCode({
               bgColor="#FFFFFF"
               fgColor="#063D2E"
               level="M"
-              title={`VASTRA Membership QR for ${memberName} (${membershipId})`}
+              title={`MANHAR Membership QR for ${memberName} (${membershipId})`}
             />
           </div>
           <p className="mt-2.5 text-[10px] font-medium text-[#5B6662]">
@@ -116,7 +116,7 @@ export function MemberQrCode({
         <div
           role="dialog"
           aria-modal="true"
-          aria-label="Full-Screen VASTRA Membership QR Code"
+          aria-label="Full-Screen MANHAR Membership QR Code"
           className="fixed inset-0 z-50 flex flex-col items-center justify-between bg-[#063D2E] px-5 py-6 text-[#F8F5EC] animate-in fade-in duration-150"
         >
           <div className="flex w-full max-w-[390px] items-center justify-between">
@@ -171,7 +171,7 @@ export function MemberQrCode({
             </div>
 
             <p className="mt-4 text-xs leading-relaxed text-[#5B6662]">
-              Hold your phone toward the VASTRA billing counter scanner. Keep
+              Hold your phone toward the MANHAR billing counter scanner. Keep
               screen brightness high for faster scanning.
             </p>
           </div>

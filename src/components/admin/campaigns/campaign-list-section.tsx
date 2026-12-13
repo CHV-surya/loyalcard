@@ -204,7 +204,7 @@ export function CampaignListSection({
         <EmptyState
           icon={<Megaphone className="size-6" />}
           title="No campaigns found"
-          description="Create a new VASTRA retention campaign or reset your active filters."
+          description="Create a new MANHAR retention campaign or reset your active filters."
           action={
             hasFilters ? (
               <Button

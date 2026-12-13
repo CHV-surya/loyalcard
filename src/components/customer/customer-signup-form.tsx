@@ -46,7 +46,7 @@ export function CustomerSignupForm() {
         password: values.password,
       })
       vastraToast.success(
-        `Welcome to VASTRA, ${customer.name}`,
+        `Welcome to MANHAR, ${customer.name}`,
         `Membership ${customer.memberCode} is now active.`
       )
       router.push(ROUTES.customer.home)
@@ -140,7 +140,7 @@ export function CustomerSignupForm() {
               <span>Creating your card...</span>
             </>
           ) : (
-            <span>Join VASTRA Circle</span>
+            <span>Join MANHAR Circle</span>
           )}
         </Button>
       </div>

@@ -25,14 +25,14 @@ export async function sendPasswordResetEmail(params: {
     body: JSON.stringify({
       from,
       to: [params.to],
-      subject: "Reset your VASTRA account password",
+      subject: "Reset your MANHAR account password",
       html: `
         <div style="font-family: Georgia, serif; background:#F8F5EC; padding:32px; color:#1C2321;">
           <div style="max-width:520px; margin:0 auto; background:#FFFFFF; border:1px solid #E5DFCF; border-radius:16px; padding:28px;">
-            <p style="margin:0; font-size:11px; letter-spacing:2px; text-transform:uppercase; color:#063D2E; font-family:sans-serif; font-weight:700;">VASTRA · Style. Loyalty. Rewards.</p>
+            <p style="margin:0; font-size:11px; letter-spacing:2px; text-transform:uppercase; color:#063D2E; font-family:sans-serif; font-weight:700;">MANHAR · Style. Loyalty. Rewards.</p>
             <h1 style="margin:12px 0 8px; font-size:22px; color:#063D2E;">Password Reset Request</h1>
             <p style="font-family:sans-serif; font-size:14px; line-height:1.6; color:#5B6662;">
-              Namaste ${params.userName.replace(/[<>&"]/g, "")}, we received a request to reset your VASTRA password.
+              Namaste ${params.userName.replace(/[<>&"]/g, "")}, we received a request to reset your MANHAR password.
             </p>
             <p style="margin:24px 0;">
               <a href="${params.resetUrl}" style="display:inline-block; background:#063D2E; color:#F8F5EC; text-decoration:none; padding:12px 22px; border-radius:10px; font-family:sans-serif; font-size:14px; font-weight:600;">

@@ -346,7 +346,7 @@ export const reportsService = {
     if (params.dataset === "summary") {
       const report = await this.generateReport(params)
       return {
-        filename: `vastra-report-summary-${stamp}.csv`,
+        filename: `manhar-report-summary-${stamp}.csv`,
         csv: buildCsvDocument(
           ["Metric", "Value", "Period"],
           [
@@ -395,7 +395,7 @@ export const reportsService = {
         orderBy: [desc(customerProfiles.createdAt)],
       })
       return {
-        filename: `vastra-customers-${stamp}.csv`,
+        filename: `manhar-customers-${stamp}.csv`,
         csv: buildCsvDocument(
           [
             "Membership ID",
@@ -438,7 +438,7 @@ export const reportsService = {
       ).filter((s) => inWindow(s.issuedAt))
 
       return {
-        filename: `vastra-stamp-transactions-${stamp}.csv`,
+        filename: `manhar-stamp-transactions-${stamp}.csv`,
         csv: buildCsvDocument(
           [
             "Transaction Code",
@@ -481,7 +481,7 @@ export const reportsService = {
       ).filter((r) => inWindow(r.redeemedAt))
 
       return {
-        filename: `vastra-reward-redemptions-${stamp}.csv`,
+        filename: `manhar-reward-redemptions-${stamp}.csv`,
         csv: buildCsvDocument(
           [
             "Redemption Code",
@@ -513,7 +513,7 @@ export const reportsService = {
 
     const report = await this.generateReport(params)
     return {
-      filename: `vastra-campaigns-report-${stamp}.csv`,
+      filename: `manhar-campaigns-report-${stamp}.csv`,
       csv: buildCsvDocument(
         [
           "Campaign Name",

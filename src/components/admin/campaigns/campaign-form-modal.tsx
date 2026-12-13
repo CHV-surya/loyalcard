@@ -221,7 +221,7 @@ export function CampaignFormModal({
       open={open}
       onOpenChange={onOpenChange}
       title={isEdit ? "Edit Campaign" : "Create Retention Campaign"}
-      description="Craft a targeted VASTRA announcement, collection preview, or loyalty reminder for your patrons."
+      description="Craft a targeted MANHAR announcement, collection preview, or loyalty reminder for your patrons."
       className="max-h-[90vh] max-w-[calc(100%-2rem)] overflow-y-auto rounded-2xl border border-[#E5DFCF] bg-white p-6 shadow-vastra-lg sm:max-w-2xl"
     >
       <form
@@ -348,7 +348,7 @@ export function CampaignFormModal({
           <textarea
             id="campaign-message"
             rows={3}
-            placeholder="Write a warm, concise message for VASTRA patrons..."
+            placeholder="Write a warm, concise message for MANHAR patrons..."
             {...register("message")}
             className="w-full rounded-lg border border-input bg-white px-3.5 py-2.5 text-sm text-foreground shadow-xs outline-none placeholder:text-muted-foreground/80 focus-visible:border-[#063D2E] focus-visible:ring-3 focus-visible:ring-[#063D2E]/15"
           />

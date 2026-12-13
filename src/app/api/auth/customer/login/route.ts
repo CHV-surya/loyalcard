@@ -134,7 +134,7 @@ export async function POST(request: Request) {
       return NextResponse.json(
         {
           error:
-            "This membership account is currently inactive. Please contact VASTRA concierge.",
+            "This membership account is currently inactive. Please contact MANHAR concierge.",
         },
         { status: 403 }
       )

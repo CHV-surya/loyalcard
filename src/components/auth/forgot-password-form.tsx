@@ -121,7 +121,7 @@ export function ForgotPasswordForm() {
       <FormInput
         label="Registered Email Address"
         type="email"
-        placeholder="name@vastraatelier.in"
+        placeholder="name@manharatelier.in"
         autoComplete="email"
         leftIcon={<Mail className="size-4" />}
         error={errors.email?.message}

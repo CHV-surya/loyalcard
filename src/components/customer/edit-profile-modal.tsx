@@ -104,7 +104,7 @@ export function EditProfileModal({
 
       vastraToast.success(
         "Profile updated",
-        "Your VASTRA member details have been saved."
+        "Your MANHAR member details have been saved."
       )
       onOpenChange(false)
     } finally {

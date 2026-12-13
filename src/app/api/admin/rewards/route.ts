@@ -75,7 +75,7 @@ export async function GET(request: Request) {
       vouchers: vouchers.map((v) =>
         mapVoucherToDto({
           voucher: v,
-          customerName: v.customer?.fullName ?? "VASTRA Member",
+          customerName: v.customer?.fullName ?? "MANHAR Member",
           membershipCode: v.membership?.membershipCode ?? "VST-0000",
           redemption: v.redemption,
         })

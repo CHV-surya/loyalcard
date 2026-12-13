@@ -581,7 +581,7 @@ export const migrationService = {
             customerId: resolvedCustId,
             membershipId: resolvedMemId,
             membershipCodeSnapshot: (t.membershipId || "VST-0000").toUpperCase(),
-            customerNameSnapshot: t.customerName || "VASTRA Member",
+            customerNameSnapshot: t.customerName || "MANHAR Member",
             cycleNumber: 1,
             stampsIssued: Math.max(1, t.stampsIssued || 1),
             previousStamps: prevStamps,
@@ -589,7 +589,7 @@ export const migrationService = {
             stampsThresholdSnapshot: threshold,
             source: "adjustment",
             status: t.status || "completed",
-            staffNameSnapshot: t.staffName || "VASTRA Staff",
+            staffNameSnapshot: t.staffName || "MANHAR Staff",
             staffRoleSnapshot: t.staffRole === "admin" ? "admin" : "staff",
             purchaseAmountInr:
               typeof t.purchaseAmountInr === "number"
@@ -662,7 +662,7 @@ export const migrationService = {
             customerId: resolvedCustId,
             membershipId: resolvedMemId,
             cycleNumber: Math.max(1, v.cycleNumber || 1),
-            rewardNameSnapshot: v.rewardName || "VASTRA Reward",
+            rewardNameSnapshot: v.rewardName || "MANHAR Reward",
             rewardCategorySnapshot: uiRewardCategoryToDb(v.rewardCategory),
             requiredStampsSnapshot: Math.max(1, v.requiredStamps || 8),
             resetsLoyaltyCycleSnapshot: Boolean(v.resetsLoyaltyCycle),
@@ -748,15 +748,15 @@ export const migrationService = {
             voucherId: resolvedVoucherId,
             voucherCodeSnapshot: voucherCode,
             rewardId: resolvedRewardId,
-            rewardNameSnapshot: rdm.rewardName || "VASTRA Reward",
+            rewardNameSnapshot: rdm.rewardName || "MANHAR Reward",
             customerId: resolvedCustId,
             membershipId: resolvedMemId,
             membershipCodeSnapshot: (rdm.membershipId || "VST-0000").toUpperCase(),
-            customerNameSnapshot: rdm.customerName || "VASTRA Member",
+            customerNameSnapshot: rdm.customerName || "MANHAR Member",
             stampsUsedSnapshot: Math.max(1, rdm.stampsUsed || 8),
             cycleNumber: 1,
             cycleResetApplied: Boolean(rdm.cycleResetApplied),
-            staffNameSnapshot: rdm.staffName || "VASTRA Staff",
+            staffNameSnapshot: rdm.staffName || "MANHAR Staff",
             staffRoleSnapshot: rdm.staffRole === "admin" ? "admin" : "staff",
             notes: rdm.notes || null,
             redeemedAt: Number.isNaN(redeemedAt.getTime())
@@ -832,7 +832,7 @@ export const migrationService = {
             launchedAt: cmp.launchedAt ? new Date(`${cmp.launchedAt}T00:00:00Z`) : null,
             skippedByPreferencesCount: cmp.skippedByPreferencesCount || 0,
             createdByUserId: actorUserId ?? null,
-            createdByNameSnapshot: cmp.createdBy || "VASTRA Admin",
+            createdByNameSnapshot: cmp.createdBy || "MANHAR Admin",
           })
           .returning()
 
@@ -985,7 +985,7 @@ export const migrationService = {
             membershipId: resolvedMemId,
             birthdayYear: grant.birthdayYear,
             bonusStampAwarded: Boolean(grant.bonusStampAwarded),
-            staffNameSnapshot: grant.staffName || "VASTRA Admin",
+            staffNameSnapshot: grant.staffName || "MANHAR Admin",
             grantedAt: isValidIsoDate(grant.sentDate)
               ? new Date(`${grant.sentDate}T10:00:00Z`)
               : new Date(),

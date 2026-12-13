@@ -38,7 +38,7 @@ export function LoyaltyStampCard({
       />
 
       <div className="relative z-10 space-y-4">
-        {/* Card Header: VASTRA Logo + Tier / Mini QR */}
+        {/* Card Header: MANHAR Logo + Tier / Mini QR */}
         <div className="flex items-start justify-between gap-3">
           <div className="min-w-0">
             <VastraLogo variant="light" size="sm" />
@@ -117,7 +117,7 @@ export function LoyaltyStampCard({
                   >
                     {stamp.earned ? (
                       <>
-                        {/* VASTRA Gold Crest Stamp Seal */}
+                        {/* MANHAR Gold Crest Stamp Seal */}
                         <span className="relative flex size-8 items-center justify-center rounded-full border border-[#F3E8CE]/60 bg-[#D9AD52] text-[#022B20] shadow-xs transition-transform group-hover:scale-105">
                           <Check className="size-4" strokeWidth={2.75} />
                         </span>

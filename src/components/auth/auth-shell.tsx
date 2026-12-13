@@ -44,7 +44,7 @@ export function AuthShell({ title, subtitle, children, footer }: AuthShellProps)
           <p className="text-sm leading-relaxed text-[#F8F5EC]/75">
             Manage digital loyalty cards, issue in-store stamps, and curate
             thoughtful member rewards from one calm, refined workspace built for
-            the VASTRA team.
+            the MANHAR team.
           </p>
 
           <div className="grid grid-cols-2 gap-4 pt-4">
@@ -113,7 +113,7 @@ export function AuthShell({ title, subtitle, children, footer }: AuthShellProps)
         </div>
 
         <div className="text-center text-xs text-[#5B6662]">
-          Protected by VASTRA server-verified sessions and role-based access control.
+          Protected by MANHAR server-verified sessions and role-based access control.
         </div>
       </main>
     </div>

@@ -1,5 +1,5 @@
 /**
- * Configurable VASTRA loyalty stamp rules (prototype defaults).
+ * Configurable MANHAR loyalty stamp rules (prototype defaults).
  * Kept centralized so future store settings can adjust thresholds cleanly.
  */
 export const VASTRA_STAMP_RULES = {

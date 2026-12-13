@@ -168,7 +168,7 @@ export function VoucherRedemptionPanel({
             Verify Voucher Code
           </h2>
           <p className="mt-0.5 text-xs text-[#5B6662]">
-            Enter the patron&apos;s unique VASTRA voucher code to verify eligibility before confirming redemption.
+            Enter the patron&apos;s unique MANHAR voucher code to verify eligibility before confirming redemption.
           </p>
         </div>
 
@@ -265,7 +265,7 @@ export function VoucherRedemptionPanel({
             icon={<AlertTriangle className="size-6 text-destructive" />}
             badge="Voucher Not Found"
             title={`No Voucher Matches "${searchedCode}"`}
-            description="Double-check the voucher code shown on the customer's VASTRA Rewards screen."
+            description="Double-check the voucher code shown on the customer's MANHAR Rewards screen."
             action={
               <Button
                 variant="outline"

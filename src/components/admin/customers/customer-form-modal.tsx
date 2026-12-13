@@ -158,7 +158,7 @@ export function CustomerFormModal({
       description={
         isEdit
           ? "Update patron contact details and preferences. Customer ID and registration date are preserved."
-          : "Enroll a new patron into the VASTRA Atelier Circle loyalty program."
+          : "Enroll a new patron into the MANHAR Atelier Circle loyalty program."
       }
       className="max-h-[90vh] max-w-[calc(100%-2rem)] overflow-y-auto rounded-2xl border border-[#E5DFCF] bg-white p-6 shadow-vastra-lg sm:max-w-xl"
     >

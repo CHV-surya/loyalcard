@@ -46,7 +46,7 @@ function toDisplayTier(
 const UNAUTHENTICATED_CUSTOMER: CustomerUser = {
   id: "",
   memberCode: "VST-0000",
-  name: "VASTRA Member",
+  name: "MANHAR Member",
   email: "",
   phone: "",
   tier: "Silver",
@@ -193,7 +193,7 @@ export function CustomerAuthProvider({
     const name =
       (sessionUser as { fullName?: string }).fullName ||
       sessionUser.name ||
-      "VASTRA Member"
+      "MANHAR Member"
     return {
       id: sessionUser.id,
       memberCode: "VST-SYNC",
@@ -243,7 +243,7 @@ export function CustomerAuthProvider({
           : {
               ...UNAUTHENTICATED_CUSTOMER,
               id: data.user?.id ?? "",
-              name: data.user?.name ?? "VASTRA Member",
+              name: data.user?.name ?? "MANHAR Member",
               email: data.user?.email ?? "",
               avatarInitials: data.user?.avatarInitials ?? "VS",
             }
@@ -286,7 +286,7 @@ export function CustomerAuthProvider({
 
         if (!res.ok || !data?.authenticated || !data.customerProfile) {
           throw new Error(
-            data?.error || "Unable to create your VASTRA membership account."
+            data?.error || "Unable to create your MANHAR membership account."
           )
         }
 

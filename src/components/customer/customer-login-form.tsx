@@ -54,7 +54,7 @@ export function CustomerLoginForm() {
       const customer = await login(values.identifier, values.password)
       vastraToast.success(
         `Welcome back, ${customer.name}`,
-        "Your VASTRA loyalty card is ready."
+        "Your MANHAR loyalty card is ready."
       )
       router.push(resolveSafeCustomerNextPath())
       router.refresh()
@@ -120,7 +120,7 @@ export function CustomerLoginForm() {
       </div>
 
       <p className="pt-2 text-center text-xs text-[#5B6662]">
-        New to VASTRA Circle?{" "}
+        New to MANHAR Circle?{" "}
         <Link
           href={ROUTES.customer.signup}
           className="font-semibold text-[#063D2E] underline-offset-4 hover:underline"

@@ -30,7 +30,7 @@ export function AdminShell({ children }: { children: React.ReactNode }) {
           showCloseButton={false}
           className="w-[264px] border-r-0 bg-[#063D2E] p-0"
         >
-          <SheetTitle className="sr-only">VASTRA Store Navigation</SheetTitle>
+          <SheetTitle className="sr-only">MANHAR Store Navigation</SheetTitle>
           <React.Suspense
             fallback={<div className="h-full w-[264px] bg-[#063D2E]" />}
           >

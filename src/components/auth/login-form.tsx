@@ -52,7 +52,7 @@ export function LoginForm() {
       })
       vastraToast.success(
         `Welcome back, ${user.name}`,
-        `Signed in as VASTRA ${user.role === "admin" ? "Store Admin" : "Store Staff"}.`
+        `Signed in as MANHAR ${user.role === "admin" ? "Store Admin" : "Store Staff"}.`
       )
       router.push(resolveSafeAdminNextPath())
       router.refresh()
@@ -81,7 +81,7 @@ export function LoginForm() {
       <FormInput
         label="Work Email"
         type="email"
-        placeholder="name@vastraatelier.in"
+        placeholder="name@manharatelier.in"
         autoComplete="email"
         leftIcon={<Mail className="size-4" />}
         error={errors.email?.message}
@@ -123,7 +123,7 @@ export function LoginForm() {
 
       <p className="text-center text-[11px] text-[#5B6662]">
         Your Store Admin or Staff permissions are automatically verified from
-        your VASTRA account.
+        your MANHAR account.
       </p>
     </form>
   )

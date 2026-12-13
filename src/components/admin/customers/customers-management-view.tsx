@@ -155,7 +155,7 @@ export function CustomersManagementView() {
       <PageHeader
         eyebrow={`${BRAND.name} Atelier Circle · Patron Directory`}
         title="Customer Management"
-        description="Search, segment, register, and manage VASTRA flagship loyalty members."
+        description="Search, segment, register, and manage MANHAR flagship loyalty members."
         actions={
           <>
             <Button

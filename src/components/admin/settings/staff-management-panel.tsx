@@ -356,7 +356,7 @@ export function StaffManagementPanel() {
         open={modalOpen}
         onOpenChange={setModalOpen}
         title="Provision Store Team Member"
-        description="Create a server-verified Admin or Staff account for VASTRA Flagship."
+        description="Create a server-verified Admin or Staff account for MANHAR Flagship."
         className="max-h-[90vh] overflow-y-auto rounded-2xl border border-[#E5DFCF] bg-white p-6 shadow-vastra-lg sm:max-w-md"
       >
         <form onSubmit={handleSubmit(onSubmit)} className="space-y-4" noValidate>
@@ -397,7 +397,7 @@ export function StaffManagementPanel() {
           <FormInput
             label="Work Email"
             type="email"
-            placeholder="rohan@vastraatelier.in"
+            placeholder="rohan@manharatelier.in"
             leftIcon={<Mail className="size-4" />}
             error={errors.email?.message}
             required

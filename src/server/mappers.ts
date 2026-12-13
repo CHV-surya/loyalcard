@@ -302,7 +302,7 @@ export function mapCustomerToDto(params: {
       date: toIsoDate(profile.registrationDate),
       time: toTimeLabel(profile.createdAt),
       type: "registration" as const,
-      title: "Joined VASTRA Atelier Circle",
+      title: "Joined MANHAR Atelier Circle",
       description: `Membership ${membership?.membershipCode ?? "VST-PENDING"} activated.`,
     },
   ].sort((a, b) => b.date.localeCompare(a.date))
@@ -488,7 +488,7 @@ export function mapBirthdayConfigFromSettings(
 ): BirthdayCampaignConfig {
   return {
     enabled: row?.birthdayCampaignEnabled ?? true,
-    title: row?.birthdayTitle ?? "Happy Birthday from VASTRA Atelier!",
+    title: row?.birthdayTitle ?? "Happy Birthday from MANHAR Atelier!",
     message:
       row?.birthdayMessage ??
       "Wishing you a joyful birthday month. Visit our flagship boutique for a complimentary artisanal silk care gift and celebrate in style.",
