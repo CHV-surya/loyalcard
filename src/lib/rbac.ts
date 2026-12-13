@@ -11,6 +11,7 @@ export const STAFF_PERMITTED_ADMIN_ROUTES: readonly string[] = [
 
 export const ADMIN_ONLY_ROUTES: readonly string[] = [
   ROUTES.admin.campaigns,
+  ROUTES.admin.instagramUpdates,
   ROUTES.admin.notifications,
   ROUTES.admin.reports,
   ROUTES.admin.settings,
@@ -26,6 +27,7 @@ export const ROLE_PERMISSIONS: Record<AppRole, readonly string[]> = {
     "rewards:manage",
     "rewards:redeem",
     "campaigns:manage",
+    "instagram:manage",
     "notifications:manage",
     "reports:view",
     "settings:manage",

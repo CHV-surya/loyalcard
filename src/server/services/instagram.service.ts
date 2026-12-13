@@ -1,0 +1,384 @@
+import "server-only"
+
+import { and, desc, eq, inArray, sql } from "drizzle-orm"
+import { getDb } from "@/db"
+import {
+  customerNotifications,
+  customerProfiles,
+  instagramUpdates,
+} from "@/db/schema"
+import type {
+  InstagramContentType,
+  InstagramUpdate,
+  InstagramUpdatesSummary,
+} from "@/types/instagram"
+
+function mapInstagramUpdateRow(
+  row: typeof instagramUpdates.$inferSelect
+): InstagramUpdate {
+  return {
+    id: row.id,
+    title: row.title,
+    caption: row.caption,
+    instagramUrl: row.instagramUrl,
+    contentType: row.contentType,
+    thumbnailUrl: row.thumbnailUrl ?? undefined,
+    status: row.status,
+    publishedAt: row.publishedAt ? row.publishedAt.toISOString() : undefined,
+    publishedBy: row.publishedByNameSnapshot ?? undefined,
+    publishedByUserId: row.publishedByUserId ?? undefined,
+    notifiedCustomersCount: row.notifiedCustomersCount,
+    createdBy: row.createdByNameSnapshot,
+    createdAt: row.createdAt.toISOString(),
+    updatedAt: row.updatedAt.toISOString(),
+  }
+}
+
+function buildNotificationPreview(caption: string): string {
+  const clean = caption.replace(/\s+/g, " ").trim()
+  if (clean.length <= 240) return clean
+  return `${clean.slice(0, 237)}...`
+}
+
+function getContentTypeLabel(contentType: InstagramContentType): string {
+  return contentType === "reel" ? "Instagram Reel" : "Instagram Post"
+}
+
+export const instagramService = {
+  async listUpdatesWithSummary(): Promise<{
+    updates: InstagramUpdate[]
+    summary: InstagramUpdatesSummary
+  }> {
+    const db = getDb()
+    const [rows, activeCountRows] = await Promise.all([
+      db
+        .select()
+        .from(instagramUpdates)
+        .orderBy(desc(instagramUpdates.createdAt)),
+      db
+        .select({ count: sql<number>`count(*)::int` })
+        .from(customerProfiles)
+        .where(
+          and(
+            eq(customerProfiles.isArchived, false),
+            inArray(customerProfiles.status, ["active", "vip"])
+          )
+        ),
+    ])
+
+    const updates = rows.map(mapInstagramUpdateRow)
+    const publishedCount = updates.filter((u) => u.status === "published").length
+    const draftCount = updates.filter((u) => u.status === "draft").length
+    const totalNotificationsSent = updates.reduce(
+      (sum, u) => sum + u.notifiedCustomersCount,
+      0
+    )
+
+    return {
+      updates,
+      summary: {
+        totalUpdates: updates.length,
+        publishedCount,
+        draftCount,
+        totalNotificationsSent,
+        activeCustomersCount: activeCountRows[0]?.count ?? 0,
+      },
+    }
+  },
+
+  async getUpdateById(id: string): Promise<InstagramUpdate | null> {
+    const db = getDb()
+    const [row] = await db
+      .select()
+      .from(instagramUpdates)
+      .where(eq(instagramUpdates.id, id))
+      .limit(1)
+
+    return row ? mapInstagramUpdateRow(row) : null
+  },
+
+  async createUpdate(params: {
+    title: string
+    caption: string
+    instagramUrl: string
+    contentType: InstagramContentType
+    thumbnailUrl?: string
+    action: "draft" | "publish"
+    adminUserId: string
+    adminName: string
+  }): Promise<{
+    update: InstagramUpdate
+    notificationsCreated: number
+    alreadyPublished: boolean
+  }> {
+    const db = getDb()
+    const cleanThumbnail = params.thumbnailUrl?.trim() || null
+
+    if (params.action === "draft") {
+      const [created] = await db
+        .insert(instagramUpdates)
+        .values({
+          title: params.title.trim(),
+          caption: params.caption.trim(),
+          instagramUrl: params.instagramUrl.trim(),
+          contentType: params.contentType,
+          thumbnailUrl: cleanThumbnail,
+          status: "draft",
+          notifiedCustomersCount: 0,
+          createdByUserId: params.adminUserId,
+          createdByNameSnapshot: params.adminName,
+        })
+        .returning()
+
+      return {
+        update: mapInstagramUpdateRow(created),
+        notificationsCreated: 0,
+        alreadyPublished: false,
+      }
+    }
+
+    // Atomic create + publish + notify all active customers
+    return db.transaction(async (tx) => {
+      const now = new Date()
+      const [created] = await tx
+        .insert(instagramUpdates)
+        .values({
+          title: params.title.trim(),
+          caption: params.caption.trim(),
+          instagramUrl: params.instagramUrl.trim(),
+          contentType: params.contentType,
+          thumbnailUrl: cleanThumbnail,
+          status: "published",
+          publishedAt: now,
+          publishedByUserId: params.adminUserId,
+          publishedByNameSnapshot: params.adminName,
+          notifiedCustomersCount: 0,
+          createdByUserId: params.adminUserId,
+          createdByNameSnapshot: params.adminName,
+        })
+        .returning()
+
+      const activeCustomers = await tx
+        .select({ id: customerProfiles.id })
+        .from(customerProfiles)
+        .where(
+          and(
+            eq(customerProfiles.isArchived, false),
+            inArray(customerProfiles.status, ["active", "vip"])
+          )
+        )
+
+      let notificationsCreated = 0
+      if (activeCustomers.length > 0) {
+        const preview = buildNotificationPreview(created.caption)
+        const categoryLabel = getContentTypeLabel(created.contentType)
+        const inserted = await tx
+          .insert(customerNotifications)
+          .values(
+            activeCustomers.map((customer) => ({
+              customerId: customer.id,
+              instagramUpdateId: created.id,
+              category: "store_announcements" as const,
+              categoryLabel,
+              title: created.title,
+              preview,
+              details: created.caption,
+              bannerUrl: created.thumbnailUrl,
+              actionLabel: "View on Instagram",
+              actionHref: created.instagramUrl,
+              isRead: false,
+              dedupeKey: `ig:${created.id}:${customer.id}`,
+            }))
+          )
+          .onConflictDoNothing({ target: customerNotifications.dedupeKey })
+          .returning({ id: customerNotifications.id })
+
+        notificationsCreated = inserted.length
+      }
+
+      const [finalized] = await tx
+        .update(instagramUpdates)
+        .set({
+          notifiedCustomersCount: notificationsCreated,
+          updatedAt: new Date(),
+        })
+        .where(eq(instagramUpdates.id, created.id))
+        .returning()
+
+      return {
+        update: mapInstagramUpdateRow(finalized),
+        notificationsCreated,
+        alreadyPublished: false,
+      }
+    })
+  },
+
+  /**
+   * Idempotently publishes a saved draft and notifies every active customer once.
+   * Uses atomic conditional status claim (`WHERE status = 'draft'`) + per-customer
+   * unique `dedupe_key` (`ig:<updateId>:<customerId>`) inside a PostgreSQL transaction.
+   */
+  async publishDraftUpdate(params: {
+    id: string
+    adminUserId: string
+    adminName: string
+  }): Promise<{
+    update: InstagramUpdate
+    notificationsCreated: number
+    alreadyPublished: boolean
+  }> {
+    const db = getDb()
+
+    return db.transaction(async (tx) => {
+      const now = new Date()
+
+      // Atomic conditional claim: only one concurrent request can transition draft -> published
+      const claimed = await tx
+        .update(instagramUpdates)
+        .set({
+          status: "published",
+          publishedAt: now,
+          publishedByUserId: params.adminUserId,
+          publishedByNameSnapshot: params.adminName,
+          updatedAt: now,
+        })
+        .where(
+          and(
+            eq(instagramUpdates.id, params.id),
+            eq(instagramUpdates.status, "draft")
+          )
+        )
+        .returning()
+
+      if (claimed.length === 0) {
+        const [existing] = await tx
+          .select()
+          .from(instagramUpdates)
+          .where(eq(instagramUpdates.id, params.id))
+          .limit(1)
+
+        if (!existing) {
+          throw new Error("NOT_FOUND")
+        }
+
+        // Already published — idempotent no-op, zero duplicate notifications
+        return {
+          update: mapInstagramUpdateRow(existing),
+          notificationsCreated: 0,
+          alreadyPublished: true,
+        }
+      }
+
+      const target = claimed[0]
+      const activeCustomers = await tx
+        .select({ id: customerProfiles.id })
+        .from(customerProfiles)
+        .where(
+          and(
+            eq(customerProfiles.isArchived, false),
+            inArray(customerProfiles.status, ["active", "vip"])
+          )
+        )
+
+      let notificationsCreated = 0
+      if (activeCustomers.length > 0) {
+        const preview = buildNotificationPreview(target.caption)
+        const categoryLabel = getContentTypeLabel(target.contentType)
+        const inserted = await tx
+          .insert(customerNotifications)
+          .values(
+            activeCustomers.map((customer) => ({
+              customerId: customer.id,
+              instagramUpdateId: target.id,
+              category: "store_announcements" as const,
+              categoryLabel,
+              title: target.title,
+              preview,
+              details: target.caption,
+              bannerUrl: target.thumbnailUrl,
+              actionLabel: "View on Instagram",
+              actionHref: target.instagramUrl,
+              isRead: false,
+              dedupeKey: `ig:${target.id}:${customer.id}`,
+            }))
+          )
+          .onConflictDoNothing({ target: customerNotifications.dedupeKey })
+          .returning({ id: customerNotifications.id })
+
+        notificationsCreated = inserted.length
+      }
+
+      const [finalized] = await tx
+        .update(instagramUpdates)
+        .set({
+          notifiedCustomersCount: notificationsCreated,
+          updatedAt: new Date(),
+        })
+        .where(eq(instagramUpdates.id, target.id))
+        .returning()
+
+      return {
+        update: mapInstagramUpdateRow(finalized),
+        notificationsCreated,
+        alreadyPublished: false,
+      }
+    })
+  },
+
+  /**
+   * Edits an existing draft or published update's details.
+   * NEVER triggers new customer notifications or modifies publishing status/counts.
+   */
+  async editUpdate(params: {
+    id: string
+    title: string
+    caption: string
+    instagramUrl: string
+    contentType: InstagramContentType
+    thumbnailUrl?: string
+  }): Promise<InstagramUpdate> {
+    const db = getDb()
+    const cleanThumbnail = params.thumbnailUrl?.trim() || null
+
+    const [updated] = await db
+      .update(instagramUpdates)
+      .set({
+        title: params.title.trim(),
+        caption: params.caption.trim(),
+        instagramUrl: params.instagramUrl.trim(),
+        contentType: params.contentType,
+        thumbnailUrl: cleanThumbnail,
+        updatedAt: new Date(),
+      })
+      .where(eq(instagramUpdates.id, params.id))
+      .returning()
+
+    if (!updated) {
+      throw new Error("NOT_FOUND")
+    }
+
+    return mapInstagramUpdateRow(updated)
+  },
+
+  /**
+   * Deletes a saved draft. Published updates are preserved as audit history.
+   */
+  async deleteDraft(id: string): Promise<void> {
+    const db = getDb()
+    const [existing] = await db
+      .select({ id: instagramUpdates.id, status: instagramUpdates.status })
+      .from(instagramUpdates)
+      .where(eq(instagramUpdates.id, id))
+      .limit(1)
+
+    if (!existing) {
+      throw new Error("NOT_FOUND")
+    }
+
+    if (existing.status === "published") {
+      throw new Error("CANNOT_DELETE_PUBLISHED")
+    }
+
+    await db.delete(instagramUpdates).where(eq(instagramUpdates.id, id))
+  },
+}

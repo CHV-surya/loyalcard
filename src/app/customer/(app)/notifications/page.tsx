@@ -6,6 +6,8 @@ import {
   Bell,
   Cake,
   CheckCheck,
+  ExternalLink,
+  Camera,
   MailOpen,
   Megaphone,
   Sparkles,
@@ -46,6 +48,29 @@ const CATEGORY_FILTERS: {
   { value: "birthday_gifts", label: "Birthday Gifts" },
   { value: "store_announcements", label: "Announcements" },
 ]
+
+function isExternalHttpsUrl(href?: string): boolean {
+  if (!href) return false
+  try {
+    const parsed = new URL(href)
+    return parsed.protocol === "https:"
+  } catch {
+    return false
+  }
+}
+
+function isInstagramNotification(item: CustomerNotification): boolean {
+  if (item.instagramUpdateId) return true
+  if (
+    item.campaignCategoryLabel === "Instagram Reel" ||
+    item.campaignCategoryLabel === "Instagram Post"
+  ) {
+    return true
+  }
+  return Boolean(
+    item.actionHref && /instagram\.com|instagr\.am/i.test(item.actionHref)
+  )
+}
 
 export default function CustomerNotificationsPage() {
   const {
@@ -181,7 +206,9 @@ export default function CustomerNotificationsPage() {
         <div className="space-y-2.5">
           {visible.map((item) => {
             const meta = CATEGORY_META[item.category]
-            const Icon = meta.icon
+            const isInstagram = isInstagramNotification(item)
+            const isExternalAction = isExternalHttpsUrl(item.actionHref)
+            const Icon = isInstagram ? Camera : meta.icon
             return (
               <div
                 key={item.id}
@@ -226,6 +253,45 @@ export default function CustomerNotificationsPage() {
                   </div>
                 </button>
 
+                {item.bannerDataUrl && (
+                  <button
+                    type="button"
+                    onClick={() => handleOpenNotification(item)}
+                    className="mt-3 block w-full cursor-pointer overflow-hidden rounded-xl border border-[#E5DFCF]"
+                    aria-label={`View image for ${item.title}`}
+                  >
+                    {/* eslint-disable-next-line @next/next/no-img-element */}
+                    <img
+                      src={item.bannerDataUrl}
+                      alt={item.title}
+                      className="max-h-44 w-full object-cover"
+                    />
+                  </button>
+                )}
+
+                {isInstagram && isExternalAction && item.actionHref && (
+                  <div className="mt-3">
+                    <a
+                      href={item.actionHref}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      onClick={() => {
+                        if (!item.read) {
+                          markAsRead(item.id)
+                        }
+                      }}
+                      className={cn(
+                        buttonVariants({ variant: "default", size: "sm" }),
+                        "h-10 w-full rounded-xl"
+                      )}
+                    >
+                      <Camera className="size-4 text-[#D9AD52]" />
+                      <span>{item.actionLabel || "View on Instagram"}</span>
+                      <ExternalLink className="size-3.5 text-[#D9AD52]" />
+                    </a>
+                  </div>
+                )}
+
                 <div className="mt-3 flex items-center justify-between border-t border-[#EFEADE] pt-2.5 text-[11px]">
                   <span className="text-[#7A847F]">{item.timestamp}</span>
                   <div className="flex items-center gap-3">
@@ -267,18 +333,34 @@ export default function CustomerNotificationsPage() {
         description={activeNotification?.timestamp}
         footer={
           <div className="flex w-full flex-col gap-2 sm:flex-row sm:justify-end">
-            {activeNotification?.actionHref && activeNotification?.actionLabel && (
-              <Link
-                href={activeNotification.actionHref}
-                onClick={() => setActiveNotification(null)}
-                className={cn(
-                  buttonVariants({ variant: "default", size: "default" }),
-                  "w-full sm:w-auto"
-                )}
-              >
-                {activeNotification.actionLabel}
-              </Link>
-            )}
+            {activeNotification?.actionHref &&
+              activeNotification?.actionLabel &&
+              (isExternalHttpsUrl(activeNotification.actionHref) ? (
+                <a
+                  href={activeNotification.actionHref}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  onClick={() => setActiveNotification(null)}
+                  className={cn(
+                    buttonVariants({ variant: "default", size: "default" }),
+                    "w-full sm:w-auto"
+                  )}
+                >
+                  <span>{activeNotification.actionLabel}</span>
+                  <ExternalLink className="size-3.5 text-[#D9AD52]" />
+                </a>
+              ) : (
+                <Link
+                  href={activeNotification.actionHref}
+                  onClick={() => setActiveNotification(null)}
+                  className={cn(
+                    buttonVariants({ variant: "default", size: "default" }),
+                    "w-full sm:w-auto"
+                  )}
+                >
+                  {activeNotification.actionLabel}
+                </Link>
+              ))}
             <Button
               variant="outline"
               className="w-full sm:w-auto"

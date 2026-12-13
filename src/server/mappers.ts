@@ -464,6 +464,7 @@ export function mapNotificationToDto(
     actionLabel: row.actionLabel ?? undefined,
     actionHref: row.actionHref ?? undefined,
     campaignId: row.campaignId ?? undefined,
+    instagramUpdateId: row.instagramUpdateId ?? undefined,
     customerId: row.customerId ?? undefined,
     bannerDataUrl: row.bannerUrl ?? undefined,
     campaignCategoryLabel: row.categoryLabel ?? undefined,

@@ -15,7 +15,8 @@
     "auth:bootstrap-admin": "tsx src/db/bootstrap-admin.ts",
     "auth:verify": "tsx src/db/verify-auth.ts",
     "phase8c:verify": "tsx src/db/verify-phase8c.ts",
-    "phase9:verify": "tsx src/db/verify-phase9.ts"
+    "phase9:verify": "tsx src/db/verify-phase9.ts",
+    "instagram:verify": "tsx src/db/verify-instagram.ts"
   },
   "dependencies": {
     "@aws-sdk/client-s3": "^3.1189.0",

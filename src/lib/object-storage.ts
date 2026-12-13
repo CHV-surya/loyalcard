@@ -99,7 +99,7 @@ export async function uploadImageToObjectStorage(params: {
   buffer: Buffer
   mimeType: string
   originalFileName: string
-  entityType: "reward" | "campaign" | "general"
+  entityType: "reward" | "campaign" | "instagram" | "general"
 }): Promise<UploadImageResult> {
   if (!ALLOWED_IMAGE_MIME_TYPES.has(params.mimeType)) {
     throw new Error("UNSUPPORTED_FILE_TYPE")

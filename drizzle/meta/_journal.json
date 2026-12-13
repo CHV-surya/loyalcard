@@ -29,6 +29,13 @@
       "when": 1797169570392,
       "tag": "0003_serious_virginia_dare",
       "breakpoints": true
+    },
+    {
+      "idx": 4,
+      "version": "7",
+      "when": 1797178833855,
+      "tag": "0004_boring_amazoness",
+      "breakpoints": true
     }
   ]
 }

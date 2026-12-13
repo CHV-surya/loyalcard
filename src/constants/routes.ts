@@ -12,6 +12,7 @@ export const ROUTES = {
     scanStamp: "/admin/scan-stamp",
     rewards: "/admin/rewards",
     campaigns: "/admin/campaigns",
+    instagramUpdates: "/admin/instagram-updates",
     notifications: "/admin/notifications",
     reports: "/admin/reports",
     settings: "/admin/settings",

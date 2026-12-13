@@ -21,6 +21,7 @@ import {
   notificationCategoryEnum,
 } from "./enums"
 import { stampTransactions } from "./stamps"
+import { instagramUpdates } from "./instagram"
 
 /**
  * 11. Campaigns (store retention announcements, festive drives, VIP previews)
@@ -118,6 +119,12 @@ export const customerNotifications = pgTable(
     campaignId: uuid("campaign_id").references(() => campaigns.id, {
       onDelete: "set null",
     }),
+    instagramUpdateId: uuid("instagram_update_id").references(
+      () => instagramUpdates.id,
+      {
+        onDelete: "set null",
+      }
+    ),
     category: notificationCategoryEnum("category").notNull(),
     categoryLabel: varchar("category_label", { length: 64 }),
     title: varchar("title", { length: 160 }).notNull(),
@@ -125,7 +132,7 @@ export const customerNotifications = pgTable(
     details: text("details").notNull(),
     bannerUrl: text("banner_url"),
     actionLabel: varchar("action_label", { length: 80 }),
-    actionHref: varchar("action_href", { length: 255 }),
+    actionHref: varchar("action_href", { length: 500 }),
     isRead: boolean("is_read").notNull().default(false),
     readAt: timestamp("read_at", { withTimezone: true }),
     dedupeKey: varchar("dedupe_key", { length: 160 }),
@@ -141,6 +148,9 @@ export const customerNotifications = pgTable(
       table.createdAt
     ),
     index("customer_notifications_campaign_id_idx").on(table.campaignId),
+    index("customer_notifications_instagram_update_id_idx").on(
+      table.instagramUpdateId
+    ),
     index("customer_notifications_category_idx").on(table.category),
   ]
 )

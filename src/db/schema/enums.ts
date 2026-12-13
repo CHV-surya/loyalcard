@@ -110,3 +110,13 @@ export const notificationCategoryEnum = pgEnum("notification_category", [
   "loyalty_updates",
   "special_invitations",
 ])
+
+export const instagramContentTypeEnum = pgEnum("instagram_content_type", [
+  "reel",
+  "post",
+])
+
+export const instagramUpdateStatusEnum = pgEnum("instagram_update_status", [
+  "draft",
+  "published",
+])

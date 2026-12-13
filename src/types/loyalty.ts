@@ -58,6 +58,7 @@ export interface CustomerNotification {
   actionLabel?: string
   actionHref?: string
   campaignId?: string
+  instagramUpdateId?: string
   customerId?: string
   bannerDataUrl?: string
   campaignCategoryLabel?: string

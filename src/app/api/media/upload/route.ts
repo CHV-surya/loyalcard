@@ -9,7 +9,12 @@ import {
   uploadImageToObjectStorage,
 } from "@/lib/object-storage"
 
-const ALLOWED_ENTITY_TYPES = new Set(["reward", "campaign", "general"])
+const ALLOWED_ENTITY_TYPES = new Set([
+  "reward",
+  "campaign",
+  "instagram",
+  "general",
+])
 
 export async function POST(request: Request) {
   const guard = await requireApiRoles(["admin"], request.headers)
@@ -27,7 +32,7 @@ export async function POST(request: Request) {
     const file = formData.get("file")
     const rawEntity = String(formData.get("entityType") || "general")
     const entityType = ALLOWED_ENTITY_TYPES.has(rawEntity)
-      ? (rawEntity as "reward" | "campaign" | "general")
+      ? (rawEntity as "reward" | "campaign" | "instagram" | "general")
       : "general"
 
     if (!(file instanceof File)) {

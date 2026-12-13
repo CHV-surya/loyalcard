@@ -4,6 +4,7 @@ import {
   QrCode,
   Gift,
   Megaphone,
+  Camera,
   Bell,
   BarChart3,
   Settings,
@@ -45,6 +46,13 @@ export const ADMIN_NAV_ITEMS: NavItem[] = [
     href: ROUTES.admin.campaigns,
     icon: Megaphone,
     description: "Seasonal retention offers and VIP drives",
+    adminOnly: true,
+  },
+  {
+    title: "Instagram Updates",
+    href: ROUTES.admin.instagramUpdates,
+    icon: Camera,
+    description: "Share new Reels & Posts and notify active patrons",
     adminOnly: true,
   },
   {

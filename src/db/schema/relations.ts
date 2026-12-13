@@ -18,6 +18,7 @@ import {
   customerNotifications,
   notificationPreferences,
 } from "./campaigns"
+import { instagramUpdates } from "./instagram"
 import { homeContentItems, storeSettings } from "./store"
 
 export const rolesRelations = relations(roles, ({ many }) => ({
@@ -228,6 +229,10 @@ export const customerNotificationsRelations = relations(
       fields: [customerNotifications.campaignId],
       references: [campaigns.id],
     }),
+    instagramUpdate: one(instagramUpdates, {
+      fields: [customerNotifications.instagramUpdateId],
+      references: [instagramUpdates.id],
+    }),
   })
 )
 
@@ -281,5 +286,20 @@ export const homeContentItemsRelations = relations(
       fields: [homeContentItems.createdByUserId],
       references: [users.id],
     }),
+  })
+)
+
+export const instagramUpdatesRelations = relations(
+  instagramUpdates,
+  ({ one, many }) => ({
+    createdBy: one(users, {
+      fields: [instagramUpdates.createdByUserId],
+      references: [users.id],
+    }),
+    publishedBy: one(users, {
+      fields: [instagramUpdates.publishedByUserId],
+      references: [users.id],
+    }),
+    notifications: many(customerNotifications),
   })
 )

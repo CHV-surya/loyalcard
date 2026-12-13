@@ -114,6 +114,12 @@ async function main() {
     }
     if (createdRewardIds.length > 0) {
       await db
+        .delete(rewardRedemptions)
+        .where(inArray(rewardRedemptions.rewardId, createdRewardIds))
+      await db
+        .delete(rewardVouchers)
+        .where(inArray(rewardVouchers.rewardId, createdRewardIds))
+      await db
         .delete(rewardDefinitions)
         .where(inArray(rewardDefinitions.id, createdRewardIds))
     }
