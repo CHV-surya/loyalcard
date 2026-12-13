@@ -1,0 +1,382 @@
+"use client"
+
+import * as React from "react"
+import { authClient } from "@/lib/auth-client"
+import { isCustomerRole } from "@/lib/rbac"
+import { formatIsoDate, getCustomerInitials } from "@/lib/customer-utils"
+import type { CustomerUser } from "@/types/auth"
+import type { Customer } from "@/types/customer"
+
+interface ServerCustomerProfile {
+  id: string
+  fullName: string
+  phone: string
+  email: string
+  birthday: string
+  address: string | null
+  registrationDate: string
+  membershipCode: string
+  qrPayload: string
+  tier: "silver" | "gold" | "royal"
+  currentStamps: number
+  stampsPerCard: number
+}
+
+interface SessionProfileResponse {
+  authenticated: boolean
+  user?: {
+    id: string
+    email: string
+    name: string
+    role: "admin" | "staff" | "customer"
+    avatarInitials: string
+  }
+  customerProfile?: ServerCustomerProfile | null
+  error?: string
+}
+
+function toDisplayTier(
+  tier: "silver" | "gold" | "royal" | string | undefined
+): "Silver" | "Gold" | "Royal" {
+  if (tier === "royal" || tier === "Royal") return "Royal"
+  if (tier === "gold" || tier === "Gold") return "Gold"
+  return "Silver"
+}
+
+const UNAUTHENTICATED_CUSTOMER: CustomerUser = {
+  id: "",
+  memberCode: "VST-0000",
+  name: "VASTRA Member",
+  email: "",
+  phone: "",
+  tier: "Silver",
+  avatarInitials: "VS",
+  memberSince: "",
+}
+
+function mapServerProfileToCustomerUser(
+  profile: ServerCustomerProfile
+): CustomerUser {
+  return {
+    id: profile.id,
+    memberCode: profile.membershipCode,
+    name: profile.fullName,
+    email: profile.email,
+    phone: profile.phone,
+    tier: toDisplayTier(profile.tier),
+    avatarInitials: getCustomerInitials(profile.fullName),
+    memberSince: formatIsoDate(profile.registrationDate),
+    birthday: profile.birthday,
+    preferredStyle: "Handloom Silks & Festive Pret",
+  }
+}
+
+function mapServerProfileToCustomerRecord(
+  profile: ServerCustomerProfile
+): Customer {
+  return {
+    id: profile.id,
+    customerId: profile.membershipCode,
+    fullName: profile.fullName,
+    phone: profile.phone,
+    email: profile.email,
+    birthday: profile.birthday,
+    address: profile.address ?? undefined,
+    registrationDate: profile.registrationDate,
+    lastVisitDate: profile.registrationDate,
+    totalVisits: 1,
+    currentStamps: profile.currentStamps,
+    stampsPerCard: profile.stampsPerCard,
+    totalStampsEarned: profile.currentStamps,
+    availableRewards: 0,
+    totalRewardsRedeemed: 0,
+    tier: toDisplayTier(profile.tier),
+    status: "active",
+    purchases: [],
+    stampHistory: [],
+    rewardHistory: [],
+    activities: [],
+  }
+}
+
+export interface ProfileUpdatePayload {
+  fullName: string
+  phone: string
+  email: string
+  birthday: string
+  address?: string
+}
+
+interface CustomerAuthContextValue {
+  customer: CustomerUser
+  customerRecord: Customer | undefined
+  isAuthenticated: boolean
+  isLoading: boolean
+  login: (identifier: string, password: string) => Promise<CustomerUser>
+  signup: (params: {
+    name: string
+    email: string
+    phone: string
+    password: string
+  }) => Promise<CustomerUser>
+  updateProfile: (
+    payload: ProfileUpdatePayload
+  ) => Promise<{ ok: true } | { ok: false; error: string }>
+  logout: () => Promise<void>
+}
+
+const CustomerAuthContext = React.createContext<CustomerAuthContextValue | null>(
+  null
+)
+
+export function CustomerAuthProvider({
+  children,
+}: {
+  children: React.ReactNode
+}) {
+  const {
+    data: sessionData,
+    isPending: isSessionPending,
+    refetch: refetchBetterAuthSession,
+  } = authClient.useSession()
+
+  const [serverProfile, setServerProfile] =
+    React.useState<ServerCustomerProfile | null>(null)
+  const [isMutating, setIsMutating] = React.useState(false)
+
+  const sessionUser = sessionData?.user
+  const sessionUserId = sessionUser?.id ?? null
+  const sessionRole = (sessionUser as { role?: string } | undefined)?.role
+  const hasCustomerSession = Boolean(
+    sessionUserId && isCustomerRole(sessionRole)
+  )
+
+  React.useEffect(() => {
+    if (!hasCustomerSession || !sessionUserId) {
+      return
+    }
+
+    let cancelled = false
+    fetch("/api/auth/session-profile", {
+      credentials: "include",
+      cache: "no-store",
+    })
+      .then(async (res) => {
+        if (!res.ok) return null
+        return (await res.json()) as SessionProfileResponse
+      })
+      .then((data) => {
+        if (cancelled || !data?.authenticated || !data.customerProfile) return
+        setServerProfile(data.customerProfile)
+      })
+      .catch(() => {
+        // Keep base Better Auth session identity on transient error
+      })
+
+    return () => {
+      cancelled = true
+    }
+  }, [hasCustomerSession, sessionUserId])
+
+  const customerRecord: Customer | undefined = React.useMemo(() => {
+    if (!hasCustomerSession || !serverProfile) return undefined
+    return mapServerProfileToCustomerRecord(serverProfile)
+  }, [hasCustomerSession, serverProfile])
+
+  const customer: CustomerUser = React.useMemo(() => {
+    if (!hasCustomerSession || !sessionUser) {
+      return UNAUTHENTICATED_CUSTOMER
+    }
+    if (serverProfile) {
+      return mapServerProfileToCustomerUser(serverProfile)
+    }
+    const name =
+      (sessionUser as { fullName?: string }).fullName ||
+      sessionUser.name ||
+      "VASTRA Member"
+    return {
+      id: sessionUser.id,
+      memberCode: "VST-SYNC",
+      name,
+      email: sessionUser.email,
+      phone: "",
+      tier: "Silver",
+      avatarInitials:
+        (sessionUser as { avatarInitials?: string }).avatarInitials ||
+        getCustomerInitials(name),
+      memberSince: "",
+    }
+  }, [hasCustomerSession, sessionUser, serverProfile])
+
+  const login = React.useCallback(
+    async (identifier: string, password: string) => {
+      setIsMutating(true)
+      try {
+        const res = await fetch("/api/auth/customer/login", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          credentials: "include",
+          body: JSON.stringify({
+            identifier: identifier.trim(),
+            password,
+          }),
+        })
+
+        const data = (await res.json().catch(() => null)) as
+          | SessionProfileResponse
+          | null
+
+        if (!res.ok || !data?.authenticated) {
+          throw new Error(
+            data?.error || "Invalid mobile number/email or password."
+          )
+        }
+
+        if (data.customerProfile) {
+          setServerProfile(data.customerProfile)
+        }
+
+        await refetchBetterAuthSession()
+
+        return data.customerProfile
+          ? mapServerProfileToCustomerUser(data.customerProfile)
+          : {
+              ...UNAUTHENTICATED_CUSTOMER,
+              id: data.user?.id ?? "",
+              name: data.user?.name ?? "VASTRA Member",
+              email: data.user?.email ?? "",
+              avatarInitials: data.user?.avatarInitials ?? "VS",
+            }
+      } finally {
+        setIsMutating(false)
+      }
+    },
+    [refetchBetterAuthSession]
+  )
+
+  const signup = React.useCallback(
+    async ({
+      name,
+      email,
+      phone,
+      password,
+    }: {
+      name: string
+      email: string
+      phone: string
+      password: string
+    }) => {
+      setIsMutating(true)
+      try {
+        const res = await fetch("/api/auth/customer/signup", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          credentials: "include",
+          body: JSON.stringify({
+            fullName: name.trim(),
+            email: email.trim().toLowerCase(),
+            phone: phone.trim(),
+            password,
+          }),
+        })
+
+        const data = (await res.json().catch(() => null)) as
+          | SessionProfileResponse
+          | null
+
+        if (!res.ok || !data?.authenticated || !data.customerProfile) {
+          throw new Error(
+            data?.error || "Unable to create your VASTRA membership account."
+          )
+        }
+
+        setServerProfile(data.customerProfile)
+        await refetchBetterAuthSession()
+        return mapServerProfileToCustomerUser(data.customerProfile)
+      } finally {
+        setIsMutating(false)
+      }
+    },
+    [refetchBetterAuthSession]
+  )
+
+  const updateProfile = React.useCallback(
+    async (
+      payload: ProfileUpdatePayload
+    ): Promise<{ ok: true } | { ok: false; error: string }> => {
+      try {
+        const res = await fetch("/api/customer/me", {
+          method: "PATCH",
+          headers: { "Content-Type": "application/json" },
+          credentials: "include",
+          body: JSON.stringify({
+            fullName: payload.fullName,
+            phone: payload.phone,
+            birthday: payload.birthday,
+            address: payload.address || null,
+          }),
+        })
+
+        const data = (await res.json().catch(() => null)) as {
+          customerProfile?: ServerCustomerProfile
+          error?: string
+        } | null
+
+        if (!res.ok || !data?.customerProfile) {
+          return {
+            ok: false,
+            error: data?.error || "Unable to update your profile right now.",
+          }
+        }
+
+        setServerProfile(data.customerProfile)
+        await refetchBetterAuthSession()
+        return { ok: true }
+      } catch {
+        return {
+          ok: false,
+          error: "Network error while saving profile changes.",
+        }
+      }
+    },
+    [refetchBetterAuthSession]
+  )
+
+  const logout = React.useCallback(async () => {
+    setIsMutating(true)
+    try {
+      await authClient.signOut()
+      setServerProfile(null)
+      await refetchBetterAuthSession()
+    } finally {
+      setIsMutating(false)
+    }
+  }, [refetchBetterAuthSession])
+
+  return (
+    <CustomerAuthContext.Provider
+      value={{
+        customer,
+        customerRecord,
+        isAuthenticated: hasCustomerSession,
+        isLoading: isMutating || isSessionPending,
+        login,
+        signup,
+        updateProfile,
+        logout,
+      }}
+    >
+      {children}
+    </CustomerAuthContext.Provider>
+  )
+}
+
+export function useCustomerAuth() {
+  const ctx = React.useContext(CustomerAuthContext)
+  if (!ctx) {
+    throw new Error(
+      "useCustomerAuth must be used within a CustomerAuthProvider"
+    )
+  }
+  return ctx
+}

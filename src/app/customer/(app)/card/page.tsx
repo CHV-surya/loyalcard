@@ -1,0 +1,146 @@
+"use client"
+
+import * as React from "react"
+import Link from "next/link"
+import { Award, ChevronRight, Smartphone, Sparkles } from "lucide-react"
+import { LoyaltyStampCard } from "@/components/customer/loyalty-stamp-card"
+import { MemberQrCode } from "@/components/customer/member-qr-code"
+import { SurfaceCard } from "@/components/shared/surface-card"
+import { StatusBadge } from "@/components/shared/status-badge"
+import { VastraModal } from "@/components/shared/vastra-modal"
+import { Button } from "@/components/ui/button"
+import { useCustomerWallet } from "@/hooks/use-customer-wallet"
+import { ROUTES } from "@/constants/routes"
+import type { LoyaltyStamp } from "@/types/loyalty"
+
+export default function CustomerCardPage() {
+  const { loyaltyCard } = useCustomerWallet()
+  const [selectedStamp, setSelectedStamp] = React.useState<LoyaltyStamp | null>(null)
+  const [fullScreenQr, setFullScreenQr] = React.useState(false)
+
+  return (
+    <div className="space-y-5">
+      {/* Main Digital Loyalty Card */}
+      <LoyaltyStampCard
+        card={loyaltyCard}
+        onSelectStamp={setSelectedStamp}
+        onOpenFullScreenQr={() => setFullScreenQr(true)}
+      />
+
+      {/* Stamp Progress & Milestone Summary */}
+      <SurfaceCard tone="ivory" padding="sm" className="border-[#D9AD52]/45">
+        <div className="flex items-start gap-3">
+          <span className="flex size-10 shrink-0 items-center justify-center rounded-xl bg-[#F3E8CE] text-[#022B20]">
+            <Sparkles className="size-4.5" />
+          </span>
+          <div className="min-w-0 flex-1 space-y-1">
+            <div className="flex items-center justify-between gap-2">
+              <p className="text-xs font-semibold text-[#1C2321]">
+                {loyaltyCard.stampsCollected} / {loyaltyCard.stampsRequired} stamps collected
+              </p>
+              <StatusBadge tone="gold">{loyaltyCard.progressPercent}%</StatusBadge>
+            </div>
+            <p className="text-xs leading-relaxed text-[#5B6662]">
+              {loyaltyCard.isCompleted
+                ? `Congratulations! You have unlocked ${loyaltyCard.rewardGoalTitle}.`
+                : `${loyaltyCard.remainingStamps} more ${
+                    loyaltyCard.remainingStamps === 1 ? "purchase" : "purchases"
+                  } to unlock ${loyaltyCard.rewardGoalTitle}. Tap any gold stamp to view visit details.`}
+            </p>
+          </div>
+        </div>
+      </SurfaceCard>
+
+      {/* Dedicated Counter QR Pass Section */}
+      <MemberQrCode
+        membershipId={loyaltyCard.membershipId}
+        qrPayload={loyaltyCard.qrPayload}
+        memberName={loyaltyCard.customerName}
+        fullScreenOpen={fullScreenQr}
+        onFullScreenOpenChange={setFullScreenQr}
+      />
+
+      {/* Rewards Link */}
+      <Link
+        href={ROUTES.customer.rewards}
+        className="flex items-center justify-between gap-3 rounded-2xl border border-[#E5DFCF] bg-white p-4 shadow-vastra-sm transition-all hover:border-[#063D2E]/30 active:scale-[0.99]"
+      >
+        <div className="flex items-center gap-3">
+          <span className="flex size-10 shrink-0 items-center justify-center rounded-xl bg-[#063D2E] text-[#D9AD52]">
+            <Award className="size-4.5" />
+          </span>
+          <div>
+            <p className="text-xs font-semibold text-[#1C2321]">
+              Explore All Loyalty Rewards
+            </p>
+            <p className="text-[11px] text-[#5B6662]">
+              See perks at 4, 5, 6, and 8 stamps
+            </p>
+          </div>
+        </div>
+        <ChevronRight className="size-4 text-[#063D2E]" />
+      </Link>
+
+      {/* Future Digital Wallet Readiness Note (No Integration Yet) */}
+      <SurfaceCard padding="sm" className="border-dashed bg-[#FDFBF7]">
+        <div className="flex items-center gap-3">
+          <span className="flex size-9 shrink-0 items-center justify-center rounded-xl bg-[#EFEADE] text-[#5B6662]">
+            <Smartphone className="size-4" />
+          </span>
+          <div className="min-w-0 flex-1">
+            <p className="text-xs font-semibold text-[#1C2321]">
+              Apple Wallet & Google Wallet
+            </p>
+            <p className="text-[11px] text-[#5B6662]">
+              One-tap mobile wallet pass export is planned for an upcoming release.
+            </p>
+          </div>
+        </div>
+      </SurfaceCard>
+
+      {/* Stamp Inspection Modal */}
+      <VastraModal
+        open={Boolean(selectedStamp)}
+        onOpenChange={(open) => {
+          if (!open) setSelectedStamp(null)
+        }}
+        title={
+          selectedStamp?.earned
+            ? `Stamp #${selectedStamp.position} Collected`
+            : `Stamp #${selectedStamp?.position ?? ""} Remaining`
+        }
+        description={
+          selectedStamp?.earned
+            ? `Credited on ${selectedStamp.date} at VASTRA Flagship Boutique.`
+            : selectedStamp?.position === loyaltyCard.stampsRequired
+              ? `Collect all ${loyaltyCard.stampsRequired} stamps to unlock ${loyaltyCard.rewardGoalTitle}.`
+              : "Show your VASTRA membership QR at the counter on your next visit to collect this stamp."
+        }
+        footer={
+          <Button
+            className="w-full sm:w-auto"
+            onClick={() => setSelectedStamp(null)}
+          >
+            Close
+          </Button>
+        }
+      >
+        {selectedStamp?.earned && (
+          <div className="space-y-2 rounded-xl border border-[#E5DFCF] bg-[#FDFBF7] p-3.5 text-xs">
+            <p className="text-[10px] font-semibold tracking-wider text-[#5B6662] uppercase">
+              Boutique Visit Summary
+            </p>
+            <p className="font-semibold text-[#1C2321]">
+              {selectedStamp.note ?? "Flagship Store Purchase"}
+            </p>
+            {selectedStamp.invoiceNumber && (
+              <p className="font-mono text-[11px] text-[#063D2E]">
+                Invoice {selectedStamp.invoiceNumber}
+              </p>
+            )}
+          </div>
+        )}
+      </VastraModal>
+    </div>
+  )
+}

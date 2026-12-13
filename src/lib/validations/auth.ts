@@ -1,0 +1,121 @@
+import { z } from "zod"
+
+export const storeLoginSchema = z.object({
+  email: z
+    .string()
+    .trim()
+    .min(1, "Email address is required")
+    .email("Please enter a valid work email address"),
+  password: z
+    .string()
+    .min(8, "Password must be at least 8 characters"),
+})
+
+export const storeSignupSchema = z
+  .object({
+    fullName: z
+      .string()
+      .trim()
+      .min(2, "Full name must be at least 2 characters")
+      .max(80, "Full name is too long"),
+    email: z
+      .string()
+      .trim()
+      .min(1, "Email address is required")
+      .email("Please enter a valid work email address"),
+    role: z.enum(["admin", "staff"]),
+    designation: z
+      .string()
+      .trim()
+      .min(2, "Designation is required")
+      .max(120, "Designation is too long"),
+    phone: z
+      .string()
+      .trim()
+      .regex(/^\+?[0-9\s-]{10,15}$/, "Enter a valid phone number")
+      .optional()
+      .or(z.literal("")),
+    password: z
+      .string()
+      .min(8, "Password must be at least 8 characters")
+      .regex(/[A-Z]/, "Include at least one uppercase letter")
+      .regex(/[0-9]/, "Include at least one number"),
+    confirmPassword: z.string().min(1, "Please confirm your password"),
+  })
+  .refine((data) => data.password === data.confirmPassword, {
+    message: "Passwords do not match",
+    path: ["confirmPassword"],
+  })
+
+export const forgotPasswordSchema = z.object({
+  email: z
+    .string()
+    .trim()
+    .min(1, "Email address is required")
+    .email("Please enter a valid email address"),
+})
+
+export const resetPasswordSchema = z
+  .object({
+    password: z
+      .string()
+      .min(8, "New password must be at least 8 characters")
+      .regex(/[A-Z]/, "Include at least one uppercase letter")
+      .regex(/[0-9]/, "Include at least one number"),
+    confirmPassword: z.string().min(1, "Please confirm your new password"),
+  })
+  .refine((data) => data.password === data.confirmPassword, {
+    message: "Passwords do not match",
+    path: ["confirmPassword"],
+  })
+
+export const customerLoginSchema = z.object({
+  identifier: z
+    .string()
+    .trim()
+    .min(4, "Enter your registered mobile number or email")
+    .refine(
+      (val) =>
+        /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(val) ||
+        /^\+?[0-9\s-]{8,15}$/.test(val),
+      "Enter a valid mobile number or email address"
+    ),
+  password: z
+    .string()
+    .min(8, "Password must be at least 8 characters"),
+})
+
+export const customerSignupSchema = z
+  .object({
+    fullName: z
+      .string()
+      .trim()
+      .min(2, "Please enter your full name")
+      .max(80, "Name is too long"),
+    phone: z
+      .string()
+      .trim()
+      .min(10, "Enter a valid 10-digit mobile number")
+      .regex(/^\+?[0-9\s-]{10,15}$/, "Enter a valid mobile number"),
+    email: z
+      .string()
+      .trim()
+      .min(1, "Email address is required")
+      .email("Enter a valid email address"),
+    password: z
+      .string()
+      .min(8, "Password must be at least 8 characters")
+      .max(128, "Password is too long"),
+    confirmPassword: z.string().min(1, "Please confirm your password"),
+  })
+  .refine((data) => data.password === data.confirmPassword, {
+    message: "Passwords do not match",
+    path: ["confirmPassword"],
+  })
+
+export type StoreLoginValues = z.infer<typeof storeLoginSchema>
+export type StoreSignupValues = z.infer<typeof storeSignupSchema>
+export type ForgotPasswordValues = z.infer<typeof forgotPasswordSchema>
+export type ResetPasswordValues = z.infer<typeof resetPasswordSchema>
+export type CustomerLoginValues = z.infer<typeof customerLoginSchema>
+export type CustomerSignupValues = z.infer<typeof customerSignupSchema>

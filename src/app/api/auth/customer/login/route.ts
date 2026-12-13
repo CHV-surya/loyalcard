@@ -1,0 +1,243 @@
+import { NextResponse } from "next/server"
+import { eq } from "drizzle-orm"
+import { z } from "zod"
+import { auth } from "@/lib/auth"
+import { getDb } from "@/db"
+import { customerProfiles, loyaltyMemberships, users } from "@/db/schema"
+import { isCustomerRole } from "@/lib/rbac"
+import {
+  copySetCookieHeaders,
+  normalizePhone,
+  verifyUserCredentialPassword,
+} from "@/lib/server-auth-helpers"
+import { checkApiRateLimit, getClientIp } from "@/lib/api-rate-limit"
+
+const customerLoginBodySchema = z.object({
+  identifier: z
+    .string()
+    .trim()
+    .min(4, "Enter your registered mobile number or email"),
+  password: z.string().min(1, "Password is required"),
+})
+
+export async function POST(request: Request) {
+  const rate = await checkApiRateLimit({
+    key: `customer-login:${getClientIp(request)}`,
+    limit: 25,
+    windowMs: 60_000,
+  })
+  if (!rate.ok) return rate.response
+
+  try {
+    const body = await request.json().catch(() => null)
+    const parsed = customerLoginBodySchema.safeParse(body)
+    if (!parsed.success) {
+      return NextResponse.json(
+        {
+          error:
+            parsed.error.issues[0]?.message ??
+            "Please enter your email or mobile number and password.",
+        },
+        { status: 400 }
+      )
+    }
+
+    const identifier = parsed.data.identifier
+    const password = parsed.data.password
+    const isEmail = identifier.includes("@")
+
+    const db = getDb()
+
+    let dbUser:
+      | {
+          id: string
+          email: string
+          name: string
+          fullName: string
+          role: "admin" | "staff" | "customer"
+          avatarInitials: string
+          isActive: boolean
+          deletedAt: Date | null
+        }
+      | undefined
+
+    if (isEmail) {
+      const [found] = await db
+        .select({
+          id: users.id,
+          email: users.email,
+          name: users.name,
+          fullName: users.fullName,
+          role: users.role,
+          avatarInitials: users.avatarInitials,
+          isActive: users.isActive,
+          deletedAt: users.deletedAt,
+        })
+        .from(users)
+        .where(eq(users.email, identifier.toLowerCase()))
+        .limit(1)
+      dbUser = found
+    } else {
+      const normalized = normalizePhone(identifier)
+      const [foundByUserPhone] = await db
+        .select({
+          id: users.id,
+          email: users.email,
+          name: users.name,
+          fullName: users.fullName,
+          role: users.role,
+          avatarInitials: users.avatarInitials,
+          isActive: users.isActive,
+          deletedAt: users.deletedAt,
+        })
+        .from(users)
+        .where(eq(users.phoneNormalized, normalized))
+        .limit(1)
+
+      if (foundByUserPhone) {
+        dbUser = foundByUserPhone
+      } else {
+        const [profileByPhone] = await db
+          .select({ userId: customerProfiles.userId })
+          .from(customerProfiles)
+          .where(eq(customerProfiles.phoneNormalized, normalized))
+          .limit(1)
+
+        if (profileByPhone?.userId) {
+          const [linkedUser] = await db
+            .select({
+              id: users.id,
+              email: users.email,
+              name: users.name,
+              fullName: users.fullName,
+              role: users.role,
+              avatarInitials: users.avatarInitials,
+              isActive: users.isActive,
+              deletedAt: users.deletedAt,
+            })
+            .from(users)
+            .where(eq(users.id, profileByPhone.userId))
+            .limit(1)
+          dbUser = linkedUser
+        }
+      }
+    }
+
+    if (!dbUser || dbUser.deletedAt) {
+      return NextResponse.json(
+        { error: "Invalid email/mobile number or password." },
+        { status: 401 }
+      )
+    }
+
+    if (!dbUser.isActive) {
+      return NextResponse.json(
+        {
+          error:
+            "This membership account is currently inactive. Please contact VASTRA concierge.",
+        },
+        { status: 403 }
+      )
+    }
+
+    if (!isCustomerRole(dbUser.role)) {
+      const passwordMatches = await verifyUserCredentialPassword(
+        dbUser.id,
+        password
+      )
+      if (!passwordMatches) {
+        return NextResponse.json(
+          { error: "Invalid email/mobile number or password." },
+          { status: 401 }
+        )
+      }
+      return NextResponse.json(
+        {
+          error:
+            "Store Admin & Staff accounts must sign in through the Store Admin Portal.",
+        },
+        { status: 403 }
+      )
+    }
+
+    const authResponse = await auth.api.signInEmail({
+      body: { email: dbUser.email, password },
+      headers: request.headers,
+      asResponse: true,
+    })
+
+    if (!authResponse.ok) {
+      const errData = (await authResponse.json().catch(() => null)) as {
+        message?: string
+      } | null
+      const status = authResponse.status === 429 ? 429 : 401
+      return NextResponse.json(
+        {
+          error:
+            status === 429
+              ? "Too many sign-in attempts. Please wait a minute and try again."
+              : errData?.message || "Invalid email/mobile number or password.",
+        },
+        { status }
+      )
+    }
+
+    await db
+      .update(users)
+      .set({ lastLoginAt: new Date(), updatedAt: new Date() })
+      .where(eq(users.id, dbUser.id))
+
+    const profile = await db.query.customerProfiles.findFirst({
+      where: eq(customerProfiles.userId, dbUser.id),
+      with: { loyaltyMembership: true },
+    })
+
+    const membership =
+      profile?.loyaltyMembership ??
+      (profile
+        ? (
+            await db
+              .select()
+              .from(loyaltyMemberships)
+              .where(eq(loyaltyMemberships.customerId, profile.id))
+              .limit(1)
+          )[0]
+        : null)
+
+    const response = NextResponse.json({
+      authenticated: true,
+      user: {
+        id: dbUser.id,
+        email: dbUser.email,
+        name: dbUser.fullName || dbUser.name,
+        role: dbUser.role,
+        avatarInitials: dbUser.avatarInitials || "VS",
+      },
+      customerProfile: profile
+        ? {
+            id: profile.id,
+            fullName: profile.fullName,
+            phone: profile.phone,
+            email: profile.email,
+            birthday: profile.birthday,
+            address: profile.address,
+            registrationDate: profile.registrationDate,
+            membershipCode: membership?.membershipCode ?? "VST-PENDING",
+            qrPayload: membership?.qrPayload ?? "vastra:member:VST-PENDING",
+            tier: membership?.tier ?? "silver",
+            currentStamps: membership?.currentStamps ?? 0,
+            stampsPerCard: membership?.stampsPerCard ?? 8,
+          }
+        : null,
+    })
+
+    copySetCookieHeaders(authResponse, response)
+    return response
+  } catch (error) {
+    console.error("[POST /api/auth/customer/login] Failed:", error)
+    return NextResponse.json(
+      { error: "Unable to sign in right now. Please try again." },
+      { status: 500 }
+    )
+  }
+}

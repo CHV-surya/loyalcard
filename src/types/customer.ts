@@ -1,0 +1,107 @@
+export type CustomerStatus = "active" | "vip" | "inactive"
+
+export type CustomerGender =
+  | "Female"
+  | "Male"
+  | "Non-binary"
+  | "Prefer not to say"
+
+export type CustomerTier = "Silver" | "Gold" | "Royal"
+
+export type CustomerSegment =
+  | "all"
+  | "new"
+  | "regular"
+  | "most_active"
+  | "nearing_reward"
+  | "inactive"
+
+export interface PurchaseRecord {
+  id: string
+  invoiceNumber: string
+  date: string
+  itemsSummary: string
+  category: string
+  amountInr: number
+  stampsEarned: number
+}
+
+export interface StampTransaction {
+  id: string
+  date: string
+  stampsDelta: number
+  balanceAfter: number
+  reason: string
+  staffName: string
+}
+
+export interface RewardRedemption {
+  id: string
+  date: string
+  rewardName: string
+  voucherCode: string
+  stampsUsed: number
+  staffName?: string
+  status: "redeemed" | "expired"
+}
+
+export type CustomerActivityType =
+  | "visit"
+  | "purchase"
+  | "stamp"
+  | "reward"
+  | "registration"
+
+export interface CustomerActivity {
+  id: string
+  date: string
+  time: string
+  type: CustomerActivityType
+  title: string
+  description: string
+}
+
+export interface Customer {
+  id: string
+  customerId: string
+  fullName: string
+  phone: string
+  email: string
+  birthday: string // YYYY-MM-DD
+  gender?: CustomerGender
+  address?: string
+  registrationDate: string // YYYY-MM-DD
+  status: CustomerStatus
+  tier: CustomerTier
+  totalVisits: number
+  currentStamps: number
+  stampsPerCard: number
+  totalStampsEarned: number
+  availableRewards: number
+  totalRewardsRedeemed: number
+  lastVisitDate: string // YYYY-MM-DD
+  purchases: PurchaseRecord[]
+  stampHistory: StampTransaction[]
+  rewardHistory: RewardRedemption[]
+  activities: CustomerActivity[]
+}
+
+export interface CreateCustomerInput {
+  fullName: string
+  phone: string
+  email: string
+  birthday: string
+  gender?: CustomerGender | ""
+  address?: string
+  registrationDate: string
+}
+
+export interface UpdateCustomerInput {
+  fullName: string
+  phone: string
+  email: string
+  birthday: string
+  gender?: CustomerGender | ""
+  address?: string
+  status: CustomerStatus
+}

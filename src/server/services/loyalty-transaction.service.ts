@@ -1,0 +1,626 @@
+import "server-only"
+
+import crypto from "node:crypto"
+import { and, desc, eq, sql } from "drizzle-orm"
+import { getDb } from "@/db"
+import {
+  customerNotifications,
+  customerProfiles,
+  loyaltyMemberships,
+  notificationPreferences,
+  rewardDefinitions,
+  rewardRedemptions,
+  rewardVouchers,
+  stampTransactions,
+  storeSettings,
+} from "@/db/schema"
+
+type DbInstance = ReturnType<typeof getDb>
+type DbTransaction = Parameters<Parameters<DbInstance["transaction"]>[0]>[0]
+
+function formatTodayIso(): string {
+  return new Date().toISOString().slice(0, 10)
+}
+
+function addDaysIso(startIso: string, days: number): string {
+  const dt = new Date(`${startIso}T00:00:00Z`)
+  dt.setUTCDate(dt.getUTCDate() + days)
+  return dt.toISOString().slice(0, 10)
+}
+
+function makeCodeSuffix(): string {
+  const num = crypto.randomInt(1000, 9999)
+  return `${num}`
+}
+
+export function buildTransactionCode(): string {
+  const year = new Date().getUTCFullYear()
+  const rand = crypto.randomBytes(2).toString("hex").toUpperCase()
+  return `TXN-${year}-${makeCodeSuffix()}${rand.slice(0, 2)}`
+}
+
+export function buildRedemptionCode(): string {
+  const year = new Date().getUTCFullYear()
+  const rand = crypto.randomBytes(2).toString("hex").toUpperCase()
+  return `RDM-${year}-${makeCodeSuffix()}${rand.slice(0, 2)}`
+}
+
+export function buildVoucherCode(
+  rewardName: string,
+  membershipCode: string,
+  cycleNumber: number
+): string {
+  const letters = rewardName.replace(/[^A-Za-z]/g, "").toUpperCase()
+  const prefix = (letters.slice(0, 4) || "RWRD").padEnd(4, "X")
+  const memberDigits = membershipCode.replace(/[^0-9]/g, "").slice(-4) || "0000"
+  const rand = crypto.randomBytes(2).toString("hex").toUpperCase()
+  return `VST-${prefix}-${memberDigits}-C${cycleNumber}-${rand}`
+}
+
+/**
+ * Inside an active transaction (with membership locked), mints unique eligible vouchers
+ * for every active reward whose threshold is met by `currentStamps`.
+ * Uses `ON CONFLICT (customer_id, reward_id, cycle_number) DO NOTHING` so duplicate
+ * vouchers are impossible even under concurrency.
+ */
+export async function mintEligibleVouchersInTx(
+  tx: DbTransaction,
+  params: {
+    customer: typeof customerProfiles.$inferSelect
+    membership: {
+      id: string
+      membershipCode: string
+      currentStamps: number
+      currentCycleNumber: number
+    }
+    notifyCustomer: boolean
+  }
+): Promise<(typeof rewardVouchers.$inferSelect)[]> {
+  const activeRewards = await tx
+    .select()
+    .from(rewardDefinitions)
+    .where(eq(rewardDefinitions.status, "active"))
+
+  const eligibleDefs = activeRewards.filter(
+    (r) => params.membership.currentStamps >= r.requiredStamps
+  )
+
+  if (eligibleDefs.length === 0) return []
+
+  const [prefs] = await tx
+    .select()
+    .from(notificationPreferences)
+    .where(eq(notificationPreferences.customerId, params.customer.id))
+    .limit(1)
+
+  const allowLoyaltyNotifs = prefs?.loyaltyUpdates !== false
+  const todayIso = formatTodayIso()
+  const newlyMinted: (typeof rewardVouchers.$inferSelect)[] = []
+
+  for (const reward of eligibleDefs) {
+    const voucherCode = buildVoucherCode(
+      reward.name,
+      params.membership.membershipCode,
+      params.membership.currentCycleNumber
+    )
+
+    const inserted = await tx
+      .insert(rewardVouchers)
+      .values({
+        voucherCode,
+        rewardId: reward.id,
+        customerId: params.customer.id,
+        membershipId: params.membership.id,
+        cycleNumber: params.membership.currentCycleNumber,
+        rewardNameSnapshot: reward.name,
+        rewardCategorySnapshot: reward.category,
+        requiredStampsSnapshot: reward.requiredStamps,
+        resetsLoyaltyCycleSnapshot: reward.resetsLoyaltyCycle,
+        status: "eligible",
+        issuedDate: todayIso,
+        expiryDate: addDaysIso(todayIso, reward.validityDays),
+      })
+      .onConflictDoNothing({
+        target: [
+          rewardVouchers.customerId,
+          rewardVouchers.rewardId,
+          rewardVouchers.cycleNumber,
+        ],
+      })
+      .returning()
+
+    const voucher = inserted[0]
+    if (!voucher) continue
+    newlyMinted.push(voucher)
+
+    if (params.notifyCustomer && allowLoyaltyNotifs) {
+      await tx
+        .insert(customerNotifications)
+        .values({
+          customerId: params.customer.id,
+          category: "loyalty_updates",
+          categoryLabel: "Reward Unlocked",
+          title: `New Reward Voucher Ready: ${reward.name}`,
+          preview: `Use code ${voucher.voucherCode} at VASTRA Flagship before ${voucher.expiryDate}.`,
+          details: `Congratulations! Reaching ${reward.requiredStamps} stamps unlocked ${reward.name}. Present voucher code ${voucher.voucherCode} at the VASTRA billing counter to redeem.`,
+          actionLabel: "View Voucher",
+          actionHref: "/customer/rewards",
+          isRead: false,
+          dedupeKey: `voucher:${voucher.id}`,
+        })
+        .onConflictDoNothing({ target: customerNotifications.dedupeKey })
+    }
+  }
+
+  return newlyMinted
+}
+
+export class LoyaltyServiceError extends Error {
+  constructor(
+    public readonly code:
+      | "MEMBERSHIP_NOT_FOUND"
+      | "CUSTOMER_NOT_FOUND"
+      | "CARD_ALREADY_FULL"
+      | "DUPLICATE_RECENT"
+      | "VOUCHER_NOT_FOUND"
+      | "VOUCHER_ALREADY_REDEEMED"
+      | "VOUCHER_EXPIRED",
+    message: string
+  ) {
+    super(message)
+  }
+}
+
+/**
+ * Transactional loyalty engine backed by Neon PostgreSQL with `FOR UPDATE` row locks.
+ */
+export const loyaltyTransactionService = {
+  async issueStampAtomic(params: {
+    customerOrMembershipId: string
+    staffName: string
+    staffRole: "admin" | "staff"
+    staffUserId?: string
+    purchaseAmountInr?: number
+    purchaseNote?: string
+    invoiceNumber?: string
+    source?: "qr_scan" | "manual_lookup" | "birthday_bonus" | "adjustment"
+    idempotencyKey?: string
+    bypassDuplicateCooldown?: boolean
+  }) {
+    const db = getDb()
+    return db.transaction(async (tx) => {
+      // 1. Idempotency check (safe retries never double-stamp)
+      if (params.idempotencyKey) {
+        const [existingByKey] = await tx
+          .select()
+          .from(stampTransactions)
+          .where(eq(stampTransactions.idempotencyKey, params.idempotencyKey))
+          .limit(1)
+        if (existingByKey) {
+          return {
+            transaction: existingByKey,
+            cardCompleted: existingByKey.status === "card_completed",
+            mintedVouchers: [] as (typeof rewardVouchers.$inferSelect)[],
+            idempotentReplay: true,
+          }
+        }
+      }
+
+      // 2. Load store configuration
+      const [settings] = await tx
+        .select()
+        .from(storeSettings)
+        .where(eq(storeSettings.storeKey, "vastra_flagship"))
+        .limit(1)
+
+      const configuredStampsPerPurchase = settings?.stampsPerPurchase ?? 1
+      const cooldownSeconds = settings?.duplicateStampCooldownSeconds ?? 45
+      const completionRewardTitle =
+        settings?.completionRewardTitle ?? "1 Free Signature Linen Shirt"
+
+      // 3. Locate & row-lock membership (accepts either customerProfile UUID or VST-XXXX code)
+      const isUuid =
+        /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(
+          params.customerOrMembershipId.trim()
+        )
+
+      const [membership] = await tx
+        .select()
+        .from(loyaltyMemberships)
+        .where(
+          isUuid
+            ? eq(loyaltyMemberships.customerId, params.customerOrMembershipId.trim())
+            : eq(
+                loyaltyMemberships.membershipCode,
+                params.customerOrMembershipId.trim().toUpperCase()
+              )
+        )
+        .for("update")
+
+      if (!membership) {
+        throw new LoyaltyServiceError(
+          "MEMBERSHIP_NOT_FOUND",
+          "Unknown customer membership ID. Stamps cannot be issued to unregistered accounts."
+        )
+      }
+
+      const [customer] = await tx
+        .select()
+        .from(customerProfiles)
+        .where(eq(customerProfiles.id, membership.customerId))
+        .for("update")
+
+      if (!customer || customer.isArchived) {
+        throw new LoyaltyServiceError(
+          "CUSTOMER_NOT_FOUND",
+          "Customer profile not found or archived."
+        )
+      }
+
+      // 4. Enforce stamp cap
+      if (membership.currentStamps >= membership.stampsPerCard) {
+        throw new LoyaltyServiceError(
+          "CARD_ALREADY_FULL",
+          `${customer.fullName} already has ${membership.currentStamps}/${membership.stampsPerCard} stamps and unlocked ${completionRewardTitle}. Redeem their voucher in Admin Rewards to start a new cycle.`
+        )
+      }
+
+      // 5. Enforce duplicate cooldown under row lock (prevents concurrent double-stamps!)
+      if (!params.bypassDuplicateCooldown && cooldownSeconds > 0) {
+        const [latestTxn] = await tx
+          .select()
+          .from(stampTransactions)
+          .where(
+            and(
+              eq(stampTransactions.customerId, customer.id),
+              eq(stampTransactions.source, params.source ?? "qr_scan")
+            )
+          )
+          .orderBy(desc(stampTransactions.issuedAt))
+          .limit(1)
+
+        if (latestTxn && latestTxn.status !== "rejected") {
+          const elapsedSec = Math.floor(
+            (Date.now() - new Date(latestTxn.issuedAt).getTime()) / 1000
+          )
+          if (elapsedSec >= 0 && elapsedSec < cooldownSeconds) {
+            const waitRemaining = cooldownSeconds - elapsedSec
+            throw new LoyaltyServiceError(
+              "DUPLICATE_RECENT",
+              `A stamp was already issued to ${customer.fullName} ${elapsedSec}s ago (${latestTxn.transactionCode}). Wait ${waitRemaining}s to prevent accidental duplicate stamping.`
+            )
+          }
+        }
+      }
+
+      const previousStamps = membership.currentStamps
+      const stampsDelta = Math.min(
+        configuredStampsPerPurchase,
+        membership.stampsPerCard - previousStamps
+      )
+      const newStamps = previousStamps + stampsDelta
+      const cardCompleted = newStamps >= membership.stampsPerCard
+      const transactionCode = buildTransactionCode()
+      const invoiceNumber =
+        params.invoiceNumber?.trim() ||
+        `INV-${new Date().getUTCFullYear().toString().slice(-2)}-${transactionCode.slice(-4)}`
+      const note = params.purchaseNote?.trim() || "Flagship Boutique Purchase"
+
+      // 6. Append immutable stamp transaction
+      const [transactionRow] = await tx
+        .insert(stampTransactions)
+        .values({
+          transactionCode,
+          customerId: customer.id,
+          membershipId: membership.id,
+          membershipCodeSnapshot: membership.membershipCode,
+          customerNameSnapshot: customer.fullName,
+          cycleNumber: membership.currentCycleNumber,
+          stampsIssued: stampsDelta,
+          previousStamps,
+          newStamps,
+          stampsThresholdSnapshot: membership.stampsPerCard,
+          source: params.source ?? "qr_scan",
+          status: cardCompleted ? "card_completed" : "completed",
+          staffUserId: params.staffUserId ?? null,
+          staffNameSnapshot: params.staffName,
+          staffRoleSnapshot: params.staffRole,
+          purchaseAmountInr:
+            typeof params.purchaseAmountInr === "number"
+              ? params.purchaseAmountInr.toFixed(2)
+              : null,
+          purchaseNote: note,
+          invoiceNumber,
+          rewardUnlockedTitleSnapshot: cardCompleted
+            ? completionRewardTitle
+            : null,
+          idempotencyKey: params.idempotencyKey ?? null,
+        })
+        .returning()
+
+      // 7. Update membership & customer counters
+      await tx
+        .update(loyaltyMemberships)
+        .set({
+          currentStamps: newStamps,
+          lifetimeStampsEarned: sql`${loyaltyMemberships.lifetimeStampsEarned} + ${stampsDelta}`,
+          updatedAt: new Date(),
+        })
+        .where(eq(loyaltyMemberships.id, membership.id))
+
+      await tx
+        .update(customerProfiles)
+        .set({
+          totalVisits: sql`${customerProfiles.totalVisits} + 1`,
+          lastVisitDate: formatTodayIso(),
+          status: customer.status === "inactive" ? "active" : customer.status,
+          updatedAt: new Date(),
+        })
+        .where(eq(customerProfiles.id, customer.id))
+
+      // 8. Mint unique eligible vouchers for newly reached thresholds
+      const mintedVouchers = await mintEligibleVouchersInTx(tx, {
+        customer,
+        membership: {
+          id: membership.id,
+          membershipCode: membership.membershipCode,
+          currentStamps: newStamps,
+          currentCycleNumber: membership.currentCycleNumber,
+        },
+        notifyCustomer: true,
+      })
+
+      // 9. Notify customer of stamp update (respecting loyalty_updates preference)
+      const [prefs] = await tx
+        .select()
+        .from(notificationPreferences)
+        .where(eq(notificationPreferences.customerId, customer.id))
+        .limit(1)
+
+      if (prefs?.loyaltyUpdates !== false) {
+        const remaining = Math.max(0, membership.stampsPerCard - newStamps)
+        await tx
+          .insert(customerNotifications)
+          .values({
+            customerId: customer.id,
+            category: "loyalty_updates",
+            categoryLabel: "Loyalty Update",
+            title: cardCompleted
+              ? `Reward Unlocked: ${completionRewardTitle}!`
+              : `Stamp #${newStamps} Added to Your VASTRA Card`,
+            preview: cardCompleted
+              ? `You completed all ${membership.stampsPerCard} stamps at VASTRA Flagship!`
+              : `You now have ${newStamps}/${membership.stampsPerCard} stamps — ${remaining} more ${
+                  remaining === 1 ? "purchase" : "purchases"
+                } to unlock ${completionRewardTitle}.`,
+            details: `${note}${
+              typeof params.purchaseAmountInr === "number" &&
+              params.purchaseAmountInr > 0
+                ? ` (₹${params.purchaseAmountInr.toLocaleString("en-IN")})`
+                : ""
+            } was credited by ${params.staffName} (${transactionCode}). ${
+              cardCompleted
+                ? `Your ${membership.stampsPerCard}-stamp loyalty card is complete and ${completionRewardTitle} is now unlocked!`
+                : `Collect ${remaining} more ${
+                    remaining === 1 ? "stamp" : "stamps"
+                  } to complete your card.`
+            }`,
+            actionLabel: cardCompleted
+              ? "View Unlocked Reward"
+              : "Open Loyalty Card",
+            actionHref: cardCompleted ? "/customer/rewards" : "/customer/card",
+            isRead: false,
+            dedupeKey: `stamp:${transactionRow.id}`,
+          })
+          .onConflictDoNothing({ target: customerNotifications.dedupeKey })
+      }
+
+      return {
+        transaction: transactionRow,
+        cardCompleted,
+        mintedVouchers,
+        idempotentReplay: false,
+      }
+    })
+  },
+
+  async redeemVoucherAtomic(params: {
+    voucherCode: string
+    staffName: string
+    staffRole: "admin" | "staff"
+    staffUserId?: string
+    notes?: string
+  }) {
+    const db = getDb()
+    const normalizedCode = params.voucherCode.trim().toUpperCase()
+
+    return db.transaction(async (tx) => {
+      const [voucher] = await tx
+        .select()
+        .from(rewardVouchers)
+        .where(eq(rewardVouchers.voucherCode, normalizedCode))
+        .for("update")
+
+      if (!voucher) {
+        throw new LoyaltyServiceError(
+          "VOUCHER_NOT_FOUND",
+          `Voucher code "${normalizedCode}" was not found.`
+        )
+      }
+
+      if (voucher.status === "redeemed") {
+        throw new LoyaltyServiceError(
+          "VOUCHER_ALREADY_REDEEMED",
+          `Voucher ${voucher.voucherCode} has already been redeemed and cannot be reused.`
+        )
+      }
+
+      const todayIso = formatTodayIso()
+      if (voucher.status === "expired" || voucher.expiryDate < todayIso) {
+        if (voucher.status !== "expired") {
+          await tx
+            .update(rewardVouchers)
+            .set({ status: "expired", updatedAt: new Date() })
+            .where(eq(rewardVouchers.id, voucher.id))
+        }
+        throw new LoyaltyServiceError(
+          "VOUCHER_EXPIRED",
+          `Voucher ${voucher.voucherCode} expired on ${voucher.expiryDate} and can no longer be redeemed.`
+        )
+      }
+
+      const [membership] = await tx
+        .select()
+        .from(loyaltyMemberships)
+        .where(eq(loyaltyMemberships.id, voucher.membershipId))
+        .for("update")
+
+      const [customer] = await tx
+        .select()
+        .from(customerProfiles)
+        .where(eq(customerProfiles.id, voucher.customerId))
+        .for("update")
+
+      if (!membership || !customer) {
+        throw new LoyaltyServiceError(
+          "CUSTOMER_NOT_FOUND",
+          "Associated customer profile could not be found."
+        )
+      }
+
+      const shouldResetCycle =
+        voucher.resetsLoyaltyCycleSnapshot ||
+        voucher.requiredStampsSnapshot >= membership.stampsPerCard
+
+      const now = new Date()
+      const redemptionCode = buildRedemptionCode()
+
+      const [updatedVoucher] = await tx
+        .update(rewardVouchers)
+        .set({
+          status: "redeemed",
+          redeemedAt: now,
+          updatedAt: now,
+        })
+        .where(eq(rewardVouchers.id, voucher.id))
+        .returning()
+
+      const [redemption] = await tx
+        .insert(rewardRedemptions)
+        .values({
+          redemptionCode,
+          voucherId: voucher.id,
+          voucherCodeSnapshot: voucher.voucherCode,
+          rewardId: voucher.rewardId,
+          rewardNameSnapshot: voucher.rewardNameSnapshot,
+          customerId: customer.id,
+          membershipId: membership.id,
+          membershipCodeSnapshot: membership.membershipCode,
+          customerNameSnapshot: customer.fullName,
+          stampsUsedSnapshot: voucher.requiredStampsSnapshot,
+          cycleNumber: voucher.cycleNumber,
+          cycleResetApplied: shouldResetCycle,
+          staffUserId: params.staffUserId ?? null,
+          staffNameSnapshot: params.staffName,
+          staffRoleSnapshot: params.staffRole,
+          notes: params.notes?.trim() || null,
+          redeemedAt: now,
+        })
+        .returning()
+
+      await tx
+        .update(loyaltyMemberships)
+        .set({
+          currentStamps: shouldResetCycle ? 0 : membership.currentStamps,
+          currentCycleNumber: shouldResetCycle
+            ? sql`${loyaltyMemberships.currentCycleNumber} + 1`
+            : membership.currentCycleNumber,
+          lifetimeRewardsRedeemed: sql`${loyaltyMemberships.lifetimeRewardsRedeemed} + 1`,
+          updatedAt: now,
+        })
+        .where(eq(loyaltyMemberships.id, membership.id))
+
+      await tx
+        .update(customerProfiles)
+        .set({
+          lastVisitDate: todayIso,
+          updatedAt: now,
+        })
+        .where(eq(customerProfiles.id, customer.id))
+
+      // Notify customer in-app
+      const [prefs] = await tx
+        .select()
+        .from(notificationPreferences)
+        .where(eq(notificationPreferences.customerId, customer.id))
+        .limit(1)
+
+      if (prefs?.loyaltyUpdates !== false) {
+        await tx
+          .insert(customerNotifications)
+          .values({
+            customerId: customer.id,
+            category: "loyalty_updates",
+            categoryLabel: "Reward Redeemed",
+            title: `Reward Redeemed: ${voucher.rewardNameSnapshot}`,
+            preview: shouldResetCycle
+              ? `Voucher ${voucher.voucherCode} redeemed! A fresh ${membership.stampsPerCard}-stamp loyalty card cycle has started.`
+              : `Voucher ${voucher.voucherCode} was redeemed at VASTRA Flagship.`,
+            details: `Thank you for redeeming ${voucher.rewardNameSnapshot} (${voucher.voucherCode}) with ${params.staffName} (${redemptionCode}).${
+              shouldResetCycle
+                ? ` Your completed ${membership.stampsPerCard}-stamp cycle has been reset to 0/${membership.stampsPerCard} while all historical visits and redemptions remain preserved.`
+                : ""
+            }`,
+            actionLabel: shouldResetCycle ? "View Fresh Card" : "View History",
+            actionHref: shouldResetCycle ? "/customer/card" : "/customer/rewards",
+            isRead: false,
+            dedupeKey: `redemption:${redemption.id}`,
+          })
+          .onConflictDoNothing({ target: customerNotifications.dedupeKey })
+      }
+
+      return {
+        redemption,
+        voucher: updatedVoucher,
+        customer,
+        membership,
+        cycleResetApplied: shouldResetCycle,
+      }
+    })
+  },
+
+  async evaluateActiveRewardForAllPatrons(rewardId: string) {
+    const db = getDb()
+    const [reward] = await db
+      .select()
+      .from(rewardDefinitions)
+      .where(eq(rewardDefinitions.id, rewardId))
+      .limit(1)
+
+    if (!reward || reward.status !== "active") return 0
+
+    const memberships = await db.query.loyaltyMemberships.findMany({
+      with: { customer: true },
+    })
+
+    let mintedCount = 0
+    for (const m of memberships) {
+      if (!m.customer || m.customer.isArchived) continue
+      if (m.currentStamps < reward.requiredStamps) continue
+      const minted = await db.transaction((tx) =>
+        mintEligibleVouchersInTx(tx, {
+          customer: m.customer,
+          membership: {
+            id: m.id,
+            membershipCode: m.membershipCode,
+            currentStamps: m.currentStamps,
+            currentCycleNumber: m.currentCycleNumber,
+          },
+          notifyCustomer: false,
+        })
+      )
+      mintedCount += minted.length
+    }
+    return mintedCount
+  },
+}

@@ -1,0 +1,188 @@
+import { sql } from "drizzle-orm"
+import {
+  boolean,
+  check,
+  date,
+  index,
+  integer,
+  jsonb,
+  pgTable,
+  text,
+  timestamp,
+  uniqueIndex,
+  uuid,
+  varchar,
+} from "drizzle-orm/pg-core"
+import { users } from "./auth"
+import { customerProfiles, loyaltyMemberships } from "./customers"
+import {
+  rewardAvailabilityEnum,
+  rewardCategoryEnum,
+  rewardStatusEnum,
+  rewardVoucherStatusEnum,
+  staffRoleCodeEnum,
+} from "./enums"
+
+/**
+ * 8. Reward Definitions (mutable catalogue — edits never rewrite historical vouchers/redemptions)
+ */
+export const rewardDefinitions = pgTable(
+  "reward_definitions",
+  {
+    id: uuid("id").defaultRandom().primaryKey(),
+    slug: varchar("slug", { length: 80 }).notNull(),
+    name: varchar("name", { length: 120 }).notNull(),
+    subtitle: varchar("subtitle", { length: 180 }).notNull(),
+    description: text("description").notNull(),
+    category: rewardCategoryEnum("category").notNull(),
+    requiredStamps: integer("required_stamps").notNull(),
+    validityDays: integer("validity_days").notNull().default(60),
+    availability: rewardAvailabilityEnum("availability")
+      .notNull()
+      .default("always"),
+    resetsLoyaltyCycle: boolean("resets_loyalty_cycle")
+      .notNull()
+      .default(false),
+    status: rewardStatusEnum("status").notNull().default("active"),
+    imagePreset: varchar("image_preset", { length: 40 })
+      .notNull()
+      .default("linen-shirt"),
+    imageUrl: text("image_url"),
+    terms: jsonb("terms").$type<string[]>().notNull().default([]),
+    createdByUserId: uuid("created_by_user_id").references(() => users.id, {
+      onDelete: "set null",
+    }),
+    createdAt: timestamp("created_at", { withTimezone: true })
+      .defaultNow()
+      .notNull(),
+    updatedAt: timestamp("updated_at", { withTimezone: true })
+      .defaultNow()
+      .notNull(),
+  },
+  (table) => [
+    uniqueIndex("reward_definitions_slug_uidx").on(table.slug),
+    index("reward_definitions_status_idx").on(table.status),
+    index("reward_definitions_required_stamps_idx").on(table.requiredStamps),
+    check("reward_definitions_stamps_positive", sql`${table.requiredStamps} > 0`),
+    check(
+      "reward_definitions_validity_positive",
+      sql`${table.validityDays} >= 1`
+    ),
+  ]
+)
+
+/**
+ * 9. Reward Vouchers (unique per customer + reward + loyalty cycle)
+ * Stores immutable reward snapshots so future catalogue changes do not alter issued vouchers.
+ */
+export const rewardVouchers = pgTable(
+  "reward_vouchers",
+  {
+    id: uuid("id").defaultRandom().primaryKey(),
+    voucherCode: varchar("voucher_code", { length: 48 }).notNull(),
+    rewardId: uuid("reward_id")
+      .notNull()
+      .references(() => rewardDefinitions.id, { onDelete: "restrict" }),
+    customerId: uuid("customer_id")
+      .notNull()
+      .references(() => customerProfiles.id, { onDelete: "restrict" }),
+    membershipId: uuid("membership_id")
+      .notNull()
+      .references(() => loyaltyMemberships.id, { onDelete: "restrict" }),
+    cycleNumber: integer("cycle_number").notNull(),
+    rewardNameSnapshot: varchar("reward_name_snapshot", {
+      length: 120,
+    }).notNull(),
+    rewardCategorySnapshot: rewardCategoryEnum("reward_category_snapshot").notNull(),
+    requiredStampsSnapshot: integer("required_stamps_snapshot").notNull(),
+    resetsLoyaltyCycleSnapshot: boolean("resets_loyalty_cycle_snapshot")
+      .notNull()
+      .default(false),
+    status: rewardVoucherStatusEnum("status").notNull().default("eligible"),
+    issuedDate: date("issued_date").notNull(),
+    expiryDate: date("expiry_date").notNull(),
+    redeemedAt: timestamp("redeemed_at", { withTimezone: true }),
+    createdAt: timestamp("created_at", { withTimezone: true })
+      .defaultNow()
+      .notNull(),
+    updatedAt: timestamp("updated_at", { withTimezone: true })
+      .defaultNow()
+      .notNull(),
+  },
+  (table) => [
+    uniqueIndex("reward_vouchers_code_uidx").on(table.voucherCode),
+    uniqueIndex("reward_vouchers_customer_reward_cycle_uidx").on(
+      table.customerId,
+      table.rewardId,
+      table.cycleNumber
+    ),
+    index("reward_vouchers_customer_status_idx").on(
+      table.customerId,
+      table.status
+    ),
+    index("reward_vouchers_expiry_date_idx").on(table.expiryDate),
+    check(
+      "reward_vouchers_expiry_after_issue",
+      sql`${table.expiryDate} >= ${table.issuedDate}`
+    ),
+  ]
+)
+
+/**
+ * 10. Reward Redemptions (append-only historical redemption audit log)
+ * UNIQUE constraint on voucher_id guarantees at the database level that a voucher
+ * can NEVER be redeemed twice, even under concurrent counter requests.
+ */
+export const rewardRedemptions = pgTable(
+  "reward_redemptions",
+  {
+    id: uuid("id").defaultRandom().primaryKey(),
+    redemptionCode: varchar("redemption_code", { length: 32 }).notNull(), // e.g. RDM-2026-3003
+    voucherId: uuid("voucher_id")
+      .notNull()
+      .references(() => rewardVouchers.id, { onDelete: "restrict" }),
+    voucherCodeSnapshot: varchar("voucher_code_snapshot", {
+      length: 48,
+    }).notNull(),
+    rewardId: uuid("reward_id")
+      .notNull()
+      .references(() => rewardDefinitions.id, { onDelete: "restrict" }),
+    rewardNameSnapshot: varchar("reward_name_snapshot", {
+      length: 120,
+    }).notNull(),
+    customerId: uuid("customer_id")
+      .notNull()
+      .references(() => customerProfiles.id, { onDelete: "restrict" }),
+    membershipId: uuid("membership_id")
+      .notNull()
+      .references(() => loyaltyMemberships.id, { onDelete: "restrict" }),
+    membershipCodeSnapshot: varchar("membership_code_snapshot", {
+      length: 32,
+    }).notNull(),
+    customerNameSnapshot: varchar("customer_name_snapshot", {
+      length: 120,
+    }).notNull(),
+    stampsUsedSnapshot: integer("stamps_used_snapshot").notNull(),
+    cycleNumber: integer("cycle_number").notNull(),
+    cycleResetApplied: boolean("cycle_reset_applied").notNull().default(false),
+    staffUserId: uuid("staff_user_id").references(() => users.id, {
+      onDelete: "set null",
+    }),
+    staffNameSnapshot: varchar("staff_name_snapshot", { length: 120 }).notNull(),
+    staffRoleSnapshot: staffRoleCodeEnum("staff_role_snapshot").notNull(),
+    notes: text("notes"),
+    redeemedAt: timestamp("redeemed_at", { withTimezone: true })
+      .defaultNow()
+      .notNull(),
+  },
+  (table) => [
+    uniqueIndex("reward_redemptions_code_uidx").on(table.redemptionCode),
+    uniqueIndex("reward_redemptions_voucher_id_uidx").on(table.voucherId),
+    index("reward_redemptions_customer_redeemed_idx").on(
+      table.customerId,
+      table.redeemedAt
+    ),
+    index("reward_redemptions_reward_id_idx").on(table.rewardId),
+    index("reward_redemptions_redeemed_at_idx").on(table.redeemedAt),
+  ]
+)

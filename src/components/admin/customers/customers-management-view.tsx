@@ -1,0 +1,292 @@
+"use client"
+
+import * as React from "react"
+import { AlertCircle, RefreshCw, UserPlus } from "lucide-react"
+import { PageHeader } from "@/components/shared/page-header"
+import { Button } from "@/components/ui/button"
+import { CustomerSummaryCards } from "@/components/admin/customers/customer-summary-cards"
+import { CustomerSegmentPills } from "@/components/admin/customers/customer-segment-pills"
+import { CustomerFiltersBar } from "@/components/admin/customers/customer-filters-bar"
+import {
+  CustomerTable,
+  type CustomerSortField,
+  type SortDirection,
+} from "@/components/admin/customers/customer-table"
+import { CustomerFormModal } from "@/components/admin/customers/customer-form-modal"
+import { DeleteCustomerModal } from "@/components/admin/customers/delete-customer-modal"
+import { useCustomers } from "@/hooks/use-customers"
+import {
+  matchesCustomerSegment,
+  matchesRegistrationFilter,
+  type RegistrationDateFilter,
+} from "@/lib/customer-utils"
+import { BRAND } from "@/constants/brand"
+import { vastraToast } from "@/lib/toast"
+import type {
+  Customer,
+  CustomerSegment,
+  CustomerStatus,
+} from "@/types/customer"
+
+export function CustomersManagementView() {
+  const {
+    customers,
+    isLoading,
+    error,
+    refresh,
+    addCustomer,
+    updateCustomer,
+    deleteCustomer,
+  } = useCustomers()
+
+  const [segment, setSegment] = React.useState<CustomerSegment>("all")
+  const [searchQuery, setSearchQuery] = React.useState("")
+  const [statusFilter, setStatusFilter] = React.useState<"all" | CustomerStatus>("all")
+  const [registrationFilter, setRegistrationFilter] =
+    React.useState<RegistrationDateFilter>("all")
+  const [sortField, setSortField] =
+    React.useState<CustomerSortField>("lastVisitDate")
+  const [sortDirection, setSortDirection] = React.useState<SortDirection>("desc")
+  const [currentPage, setCurrentPage] = React.useState(1)
+  const [pageSize, setPageSize] = React.useState(8)
+
+  // Modal states
+  const [addOpen, setAddOpen] = React.useState(false)
+  const [editingCustomer, setEditingCustomer] = React.useState<Customer | null>(null)
+  const [deletingCustomer, setDeletingCustomer] = React.useState<Customer | null>(null)
+
+  const normalizedQuery = searchQuery.trim().toLowerCase()
+
+  const filteredAndSorted = React.useMemo(() => {
+    const filtered = customers.filter((customer) => {
+      if (!matchesCustomerSegment(customer, segment)) return false
+      if (statusFilter !== "all" && customer.status !== statusFilter) return false
+      if (!matchesRegistrationFilter(customer.registrationDate, registrationFilter)) {
+        return false
+      }
+      if (normalizedQuery) {
+        const hayName = customer.fullName.toLowerCase()
+        const hayPhone = customer.phone.toLowerCase().replace(/\s+/g, "")
+        const hayId = customer.customerId.toLowerCase()
+        const hayEmail = customer.email.toLowerCase()
+        const cleanQuery = normalizedQuery.replace(/\s+/g, "")
+        if (
+          !hayName.includes(normalizedQuery) &&
+          !hayPhone.includes(cleanQuery) &&
+          !hayId.includes(normalizedQuery) &&
+          !hayEmail.includes(normalizedQuery)
+        ) {
+          return false
+        }
+      }
+      return true
+    })
+
+    return [...filtered].sort((a, b) => {
+      const dir = sortDirection === "asc" ? 1 : -1
+      switch (sortField) {
+        case "fullName":
+          return a.fullName.localeCompare(b.fullName) * dir
+        case "totalVisits":
+          return (a.totalVisits - b.totalVisits) * dir
+        case "totalStampsEarned":
+          return (a.totalStampsEarned - b.totalStampsEarned) * dir
+        case "availableRewards":
+          return (a.availableRewards - b.availableRewards) * dir
+        case "lastVisitDate":
+          return a.lastVisitDate.localeCompare(b.lastVisitDate) * dir
+        case "registrationDate":
+          return a.registrationDate.localeCompare(b.registrationDate) * dir
+        default:
+          return 0
+      }
+    })
+  }, [
+    customers,
+    segment,
+    statusFilter,
+    registrationFilter,
+    normalizedQuery,
+    sortField,
+    sortDirection,
+  ])
+
+  const hasActiveFilters =
+    segment !== "all" ||
+    statusFilter !== "all" ||
+    registrationFilter !== "all" ||
+    searchQuery.trim().length > 0
+
+  const handleSortChange = (field: CustomerSortField) => {
+    if (sortField === field) {
+      setSortDirection((prev) => (prev === "asc" ? "desc" : "asc"))
+    } else {
+      setSortField(field)
+      setSortDirection(field === "fullName" ? "asc" : "desc")
+    }
+    setCurrentPage(1)
+  }
+
+  const handleResetAll = () => {
+    setSegment("all")
+    setSearchQuery("")
+    setStatusFilter("all")
+    setRegistrationFilter("all")
+    setCurrentPage(1)
+  }
+
+  const handleConfirmDelete = async (customer: Customer) => {
+    const res = await deleteCustomer(customer.id)
+    if (res.ok) {
+      vastraToast.success(
+        "Customer archived",
+        `${customer.fullName} (${customer.customerId}) was archived while preserving historical transactions.`
+      )
+    } else {
+      vastraToast.error(
+        "Archive blocked",
+        res.error || "Only Store Administrators can archive customer records."
+      )
+    }
+  }
+
+  return (
+    <div className="space-y-6">
+      <PageHeader
+        eyebrow={`${BRAND.name} Atelier Circle · Patron Directory`}
+        title="Customer Management"
+        description="Search, segment, register, and manage VASTRA flagship loyalty members."
+        actions={
+          <>
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              disabled={isLoading}
+              onClick={() => void refresh()}
+              className="rounded-xl"
+            >
+              <RefreshCw
+                className={`size-3.5 text-[#5B6662] ${isLoading ? "animate-spin" : ""}`}
+              />
+              <span className="hidden sm:inline">Refresh</span>
+            </Button>
+            <Button
+              type="button"
+              size="default"
+              onClick={() => setAddOpen(true)}
+              className="rounded-xl"
+            >
+              <UserPlus className="size-4" />
+              <span>Add Customer</span>
+            </Button>
+          </>
+        }
+      />
+
+      {error && (
+        <div
+          role="alert"
+          className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-destructive/25 bg-destructive/5 px-4 py-3 text-xs text-destructive"
+        >
+          <span className="inline-flex items-center gap-2">
+            <AlertCircle className="size-4 shrink-0" />
+            {error}
+          </span>
+          <Button
+            type="button"
+            variant="outline"
+            size="xs"
+            onClick={() => void refresh()}
+          >
+            Retry
+          </Button>
+        </div>
+      )}
+
+      {/* Section 1: Summary KPI Cards */}
+      <CustomerSummaryCards customers={customers} />
+
+      {/* Section 7: Customer Segmentation */}
+      <CustomerSegmentPills
+        customers={customers}
+        activeSegment={segment}
+        onSelectSegment={(next) => {
+          setSegment(next)
+          setCurrentPage(1)
+        }}
+      />
+
+      {/* Section 2: Search & Filter Controls */}
+      <CustomerFiltersBar
+        searchQuery={searchQuery}
+        statusFilter={statusFilter}
+        registrationFilter={registrationFilter}
+        hasActiveFilters={hasActiveFilters}
+        onSearchChange={(q) => {
+          setSearchQuery(q)
+          setCurrentPage(1)
+        }}
+        onStatusChange={(s) => {
+          setStatusFilter(s)
+          setCurrentPage(1)
+        }}
+        onRegistrationFilterChange={(f) => {
+          setRegistrationFilter(f)
+          setCurrentPage(1)
+        }}
+        onResetAll={handleResetAll}
+      />
+
+      {/* Section 2: Sortable & Paginated Table */}
+      <CustomerTable
+        customers={filteredAndSorted}
+        totalUnfilteredCount={customers.length}
+        sortField={sortField}
+        sortDirection={sortDirection}
+        currentPage={currentPage}
+        pageSize={pageSize}
+        hasActiveFilters={hasActiveFilters}
+        onSortChange={handleSortChange}
+        onPageChange={setCurrentPage}
+        onPageSizeChange={(size) => {
+          setPageSize(size)
+          setCurrentPage(1)
+        }}
+        onEdit={(c) => setEditingCustomer(c)}
+        onDelete={(c) => setDeletingCustomer(c)}
+        onResetFilters={handleResetAll}
+        onAddCustomer={() => setAddOpen(true)}
+      />
+
+      {/* Add Customer Modal */}
+      <CustomerFormModal
+        open={addOpen}
+        onOpenChange={setAddOpen}
+        mode="add"
+        onSubmitAdd={addCustomer}
+      />
+
+      {/* Edit Customer Modal */}
+      <CustomerFormModal
+        open={Boolean(editingCustomer)}
+        onOpenChange={(open) => {
+          if (!open) setEditingCustomer(null)
+        }}
+        mode="edit"
+        customer={editingCustomer}
+        onSubmitEdit={updateCustomer}
+      />
+
+      {/* Delete Customer Confirmation Modal */}
+      <DeleteCustomerModal
+        customer={deletingCustomer}
+        open={Boolean(deletingCustomer)}
+        onOpenChange={(open) => {
+          if (!open) setDeletingCustomer(null)
+        }}
+        onConfirmDelete={handleConfirmDelete}
+      />
+    </div>
+  )
+}

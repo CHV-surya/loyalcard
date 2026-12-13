@@ -1,0 +1,857 @@
+import type {
+  ChartGranularity,
+  CustomDateRange,
+  CustomerInsightItem,
+  CustomerInsightTab,
+  DashboardActivityItem,
+  DashboardDataset,
+  DateRangePreset,
+  TopRewardMetric,
+  VisitTrendPoint,
+} from "@/types/dashboard"
+
+export const DATE_RANGE_OPTIONS: {
+  value: DateRangePreset
+  label: string
+  shortLabel: string
+}[] = [
+  { value: "today", label: "Today", shortLabel: "Today" },
+  { value: "7d", label: "Last 7 Days", shortLabel: "7D" },
+  { value: "30d", label: "Last 30 Days", shortLabel: "30D" },
+  { value: "90d", label: "Last 90 Days", shortLabel: "90D" },
+  { value: "custom", label: "Custom Range", shortLabel: "Custom" },
+]
+
+const SHARED_INSIGHTS: Record<CustomerInsightTab, CustomerInsightItem[]> = {
+  active: [
+    {
+      id: "ins-a1",
+      name: "Ananya Sharma",
+      initials: "AS",
+      memberCode: "VST-1042",
+      tier: "Royal",
+      primaryMetric: "14 visits",
+      secondaryNote: "Handloom Silks · Last visit 2 days ago",
+      badgeText: "Top Patron",
+    },
+    {
+      id: "ins-a2",
+      name: "Vikramaditya Rao",
+      initials: "VR",
+      memberCode: "VST-0894",
+      tier: "Royal",
+      primaryMetric: "11 visits",
+      secondaryNote: "Bespoke Kurta Sets · Last visit 4 days ago",
+      badgeText: "Consistent",
+    },
+    {
+      id: "ins-a3",
+      name: "Devika Menon",
+      initials: "DM",
+      memberCode: "VST-1108",
+      tier: "Gold",
+      primaryMetric: "9 visits",
+      secondaryNote: "Festive Drapes · Last visit 5 days ago",
+      badgeText: "Frequent",
+    },
+    {
+      id: "ins-a4",
+      name: "Siddharth Malhotra",
+      initials: "SM",
+      memberCode: "VST-0972",
+      tier: "Gold",
+      primaryMetric: "8 visits",
+      secondaryNote: "Linen & Bandhgala · Last visit 1 week ago",
+      badgeText: "Repeat",
+    },
+  ],
+  near_reward: [
+    {
+      id: "ins-n1",
+      name: "Priya Nair",
+      initials: "PN",
+      memberCode: "VST-1185",
+      tier: "Gold",
+      primaryMetric: "7 / 8 stamps",
+      secondaryNote: "1 visit from ₹500 Gift Credit",
+      stampsEarned: 7,
+      stampsRequired: 8,
+      badgeText: "1 stamp left",
+    },
+    {
+      id: "ins-n2",
+      name: "Niharika Kapoor",
+      initials: "NK",
+      memberCode: "VST-1204",
+      tier: "Gold",
+      primaryMetric: "7 / 8 stamps",
+      secondaryNote: "1 visit from Free Linen Shirt",
+      stampsEarned: 7,
+      stampsRequired: 8,
+      badgeText: "1 stamp left",
+    },
+    {
+      id: "ins-n3",
+      name: "Arjun Deshpande",
+      initials: "AD",
+      memberCode: "VST-1139",
+      tier: "Silver",
+      primaryMetric: "6 / 8 stamps",
+      secondaryNote: "2 visits from Special Collection Access",
+      stampsEarned: 6,
+      stampsRequired: 8,
+      badgeText: "2 stamps left",
+    },
+    {
+      id: "ins-n4",
+      name: "Kavita Krishnan",
+      initials: "KK",
+      memberCode: "VST-1091",
+      tier: "Gold",
+      primaryMetric: "6 / 8 stamps",
+      secondaryNote: "2 visits from ₹500 Gift Credit",
+      stampsEarned: 6,
+      stampsRequired: 8,
+      badgeText: "2 stamps left",
+    },
+  ],
+  recent: [
+    {
+      id: "ins-r1",
+      name: "Tanvi Joshi",
+      initials: "TJ",
+      memberCode: "VST-1492",
+      tier: "Silver",
+      primaryMetric: "Joined today",
+      secondaryNote: "Signed up at Flagship Counter · 1 stamp",
+      badgeText: "New",
+    },
+    {
+      id: "ins-r2",
+      name: "Kabir Sengupta",
+      initials: "KS",
+      memberCode: "VST-1489",
+      tier: "Silver",
+      primaryMetric: "2 days ago",
+      secondaryNote: "Enrolled via QR Pass · 2 stamps",
+      badgeText: "New",
+    },
+    {
+      id: "ins-r3",
+      name: "Meenakshi Iyer",
+      initials: "MI",
+      memberCode: "VST-1481",
+      tier: "Silver",
+      primaryMetric: "4 days ago",
+      secondaryNote: "Winter Velvet Edit · 1 stamp",
+      badgeText: "New",
+    },
+    {
+      id: "ins-r4",
+      name: "Harshvardhan Joshi",
+      initials: "HJ",
+      memberCode: "VST-1474",
+      tier: "Silver",
+      primaryMetric: "6 days ago",
+      secondaryNote: "Festive Nehru Jacket · 2 stamps",
+      badgeText: "New",
+    },
+  ],
+  inactive: [
+    {
+      id: "ins-i1",
+      name: "Rituja Kulkarni",
+      initials: "RK",
+      memberCode: "VST-0712",
+      tier: "Gold",
+      primaryMetric: "54 days ago",
+      secondaryNote: "Holding 5 stamps · High return potential",
+      badgeText: "Follow up",
+    },
+    {
+      id: "ins-i2",
+      name: "Gaurav Bansal",
+      initials: "GB",
+      memberCode: "VST-0685",
+      tier: "Silver",
+      primaryMetric: "48 days ago",
+      secondaryNote: "Last purchase: Linen Kurta Set",
+      badgeText: "Dormant",
+    },
+    {
+      id: "ins-i3",
+      name: "Shruti Chatterjee",
+      initials: "SC",
+      memberCode: "VST-0749",
+      tier: "Royal",
+      primaryMetric: "41 days ago",
+      secondaryNote: "Unused Private Styling Session",
+      badgeText: "VIP Nudge",
+    },
+    {
+      id: "ins-i4",
+      name: "Pranav Shetty",
+      initials: "PS",
+      memberCode: "VST-0803",
+      tier: "Silver",
+      primaryMetric: "37 days ago",
+      secondaryNote: "Holding 4 stamps · Halfway to reward",
+      badgeText: "At Risk",
+    },
+  ],
+}
+
+const BASE_ACTIVITIES: DashboardActivityItem[] = [
+  {
+    id: "act-101",
+    customerName: "Ananya Sharma",
+    customerInitials: "AS",
+    memberCode: "VST-1042",
+    type: "stamp",
+    summary: "Added 1 stamp · Chanderi Festive Kurta Set",
+    timestamp: "Today, 2:45 PM",
+    status: "verified",
+  },
+  {
+    id: "act-102",
+    customerName: "Vikramaditya Rao",
+    customerInitials: "VR",
+    memberCode: "VST-0894",
+    type: "reward",
+    summary: "Redeemed ₹500 Gift Credit (VST-GIFT-500)",
+    timestamp: "Today, 1:20 PM",
+    status: "redeemed",
+  },
+  {
+    id: "act-103",
+    customerName: "Tanvi Joshi",
+    customerInitials: "TJ",
+    memberCode: "VST-1492",
+    type: "registration",
+    summary: "Enrolled in VASTRA Atelier Circle via Counter QR",
+    timestamp: "Today, 11:50 AM",
+    status: "new",
+  },
+  {
+    id: "act-104",
+    customerName: "Priya Nair",
+    customerInitials: "PN",
+    memberCode: "VST-1185",
+    type: "visit",
+    summary: "Checked in for Winter Handloom Preview (7/8 stamps)",
+    timestamp: "Today, 11:05 AM",
+    status: "completed",
+  },
+  {
+    id: "act-105",
+    customerName: "Devika Menon",
+    customerInitials: "DM",
+    memberCode: "VST-1108",
+    type: "reward",
+    summary: "Redeemed Free Linen Shirt reward at checkout",
+    timestamp: "Yesterday, 6:40 PM",
+    status: "redeemed",
+  },
+  {
+    id: "act-106",
+    customerName: "Siddharth Malhotra",
+    customerInitials: "SM",
+    memberCode: "VST-0972",
+    type: "stamp",
+    summary: "Added 2 stamps · Festive Bandhgala & Silk Pocket Square",
+    timestamp: "Yesterday, 4:15 PM",
+    status: "verified",
+  },
+  {
+    id: "act-107",
+    customerName: "Kabir Sengupta",
+    customerInitials: "KS",
+    memberCode: "VST-1489",
+    type: "registration",
+    summary: "Activated digital card and welcomed with Gold preview",
+    timestamp: "11 Dec, 5:30 PM",
+    status: "new",
+  },
+  {
+    id: "act-108",
+    customerName: "Niharika Kapoor",
+    customerInitials: "NK",
+    memberCode: "VST-1204",
+    type: "visit",
+    summary: "Private wardrobe fitting · Indiranagar Flagship",
+    timestamp: "11 Dec, 3:10 PM",
+    status: "completed",
+  },
+  {
+    id: "act-109",
+    customerName: "Arjun Deshpande",
+    customerInitials: "AD",
+    memberCode: "VST-1139",
+    type: "stamp",
+    summary: "Added 1 stamp · Handwoven Raw Silk Nehru Jacket",
+    timestamp: "10 Dec, 6:05 PM",
+    status: "verified",
+  },
+  {
+    id: "act-110",
+    customerName: "Kavita Krishnan",
+    customerInitials: "KK",
+    memberCode: "VST-1091",
+    type: "reward",
+    summary: "Redeemed Special Collection Access priority pass",
+    timestamp: "09 Dec, 2:25 PM",
+    status: "redeemed",
+  },
+]
+
+function scaleRewards(multiplier: number): TopRewardMetric[] {
+  return [
+    {
+      id: "tr-01",
+      name: "₹500 Gift Credit",
+      category: "Atelier Voucher",
+      requiredStamps: 6,
+      redemptions: Math.max(2, Math.round(84 * multiplier)),
+      status: "popular",
+      avgDaysToRedeem: 18,
+    },
+    {
+      id: "tr-02",
+      name: "Free Linen Shirt",
+      category: "Signature Apparel",
+      requiredStamps: 8,
+      redemptions: Math.max(1, Math.round(62 * multiplier)),
+      status: "popular",
+      avgDaysToRedeem: 26,
+    },
+    {
+      id: "tr-03",
+      name: "Special Collection Access",
+      category: "VIP Preview",
+      requiredStamps: 5,
+      redemptions: Math.max(1, Math.round(49 * multiplier)),
+      status: "seasonal",
+      avgDaysToRedeem: 11,
+    },
+    {
+      id: "tr-04",
+      name: "Complimentary Bespoke Alteration",
+      category: "Atelier Service",
+      requiredStamps: 4,
+      redemptions: Math.max(1, Math.round(43 * multiplier)),
+      status: "active",
+      avgDaysToRedeem: 9,
+    },
+    {
+      id: "tr-05",
+      name: "Private Festive Styling Session",
+      category: "Concierge",
+      requiredStamps: 6,
+      redemptions: Math.max(1, Math.round(28 * multiplier)),
+      status: "active",
+      avgDaysToRedeem: 21,
+    },
+  ]
+}
+
+const PRESET_DATASETS: Record<Exclude<DateRangePreset, "custom">, DashboardDataset> = {
+  today: {
+    periodLabel: "Today · 13 Dec 2026",
+    comparisonLabel: "vs yesterday",
+    kpis: [
+      {
+        id: "kpi-customers",
+        title: "Total Customers",
+        value: "1,492",
+        previousComparison: "+14 new today vs 11 yesterday",
+        trendPercent: "+27.3%",
+        trendDirection: "up",
+        iconKey: "customers",
+        footnote: "Active VASTRA Circle members",
+      },
+      {
+        id: "kpi-stamps",
+        title: "Total Stamps Issued",
+        value: "68",
+        previousComparison: "+9 stamps vs yesterday",
+        trendPercent: "+15.3%",
+        trendDirection: "up",
+        iconKey: "stamps",
+        footnote: "Issued at flagship counter today",
+      },
+      {
+        id: "kpi-rewards",
+        title: "Rewards Redeemed",
+        value: "11",
+        previousComparison: "+2 redemptions vs yesterday",
+        trendPercent: "+22.2%",
+        trendDirection: "up",
+        iconKey: "rewards",
+        footnote: "Across 4 active privilege tiers",
+      },
+      {
+        id: "kpi-repeat",
+        title: "Repeat Customer %",
+        value: "64.8%",
+        previousComparison: "+2.4% vs yesterday",
+        trendPercent: "+2.4%",
+        trendDirection: "up",
+        iconKey: "repeat",
+        footnote: "Returning patrons out of today's visits",
+      },
+    ],
+    visitSeries: {
+      daily: [
+        { label: "10 AM", totalVisits: 6, repeatVisits: 4, newMembers: 2, stampsIssued: 6 },
+        { label: "11 AM", totalVisits: 11, repeatVisits: 7, newMembers: 3, stampsIssued: 10 },
+        { label: "12 PM", totalVisits: 14, repeatVisits: 9, newMembers: 2, stampsIssued: 12 },
+        { label: "1 PM", totalVisits: 9, repeatVisits: 6, newMembers: 1, stampsIssued: 8 },
+        { label: "2 PM", totalVisits: 16, repeatVisits: 11, newMembers: 3, stampsIssued: 15 },
+        { label: "3 PM", totalVisits: 19, repeatVisits: 13, newMembers: 3, stampsIssued: 17 },
+      ],
+      weekly: [
+        { label: "Mon", totalVisits: 42, repeatVisits: 26, newMembers: 8, stampsIssued: 39 },
+        { label: "Tue", totalVisits: 48, repeatVisits: 31, newMembers: 9, stampsIssued: 44 },
+        { label: "Wed", totalVisits: 51, repeatVisits: 33, newMembers: 10, stampsIssued: 47 },
+        { label: "Thu", totalVisits: 57, repeatVisits: 37, newMembers: 11, stampsIssued: 53 },
+        { label: "Fri", totalVisits: 69, repeatVisits: 46, newMembers: 12, stampsIssued: 64 },
+        { label: "Sat", totalVisits: 84, repeatVisits: 55, newMembers: 15, stampsIssued: 79 },
+        { label: "Today", totalVisits: 75, repeatVisits: 49, newMembers: 14, stampsIssued: 68 },
+      ],
+      monthly: [
+        { label: "Jul", totalVisits: 920, repeatVisits: 540, newMembers: 165, stampsIssued: 840 },
+        { label: "Aug", totalVisits: 1045, repeatVisits: 630, newMembers: 184, stampsIssued: 970 },
+        { label: "Sep", totalVisits: 1180, repeatVisits: 725, newMembers: 205, stampsIssued: 1110 },
+        { label: "Oct", totalVisits: 1420, repeatVisits: 895, newMembers: 248, stampsIssued: 1360 },
+        { label: "Nov", totalVisits: 1365, repeatVisits: 880, newMembers: 218, stampsIssued: 1295 },
+        { label: "Dec", totalVisits: 615, repeatVisits: 405, newMembers: 96, stampsIssued: 582 },
+      ],
+    },
+    loyaltyStats: {
+      stampsIssued: 68,
+      stampsGoal: 85,
+      rewardsAvailable: 12,
+      activeRewardTiers: 5,
+      rewardsRedeemed: 11,
+      redemptionRate: 34,
+      nearCompletionCount: 28,
+      nearCompletionShare: 72,
+      averageStampsPerCard: 5.4,
+    },
+    topRewards: scaleRewards(0.08),
+    recentActivities: BASE_ACTIVITIES.slice(0, 6),
+    insights: SHARED_INSIGHTS,
+  },
+
+  "7d": {
+    periodLabel: "Last 7 Days · 07 – 13 Dec",
+    comparisonLabel: "vs previous 7 days",
+    kpis: [
+      {
+        id: "kpi-customers",
+        title: "Total Customers",
+        value: "1,492",
+        previousComparison: "+79 new members vs 68 prev. week",
+        trendPercent: "+16.2%",
+        trendDirection: "up",
+        iconKey: "customers",
+        footnote: "Net registered boutique patrons",
+      },
+      {
+        id: "kpi-stamps",
+        title: "Total Stamps Issued",
+        value: "394",
+        previousComparison: "+48 stamps vs prev. 7 days",
+        trendPercent: "+13.9%",
+        trendDirection: "up",
+        iconKey: "stamps",
+        footnote: "Avg 56.3 stamps issued per day",
+      },
+      {
+        id: "kpi-rewards",
+        title: "Rewards Redeemed",
+        value: "64",
+        previousComparison: "+7 redemptions vs prev. 7 days",
+        trendPercent: "+12.3%",
+        trendDirection: "up",
+        iconKey: "rewards",
+        footnote: "Most popular: ₹500 Gift Credit",
+      },
+      {
+        id: "kpi-repeat",
+        title: "Repeat Customer %",
+        value: "63.4%",
+        previousComparison: "+3.1% vs prev. 7 days",
+        trendPercent: "+3.1%",
+        trendDirection: "up",
+        iconKey: "repeat",
+        footnote: "270 repeat visits this week",
+      },
+    ],
+    visitSeries: {
+      daily: [
+        { label: "07 Dec", totalVisits: 46, repeatVisits: 28, newMembers: 9, stampsIssued: 42 },
+        { label: "08 Dec", totalVisits: 52, repeatVisits: 33, newMembers: 10, stampsIssued: 48 },
+        { label: "09 Dec", totalVisits: 49, repeatVisits: 31, newMembers: 8, stampsIssued: 45 },
+        { label: "10 Dec", totalVisits: 58, repeatVisits: 37, newMembers: 12, stampsIssued: 55 },
+        { label: "11 Dec", totalVisits: 67, repeatVisits: 43, newMembers: 11, stampsIssued: 63 },
+        { label: "12 Dec", totalVisits: 79, repeatVisits: 49, newMembers: 15, stampsIssued: 73 },
+        { label: "13 Dec", totalVisits: 75, repeatVisits: 49, newMembers: 14, stampsIssued: 68 },
+      ],
+      weekly: [
+        { label: "Wk 46", totalVisits: 332, repeatVisits: 198, newMembers: 61, stampsIssued: 304 },
+        { label: "Wk 47", totalVisits: 358, repeatVisits: 218, newMembers: 65, stampsIssued: 331 },
+        { label: "Wk 48", totalVisits: 379, repeatVisits: 234, newMembers: 68, stampsIssued: 346 },
+        { label: "Wk 49", totalVisits: 404, repeatVisits: 251, newMembers: 72, stampsIssued: 372 },
+        { label: "Wk 50", totalVisits: 426, repeatVisits: 270, newMembers: 79, stampsIssued: 394 },
+      ],
+      monthly: [
+        { label: "Jul", totalVisits: 920, repeatVisits: 540, newMembers: 165, stampsIssued: 840 },
+        { label: "Aug", totalVisits: 1045, repeatVisits: 630, newMembers: 184, stampsIssued: 970 },
+        { label: "Sep", totalVisits: 1180, repeatVisits: 725, newMembers: 205, stampsIssued: 1110 },
+        { label: "Oct", totalVisits: 1420, repeatVisits: 895, newMembers: 248, stampsIssued: 1360 },
+        { label: "Nov", totalVisits: 1365, repeatVisits: 880, newMembers: 218, stampsIssued: 1295 },
+        { label: "Dec", totalVisits: 1510, repeatVisits: 965, newMembers: 234, stampsIssued: 1428 },
+      ],
+    },
+    loyaltyStats: {
+      stampsIssued: 394,
+      stampsGoal: 450,
+      rewardsAvailable: 12,
+      activeRewardTiers: 5,
+      rewardsRedeemed: 64,
+      redemptionRate: 41,
+      nearCompletionCount: 42,
+      nearCompletionShare: 78,
+      averageStampsPerCard: 5.6,
+    },
+    topRewards: scaleRewards(0.26),
+    recentActivities: BASE_ACTIVITIES.slice(0, 8),
+    insights: SHARED_INSIGHTS,
+  },
+
+  "30d": {
+    periodLabel: "Last 30 Days · 14 Nov – 13 Dec",
+    comparisonLabel: "vs previous 30 days",
+    kpis: [
+      {
+        id: "kpi-customers",
+        title: "Total Customers",
+        value: "1,492",
+        previousComparison: "+246 new vs 214 prev. 30 days",
+        trendPercent: "+14.9%",
+        trendDirection: "up",
+        iconKey: "customers",
+        footnote: "1,246 active before this period",
+      },
+      {
+        id: "kpi-stamps",
+        title: "Total Stamps Issued",
+        value: "1,648",
+        previousComparison: "+212 stamps vs prev. 30 days",
+        trendPercent: "+14.8%",
+        trendDirection: "up",
+        iconKey: "stamps",
+        footnote: "Avg 1.18 stamps per store visit",
+      },
+      {
+        id: "kpi-rewards",
+        title: "Rewards Redeemed",
+        value: "266",
+        previousComparison: "+38 redemptions vs prev. 30 days",
+        trendPercent: "+16.7%",
+        trendDirection: "up",
+        iconKey: "rewards",
+        footnote: "81% redeemed during repeat visits",
+      },
+      {
+        id: "kpi-repeat",
+        title: "Repeat Customer %",
+        value: "62.8%",
+        previousComparison: "+4.2% vs prev. 30 days",
+        trendPercent: "+4.2%",
+        trendDirection: "up",
+        iconKey: "repeat",
+        footnote: "Target retention benchmark: 60%",
+      },
+    ],
+    visitSeries: {
+      daily: [
+        { label: "18 Nov", totalVisits: 44, repeatVisits: 26, newMembers: 8, stampsIssued: 48 },
+        { label: "21 Nov", totalVisits: 53, repeatVisits: 32, newMembers: 10, stampsIssued: 59 },
+        { label: "24 Nov", totalVisits: 61, repeatVisits: 38, newMembers: 11, stampsIssued: 68 },
+        { label: "27 Nov", totalVisits: 56, repeatVisits: 35, newMembers: 9, stampsIssued: 62 },
+        { label: "30 Nov", totalVisits: 72, repeatVisits: 46, newMembers: 13, stampsIssued: 79 },
+        { label: "03 Dec", totalVisits: 64, repeatVisits: 41, newMembers: 11, stampsIssued: 71 },
+        { label: "06 Dec", totalVisits: 78, repeatVisits: 50, newMembers: 14, stampsIssued: 86 },
+        { label: "09 Dec", totalVisits: 69, repeatVisits: 44, newMembers: 12, stampsIssued: 76 },
+        { label: "11 Dec", totalVisits: 81, repeatVisits: 52, newMembers: 15, stampsIssued: 89 },
+        { label: "13 Dec", totalVisits: 84, repeatVisits: 55, newMembers: 14, stampsIssued: 94 },
+      ],
+      weekly: [
+        { label: "14–20 Nov", totalVisits: 348, repeatVisits: 211, newMembers: 54, stampsIssued: 378 },
+        { label: "21–27 Nov", totalVisits: 392, repeatVisits: 244, newMembers: 62, stampsIssued: 424 },
+        { label: "28 Nov–04 Dec", totalVisits: 418, repeatVisits: 265, newMembers: 64, stampsIssued: 452 },
+        { label: "05–13 Dec", totalVisits: 462, repeatVisits: 298, newMembers: 66, stampsIssued: 494 },
+      ],
+      monthly: [
+        { label: "Jul", totalVisits: 920, repeatVisits: 540, newMembers: 165, stampsIssued: 985 },
+        { label: "Aug", totalVisits: 1045, repeatVisits: 630, newMembers: 184, stampsIssued: 1120 },
+        { label: "Sep", totalVisits: 1180, repeatVisits: 725, newMembers: 205, stampsIssued: 1270 },
+        { label: "Oct", totalVisits: 1420, repeatVisits: 895, newMembers: 248, stampsIssued: 1525 },
+        { label: "Nov", totalVisits: 1510, repeatVisits: 948, newMembers: 232, stampsIssued: 1590 },
+        { label: "Dec", totalVisits: 1620, repeatVisits: 1018, newMembers: 246, stampsIssued: 1648 },
+      ],
+    },
+    loyaltyStats: {
+      stampsIssued: 1648,
+      stampsGoal: 1900,
+      rewardsAvailable: 12,
+      activeRewardTiers: 5,
+      rewardsRedeemed: 266,
+      redemptionRate: 46,
+      nearCompletionCount: 86,
+      nearCompletionShare: 82,
+      averageStampsPerCard: 5.8,
+    },
+    topRewards: scaleRewards(1),
+    recentActivities: BASE_ACTIVITIES,
+    insights: SHARED_INSIGHTS,
+  },
+
+  "90d": {
+    periodLabel: "Last 90 Days · 15 Sep – 13 Dec",
+    comparisonLabel: "vs previous quarter",
+    kpis: [
+      {
+        id: "kpi-customers",
+        title: "Total Customers",
+        value: "1,492",
+        previousComparison: "+684 new vs 590 prev. quarter",
+        trendPercent: "+15.9%",
+        trendDirection: "up",
+        iconKey: "customers",
+        footnote: "Festive quarter enrollment surge",
+      },
+      {
+        id: "kpi-stamps",
+        title: "Total Stamps Issued",
+        value: "4,762",
+        previousComparison: "+714 stamps vs prev. quarter",
+        trendPercent: "+17.6%",
+        trendDirection: "up",
+        iconKey: "stamps",
+        footnote: "Across 4,550 flagship visits",
+      },
+      {
+        id: "kpi-rewards",
+        title: "Rewards Redeemed",
+        value: "742",
+        previousComparison: "+119 redemptions vs prev. quarter",
+        trendPercent: "+19.1%",
+        trendDirection: "up",
+        iconKey: "rewards",
+        footnote: "Avg 19 days from unlock to redemption",
+      },
+      {
+        id: "kpi-repeat",
+        title: "Repeat Customer %",
+        value: "61.4%",
+        previousComparison: "-0.8% vs prev. quarter",
+        trendPercent: "-0.8%",
+        trendDirection: "down",
+        iconKey: "repeat",
+        footnote: "High festive new-patron influx",
+      },
+    ],
+    visitSeries: {
+      daily: [
+        { label: "20 Sep", totalVisits: 41, repeatVisits: 25, newMembers: 8, stampsIssued: 44 },
+        { label: "05 Oct", totalVisits: 58, repeatVisits: 35, newMembers: 12, stampsIssued: 63 },
+        { label: "20 Oct", totalVisits: 76, repeatVisits: 46, newMembers: 16, stampsIssued: 82 },
+        { label: "04 Nov", totalVisits: 68, repeatVisits: 43, newMembers: 13, stampsIssued: 74 },
+        { label: "19 Nov", totalVisits: 62, repeatVisits: 39, newMembers: 11, stampsIssued: 68 },
+        { label: "01 Dec", totalVisits: 74, repeatVisits: 47, newMembers: 14, stampsIssued: 81 },
+        { label: "13 Dec", totalVisits: 84, repeatVisits: 55, newMembers: 14, stampsIssued: 94 },
+      ],
+      weekly: [
+        { label: "Wk 38", totalVisits: 284, repeatVisits: 171, newMembers: 49, stampsIssued: 302 },
+        { label: "Wk 40", totalVisits: 342, repeatVisits: 208, newMembers: 61, stampsIssued: 368 },
+        { label: "Wk 42", totalVisits: 418, repeatVisits: 256, newMembers: 74, stampsIssued: 446 },
+        { label: "Wk 44", totalVisits: 396, repeatVisits: 245, newMembers: 66, stampsIssued: 418 },
+        { label: "Wk 46", totalVisits: 374, repeatVisits: 232, newMembers: 59, stampsIssued: 395 },
+        { label: "Wk 48", totalVisits: 422, repeatVisits: 264, newMembers: 64, stampsIssued: 451 },
+        { label: "Wk 50", totalVisits: 462, repeatVisits: 298, newMembers: 66, stampsIssued: 494 },
+      ],
+      monthly: [
+        { label: "Jul", totalVisits: 920, repeatVisits: 540, newMembers: 165, stampsIssued: 985 },
+        { label: "Aug", totalVisits: 1045, repeatVisits: 630, newMembers: 184, stampsIssued: 1120 },
+        { label: "Sep", totalVisits: 1180, repeatVisits: 725, newMembers: 205, stampsIssued: 1270 },
+        { label: "Oct", totalVisits: 1420, repeatVisits: 895, newMembers: 248, stampsIssued: 1525 },
+        { label: "Nov", totalVisits: 1510, repeatVisits: 948, newMembers: 232, stampsIssued: 1590 },
+        { label: "Dec", totalVisits: 1620, repeatVisits: 1018, newMembers: 246, stampsIssued: 1648 },
+      ],
+    },
+    loyaltyStats: {
+      stampsIssued: 4762,
+      stampsGoal: 5200,
+      rewardsAvailable: 12,
+      activeRewardTiers: 5,
+      rewardsRedeemed: 742,
+      redemptionRate: 52,
+      nearCompletionCount: 118,
+      nearCompletionShare: 86,
+      averageStampsPerCard: 6.1,
+    },
+    topRewards: scaleRewards(2.8),
+    recentActivities: BASE_ACTIVITIES,
+    insights: SHARED_INSIGHTS,
+  },
+}
+
+function formatShortDate(iso: string): string {
+  const parsed = new Date(`${iso}T00:00:00`)
+  if (Number.isNaN(parsed.getTime())) return iso
+  return parsed.toLocaleDateString("en-IN", { day: "2-digit", month: "short" })
+}
+
+function buildCustomSeries(
+  fromIso: string,
+  toIso: string,
+  days: number
+): Record<ChartGranularity, VisitTrendPoint[]> {
+  const start = new Date(`${fromIso}T00:00:00`)
+  const pointsCount = Math.min(Math.max(days, 3), 10)
+  const step = Math.max(1, Math.floor(days / pointsCount))
+  const daily: VisitTrendPoint[] = []
+
+  for (let i = 0; i < pointsCount; i++) {
+    const dt = new Date(start)
+    dt.setDate(start.getDate() + i * step)
+    const wave = Math.sin((i + 1) * 0.9) * 11
+    const totalVisits = Math.max(24, Math.round(54 + wave + i * 2.4))
+    const repeatVisits = Math.round(totalVisits * 0.63)
+    const newMembers = Math.max(4, Math.round(totalVisits * 0.17))
+    daily.push({
+      label: dt.toLocaleDateString("en-IN", { day: "2-digit", month: "short" }),
+      totalVisits,
+      repeatVisits,
+      newMembers,
+      stampsIssued: Math.round(totalVisits * 1.08),
+    })
+  }
+
+  const weekly: VisitTrendPoint[] = [
+    {
+      label: `Start (${formatShortDate(fromIso)})`,
+      totalVisits: Math.round(days * 14),
+      repeatVisits: Math.round(days * 8.6),
+      newMembers: Math.round(days * 2.3),
+      stampsIssued: Math.round(days * 15.2),
+    },
+    {
+      label: "Mid-Range",
+      totalVisits: Math.round(days * 16.5),
+      repeatVisits: Math.round(days * 10.4),
+      newMembers: Math.round(days * 2.6),
+      stampsIssued: Math.round(days * 17.8),
+    },
+    {
+      label: `End (${formatShortDate(toIso)})`,
+      totalVisits: Math.round(days * 18.2),
+      repeatVisits: Math.round(days * 11.7),
+      newMembers: Math.round(days * 2.9),
+      stampsIssued: Math.round(days * 19.6),
+    },
+  ]
+
+  return {
+    daily,
+    weekly,
+    monthly: PRESET_DATASETS["30d"].visitSeries.monthly,
+  }
+}
+
+export function getDashboardData(
+  preset: DateRangePreset,
+  customRange: CustomDateRange
+): DashboardDataset {
+  if (preset !== "custom") {
+    return PRESET_DATASETS[preset]
+  }
+
+  const fromDate = new Date(`${customRange.from}T00:00:00`)
+  const toDate = new Date(`${customRange.to}T00:00:00`)
+  const diffMs = toDate.getTime() - fromDate.getTime()
+  const days = Number.isNaN(diffMs)
+    ? 14
+    : Math.max(1, Math.min(180, Math.round(diffMs / 86_400_000) + 1))
+
+  const factor = Math.max(0.15, days / 30)
+  const stamps = Math.round(1648 * factor)
+  const redeemed = Math.max(4, Math.round(266 * factor))
+  const newMembers = Math.max(6, Math.round(246 * factor))
+  const repeatPct = (60.5 + ((days % 7) * 0.7)).toFixed(1)
+
+  return {
+    periodLabel: `${formatShortDate(customRange.from)} – ${formatShortDate(customRange.to)} (${days}d)`,
+    comparisonLabel: `vs prior ${days} days`,
+    kpis: [
+      {
+        id: "kpi-customers",
+        title: "Total Customers",
+        value: "1,492",
+        previousComparison: `+${newMembers} enrolled in selected range`,
+        trendPercent: "+12.4%",
+        trendDirection: "up",
+        iconKey: "customers",
+        footnote: `Custom window · ${days} days`,
+      },
+      {
+        id: "kpi-stamps",
+        title: "Total Stamps Issued",
+        value: stamps.toLocaleString("en-IN"),
+        previousComparison: `+${Math.round(stamps * 0.11)} vs prior ${days}d`,
+        trendPercent: "+11.8%",
+        trendDirection: "up",
+        iconKey: "stamps",
+        footnote: `Avg ${(stamps / days).toFixed(1)} stamps / day`,
+      },
+      {
+        id: "kpi-rewards",
+        title: "Rewards Redeemed",
+        value: redeemed.toLocaleString("en-IN"),
+        previousComparison: `+${Math.max(1, Math.round(redeemed * 0.14))} vs prior ${days}d`,
+        trendPercent: "+14.1%",
+        trendDirection: "up",
+        iconKey: "rewards",
+        footnote: "Verified boutique redemptions",
+      },
+      {
+        id: "kpi-repeat",
+        title: "Repeat Customer %",
+        value: `${repeatPct}%`,
+        previousComparison: `+2.1% vs prior ${days}d`,
+        trendPercent: "+2.1%",
+        trendDirection: "up",
+        iconKey: "repeat",
+        footnote: "Returning visits in selected range",
+      },
+    ],
+    visitSeries: buildCustomSeries(customRange.from, customRange.to, days),
+    loyaltyStats: {
+      stampsIssued: stamps,
+      stampsGoal: Math.round(stamps * 1.18),
+      rewardsAvailable: 12,
+      activeRewardTiers: 5,
+      rewardsRedeemed: redeemed,
+      redemptionRate: Math.min(72, Math.round(38 + factor * 10)),
+      nearCompletionCount: Math.max(18, Math.round(78 * Math.min(factor, 1.5))),
+      nearCompletionShare: 76,
+      averageStampsPerCard: 5.7,
+    },
+    topRewards: scaleRewards(factor),
+    recentActivities: BASE_ACTIVITIES.slice(0, Math.min(BASE_ACTIVITIES.length, Math.max(4, Math.round(days / 2)))),
+    insights: SHARED_INSIGHTS,
+  }
+}
