@@ -25,7 +25,7 @@ Configure these in **Vercel → Project Settings → Environment Variables** (Pr
 | `STORAGE_S3_ACCESS_KEY_ID` | Yes | Scoped Neon storage access key ID (`nak_live_...`) |
 | `STORAGE_S3_SECRET_ACCESS_KEY` | Yes | Scoped Neon storage secret key (`nsk_live_...`) |
 | `STORAGE_S3_FORCE_PATH_STYLE` | Yes | `true` |
-| `CRON_SECRET` | Yes | Strong 32+ character secret; Vercel automatically sends `Authorization: Bearer $CRON_SECRET` to `/api/cron/campaigns` |
+| `CRON_SECRET` | Yes | Strong 32+ character secret; sent by external scheduler (e.g. `cron-job.org`) in the `Authorization: Bearer <CRON_SECRET>` header to `/api/cron/campaigns` |
 | `RESEND_API_KEY` | Optional* | Required to enable automated password reset emails via Resend |
 | `EMAIL_FROM` | Optional* | Verified sender address (e.g. `VASTRA Concierge <concierge@vastraatelier.in>`) |
 
@@ -48,13 +48,50 @@ npm run auth:bootstrap-admin
 
 ---
 
-## 4. Scheduled Campaign Automation (Vercel Cron)
+## 4. Scheduled Campaign Automation (External Cron for Vercel Hobby)
 
-`vercel.json` configures Vercel Cron:
-- **Path**: `/api/cron/campaigns`
-- **Schedule**: `*/5 * * * *` (every 5 minutes; adjust to daily if deploying on a Vercel Hobby plan which allows once-daily crons)
-- **Authentication**: Timing-safe verification of `Authorization: Bearer $CRON_SECRET` (or authenticated Admin session for manual runs).
+Vercel Hobby plans restrict built-in Vercel Cron jobs to once per day. To run scheduled campaign automation **every 5 minutes** without upgrading to Vercel Pro, `vercel.json` intentionally omits the `crons` key and delegates scheduling to a free external cron service such as **[cron-job.org](https://cron-job.org)**.
+
+### Endpoint Summary
+- **Endpoint**: `POST https://<your-production-domain>/api/cron/campaigns` *(both `POST` and `GET` are supported)*
+- **Recommended Schedule**: Every 5 minutes (`*/5 * * * *`)
+- **Authentication Header**: `Authorization: Bearer <CRON_SECRET>`
+  - Validated server-side using `crypto.timingSafeEqual` against `process.env.CRON_SECRET`.
+  - Secrets in URL query parameters (`?secret=...`, `?token=...`) are explicitly rejected with HTTP `400` to prevent credential leakage in access logs.
+  - Store Admins may also trigger `POST /api/cron/campaigns` manually via the **Run Scheduler** button in `/admin/campaigns`.
+- **Overlap & Duplicate Protection**:
+  1. **Job-Level Distributed Lock**: Atomic PostgreSQL lease (`lock:cron:campaigns` in `rate_limits`, 90-second crash-safe TTL) prevents overlapping executions across serverless instances; concurrent invocations return HTTP `200` with `skipped: true`.
+  2. **Campaign-Level Atomic Claim**: Conditional `UPDATE campaigns SET status = 'active' WHERE status = 'scheduled'`.
+  3. **Notification Deduplication**: Unique per-campaign customer notification inserts respecting `notification_preferences`.
 - **Audit Trail**: Every execution records `last_executed_at`, `last_execution_status`, `last_execution_error` on `campaigns` and appends an entry in `campaign_execution_logs`.
+
+### Step-by-Step Setup on cron-job.org (Free Plan)
+1. Deploy the application to Vercel (Hobby) and confirm `CRON_SECRET` (32+ random characters) is configured in **Vercel → Project Settings → Environment Variables** for **Production**.
+2. Sign in to [cron-job.org](https://cron-job.org) and click **Create cronjob**.
+3. Configure the job fields:
+   - **Title**: `MANHAR Scheduled Campaigns (5m)`
+   - **URL**: `https://<your-production-domain>/api/cron/campaigns` *(do NOT append any secret to the URL)*
+   - **Execution schedule**: Every `5` minutes (`*/5 * * * *`)
+4. Open the **Advanced** tab:
+   - **Request method**: `POST` *(or `GET`)*
+   - **Headers**: Click **Add**, set:
+     - **Key**: `Authorization`
+     - **Value**: `Bearer <your-exact-CRON_SECRET-value>`
+   - **Request timeout**: `30` seconds
+5. Save and enable the cronjob, then click **Test run** and verify it returns HTTP `200` with `{"ok":true,"triggerType":"cron","skipped":false,"summary":{...}}`.
+
+### Manual CLI Smoke Test (Before Enabling cron-job.org)
+```bash
+# Should return 401 Unauthorized (no header)
+curl -i -X POST https://<your-production-domain>/api/cron/campaigns
+
+# Should return 400 Bad Request (query secret blocked)
+curl -i "https://<your-production-domain>/api/cron/campaigns?secret=test"
+
+# Should return 200 OK with JSON summary
+curl -i -X POST https://<your-production-domain>/api/cron/campaigns \
+  -H "Authorization: Bearer <YOUR_CRON_SECRET>"
+```
 
 ---
 

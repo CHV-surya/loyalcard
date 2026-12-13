@@ -293,7 +293,7 @@ async function main() {
     )
     console.log("2. [PASS] Live Neon Admin Reports, RBAC (403), & formula-safe CSV export verified")
 
-    // 3. Scheduled Campaign Cron Automation (Auth, Due Execution, Deduplication, Completion)
+    // 3. Scheduled Campaign External Cron Automation (Auth, Query-Secret Block, Due Execution, Overlap Lock, Deduplication)
     const unauthCron = await fetch(`${BASE_URL}/api/cron/campaigns`)
     assert(unauthCron.status === 401, "Unauthenticated cron must return 401")
 
@@ -301,6 +301,14 @@ async function main() {
       headers: { Authorization: "Bearer wrong-secret-token-123456" },
     })
     assert(badSecretCron.status === 401, "Wrong cron secret must return 401")
+
+    const querySecretCron = await fetch(
+      `${BASE_URL}/api/cron/campaigns?secret=${encodeURIComponent(CRON_SECRET)}`
+    )
+    assert(
+      querySecretCron.status === 400,
+      "Secrets passed in query string must be rejected with 400"
+    )
 
     // Create scheduled campaign whose startsAt is in the past and endsAt is in the future
     const schedRes = await fetch(`${BASE_URL}/api/admin/campaigns`, {
@@ -313,7 +321,7 @@ async function main() {
       body: JSON.stringify({
         name: `Scheduled Cron Test ${suffix}`,
         title: "Automated Festive Drop",
-        message: "Dispatched automatically by VASTRA scheduled campaign runner.",
+        message: "Dispatched automatically by MANHAR scheduled campaign runner.",
         category: "festival_offers",
         audience: "all",
         deliveryChannel: "in_app",
@@ -332,13 +340,16 @@ async function main() {
     )
     createdCampaignIds.push(schedData.campaign.id)
 
-    // Invoke Vercel Cron endpoint with CRON_SECRET
+    // Invoke external Cron endpoint (POST + Authorization: Bearer <CRON_SECRET>)
     const cronRun1 = await fetch(`${BASE_URL}/api/cron/campaigns`, {
+      method: "POST",
       headers: { Authorization: `Bearer ${CRON_SECRET}` },
     })
     const cronData1 = await cronRun1.json()
     assert(
       cronRun1.status === 200 &&
+        (cronRun1.headers.get("cache-control") || "").includes("no-store") &&
+        cronData1.skipped === false &&
         cronData1.summary.launchedCount >= 1 &&
         cronData1.summary.notificationsCreated >= 1,
       `Cron run #1 failed to launch due scheduled campaign: ${JSON.stringify(cronData1)}`
@@ -350,10 +361,43 @@ async function main() {
     })
     const cronData2 = await cronRun2.json()
     assert(
-      cronRun2.status === 200 && cronData2.summary.notificationsCreated === 0,
+      cronRun2.status === 200 &&
+        cronData2.skipped === false &&
+        cronData2.summary.notificationsCreated === 0,
       "Cron run #2 must be idempotent with 0 duplicate notifications"
     )
-    console.log("3. [PASS] Vercel Cron scheduled campaign execution, secret auth, & dedupe verified")
+
+    // Verify distributed overlap lock skips concurrent execution cleanly
+    await db
+      .insert(rateLimits)
+      .values({
+        key: "lock:cron:campaigns",
+        count: 1,
+        lastRequest: Date.now(),
+      })
+      .onConflictDoUpdate({
+        target: rateLimits.key,
+        set: { count: 1, lastRequest: Date.now() },
+      })
+    try {
+      const overlapRes = await fetch(`${BASE_URL}/api/cron/campaigns`, {
+        method: "POST",
+        headers: { Authorization: `Bearer ${CRON_SECRET}` },
+      })
+      const overlapData = await overlapRes.json()
+      assert(
+        overlapRes.status === 200 &&
+          overlapData.skipped === true &&
+          overlapData.summary?.skipReason === "already_running",
+        `Expected overlap skip while lock held, got: ${JSON.stringify(overlapData)}`
+      )
+    } finally {
+      await db
+        .update(rateLimits)
+        .set({ count: 0 })
+        .where(eq(rateLimits.key, "lock:cron:campaigns"))
+    }
+    console.log("3. [PASS] External Cron scheduled campaign execution, secret auth, query-secret block, overlap lock, & dedupe verified")
 
     // 4. Distributed PostgreSQL Rate Limiter + Honest Unconfigured Password Reset (503 -> 429)
     let hit429 = false

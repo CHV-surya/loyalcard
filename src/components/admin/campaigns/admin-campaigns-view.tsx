@@ -52,7 +52,13 @@ export function AdminCampaignsView() {
         credentials: "include",
       })
       const data = (await res.json().catch(() => null)) as {
-        summary?: { launchedCount: number; completedCount: number; notificationsCreated: number }
+        skipped?: boolean
+        summary?: {
+          skipped?: boolean
+          launchedCount: number
+          completedCount: number
+          notificationsCreated: number
+        }
         error?: string
       } | null
       if (!res.ok || !data?.summary) {
@@ -60,6 +66,13 @@ export function AdminCampaignsView() {
         return
       }
       await refresh()
+      if (data.skipped || data.summary.skipped) {
+        vastraToast.info(
+          "Scheduler already running",
+          "Another campaign scheduler execution is already in progress. Try again in a moment."
+        )
+        return
+      }
       vastraToast.success(
         "Scheduled campaign check complete",
         `Launched ${data.summary.launchedCount}, completed ${data.summary.completedCount}, created ${data.summary.notificationsCreated} notifications.`

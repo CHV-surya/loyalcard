@@ -11,6 +11,7 @@ import {
   customerProfiles,
   loyaltyMemberships,
   notificationPreferences,
+  rateLimits,
   rewardVouchers,
   stampTransactions,
   storeSettings,
@@ -119,6 +120,45 @@ export async function resolveAudienceCustomerIds(
       }
     })
     .map((p) => p.id)
+}
+
+const CAMPAIGN_CRON_LOCK_KEY = "lock:cron:campaigns"
+const CAMPAIGN_CRON_LOCK_TTL_MS = 90_000
+
+async function acquireCampaignCronLock(nowMs: number): Promise<boolean> {
+  const db = getDb()
+  const staleBeforeMs = nowMs - CAMPAIGN_CRON_LOCK_TTL_MS
+  const acquired = await db
+    .insert(rateLimits)
+    .values({
+      key: CAMPAIGN_CRON_LOCK_KEY,
+      count: 1,
+      lastRequest: nowMs,
+    })
+    .onConflictDoUpdate({
+      target: rateLimits.key,
+      set: {
+        count: 1,
+        lastRequest: nowMs,
+      },
+      where: sql`${rateLimits.count} = 0 OR ${rateLimits.lastRequest} < ${staleBeforeMs}::bigint`,
+    })
+    .returning({ key: rateLimits.key })
+
+  return acquired.length > 0
+}
+
+async function releaseCampaignCronLock(lockOwnerMs: number): Promise<void> {
+  const db = getDb()
+  await db
+    .update(rateLimits)
+    .set({ count: 0 })
+    .where(
+      and(
+        eq(rateLimits.key, CAMPAIGN_CRON_LOCK_KEY),
+        eq(rateLimits.lastRequest, lockOwnerMs)
+      )
+    )
 }
 
 export const campaignsService = {
@@ -480,11 +520,14 @@ export const campaignsService = {
   /**
    * Executes due scheduled campaigns (`status = 'scheduled'` and `starts_at <= now < ends_at`)
    * and auto-completes expired campaigns (`status IN ('active', 'scheduled')` and `ends_at <= now`).
-   * Safe for serverless Cron (Vercel Cron / external scheduler): uses row-level conditional status
-   * claims, deduplicated notifications, and per-campaign error isolation with execution audit logs.
+   * Safe for external 5-minute schedulers (e.g. cron-job.org) and manual Admin triggers:
+   * uses a PostgreSQL distributed lease lock to prevent overlapping executions, row-level
+   * conditional status claims, deduplicated notifications, and per-campaign error isolation.
    */
   async executeScheduledCampaigns(triggerType: "cron" | "manual" = "cron"): Promise<{
     executedAt: string
+    skipped: boolean
+    skipReason?: "already_running"
     launchedCount: number
     completedCount: number
     failedCount: number
@@ -501,6 +544,23 @@ export const campaignsService = {
   }> {
     const db = getDb()
     const now = new Date()
+    const lockOwnerMs = now.getTime()
+
+    const acquired = await acquireCampaignCronLock(lockOwnerMs)
+    if (!acquired) {
+      return {
+        executedAt: now.toISOString(),
+        skipped: true,
+        skipReason: "already_running",
+        launchedCount: 0,
+        completedCount: 0,
+        failedCount: 0,
+        notificationsCreated: 0,
+        skippedByPreferences: 0,
+        results: [],
+      }
+    }
+
     const results: Array<{
       campaignId: string
       campaignName: string
@@ -516,169 +576,179 @@ export const campaignsService = {
     let totalNotifications = 0
     let totalSkipped = 0
 
-    // 1. Find due scheduled campaigns whose start time has arrived and window is still open
-    const dueScheduled = await db
-      .select()
-      .from(campaigns)
-      .where(
-        and(
-          eq(campaigns.status, "scheduled"),
-          lte(campaigns.startsAt, now),
-          gt(campaigns.endsAt, now)
-        )
-      )
-
-    for (const cmp of dueScheduled) {
-      try {
-        // Atomic conditional claim: only one serverless worker can transition scheduled -> active
-        const claimed = await db
-          .update(campaigns)
-          .set({
-            status: "active",
-            launchedAt: cmp.launchedAt ?? now,
-            lastExecutedAt: now,
-            lastExecutionStatus: "running",
-            lastExecutionError: null,
-            updatedAt: now,
-          })
-          .where(and(eq(campaigns.id, cmp.id), eq(campaigns.status, "scheduled")))
-          .returning({ id: campaigns.id })
-
-        if (claimed.length === 0) {
-          continue // Another concurrent worker already claimed it
-        }
-
-        const dispatch = await this.syncAndDispatchCampaign({
-          campaignId: cmp.id,
-          dispatchNow: true,
-        })
-
-        await db
-          .update(campaigns)
-          .set({
-            lastExecutedAt: new Date(),
-            lastExecutionStatus: "succeeded",
-            lastExecutionError: null,
-            updatedAt: new Date(),
-          })
-          .where(eq(campaigns.id, cmp.id))
-
-        await db.insert(campaignExecutionLogs).values({
-          campaignId: cmp.id,
-          triggerType,
-          status: "succeeded",
-          targetedCount: dispatch.targetedCount,
-          notificationsCreated: dispatch.notificationsCreated,
-          skippedByPreferences: dispatch.skippedByPreferences,
-        })
-
-        launchedCount += 1
-        totalNotifications += dispatch.notificationsCreated
-        totalSkipped += dispatch.skippedByPreferences
-        results.push({
-          campaignId: cmp.id,
-          campaignName: cmp.name,
-          action: "launched",
-          notificationsCreated: dispatch.notificationsCreated,
-          skippedByPreferences: dispatch.skippedByPreferences,
-        })
-      } catch (err) {
-        const safeErr =
-          err instanceof Error ? err.message.slice(0, 300) : "Execution error"
-        failedCount += 1
-        await db
-          .update(campaigns)
-          .set({
-            status: "scheduled",
-            lastExecutedAt: new Date(),
-            lastExecutionStatus: "failed",
-            lastExecutionError: safeErr,
-            updatedAt: new Date(),
-          })
-          .where(eq(campaigns.id, cmp.id))
-          .catch(() => {})
-
-        await db
-          .insert(campaignExecutionLogs)
-          .values({
-            campaignId: cmp.id,
-            triggerType,
-            status: "failed",
-            targetedCount: 0,
-            notificationsCreated: 0,
-            skippedByPreferences: 0,
-            errorMessage: safeErr,
-          })
-          .catch(() => {})
-
-        results.push({
-          campaignId: cmp.id,
-          campaignName: cmp.name,
-          action: "failed",
-          notificationsCreated: 0,
-          skippedByPreferences: 0,
-          error: safeErr,
-        })
-      }
-    }
-
-    // 2. Mark expired active/scheduled campaigns as completed
-    const expiredCampaigns = await db
-      .select()
-      .from(campaigns)
-      .where(
-        and(
-          inArray(campaigns.status, ["active", "scheduled"]),
-          lte(campaigns.endsAt, now)
-        )
-      )
-
-    for (const exp of expiredCampaigns) {
-      const updated = await db
-        .update(campaigns)
-        .set({
-          status: "completed",
-          lastExecutedAt: now,
-          lastExecutionStatus: "completed",
-          updatedAt: now,
-        })
+    try {
+      // 1. Find due scheduled campaigns whose start time has arrived and window is still open
+      const dueScheduled = await db
+        .select()
+        .from(campaigns)
         .where(
           and(
-            eq(campaigns.id, exp.id),
-            inArray(campaigns.status, ["active", "scheduled"])
+            eq(campaigns.status, "scheduled"),
+            lte(campaigns.startsAt, now),
+            gt(campaigns.endsAt, now)
           )
         )
-        .returning({ id: campaigns.id })
 
-      if (updated.length === 0) continue
+      for (const cmp of dueScheduled) {
+        try {
+          // Atomic conditional claim: only one serverless worker can transition scheduled -> active
+          const claimed = await db
+            .update(campaigns)
+            .set({
+              status: "active",
+              launchedAt: cmp.launchedAt ?? now,
+              lastExecutedAt: now,
+              lastExecutionStatus: "running",
+              lastExecutionError: null,
+              updatedAt: now,
+            })
+            .where(and(eq(campaigns.id, cmp.id), eq(campaigns.status, "scheduled")))
+            .returning({ id: campaigns.id })
 
-      await db.insert(campaignExecutionLogs).values({
-        campaignId: exp.id,
-        triggerType,
-        status: "completed",
-        targetedCount: 0,
-        notificationsCreated: 0,
-        skippedByPreferences: 0,
+          if (claimed.length === 0) {
+            continue // Another concurrent worker already claimed it
+          }
+
+          const dispatch = await this.syncAndDispatchCampaign({
+            campaignId: cmp.id,
+            dispatchNow: true,
+          })
+
+          await db
+            .update(campaigns)
+            .set({
+              lastExecutedAt: new Date(),
+              lastExecutionStatus: "succeeded",
+              lastExecutionError: null,
+              updatedAt: new Date(),
+            })
+            .where(eq(campaigns.id, cmp.id))
+
+          await db.insert(campaignExecutionLogs).values({
+            campaignId: cmp.id,
+            triggerType,
+            status: "succeeded",
+            targetedCount: dispatch.targetedCount,
+            notificationsCreated: dispatch.notificationsCreated,
+            skippedByPreferences: dispatch.skippedByPreferences,
+          })
+
+          launchedCount += 1
+          totalNotifications += dispatch.notificationsCreated
+          totalSkipped += dispatch.skippedByPreferences
+          results.push({
+            campaignId: cmp.id,
+            campaignName: cmp.name,
+            action: "launched",
+            notificationsCreated: dispatch.notificationsCreated,
+            skippedByPreferences: dispatch.skippedByPreferences,
+          })
+        } catch (err) {
+          const safeErr =
+            err instanceof Error ? err.message.slice(0, 300) : "Execution error"
+          failedCount += 1
+          await db
+            .update(campaigns)
+            .set({
+              status: "scheduled",
+              lastExecutedAt: new Date(),
+              lastExecutionStatus: "failed",
+              lastExecutionError: safeErr,
+              updatedAt: new Date(),
+            })
+            .where(eq(campaigns.id, cmp.id))
+            .catch(() => {})
+
+          await db
+            .insert(campaignExecutionLogs)
+            .values({
+              campaignId: cmp.id,
+              triggerType,
+              status: "failed",
+              targetedCount: 0,
+              notificationsCreated: 0,
+              skippedByPreferences: 0,
+              errorMessage: safeErr,
+            })
+            .catch(() => {})
+
+          results.push({
+            campaignId: cmp.id,
+            campaignName: cmp.name,
+            action: "failed",
+            notificationsCreated: 0,
+            skippedByPreferences: 0,
+            error: safeErr,
+          })
+        }
+      }
+
+      // 2. Mark expired active/scheduled campaigns as completed
+      const expiredCampaigns = await db
+        .select()
+        .from(campaigns)
+        .where(
+          and(
+            inArray(campaigns.status, ["active", "scheduled"]),
+            lte(campaigns.endsAt, now)
+          )
+        )
+
+      for (const exp of expiredCampaigns) {
+        const updated = await db
+          .update(campaigns)
+          .set({
+            status: "completed",
+            lastExecutedAt: now,
+            lastExecutionStatus: "completed",
+            updatedAt: now,
+          })
+          .where(
+            and(
+              eq(campaigns.id, exp.id),
+              inArray(campaigns.status, ["active", "scheduled"])
+            )
+          )
+          .returning({ id: campaigns.id })
+
+        if (updated.length === 0) continue
+
+        await db.insert(campaignExecutionLogs).values({
+          campaignId: exp.id,
+          triggerType,
+          status: "completed",
+          targetedCount: 0,
+          notificationsCreated: 0,
+          skippedByPreferences: 0,
+        })
+
+        completedCount += 1
+        results.push({
+          campaignId: exp.id,
+          campaignName: exp.name,
+          action: "completed",
+          notificationsCreated: 0,
+          skippedByPreferences: 0,
+        })
+      }
+
+      return {
+        executedAt: now.toISOString(),
+        skipped: false,
+        launchedCount,
+        completedCount,
+        failedCount,
+        notificationsCreated: totalNotifications,
+        skippedByPreferences: totalSkipped,
+        results,
+      }
+    } finally {
+      await releaseCampaignCronLock(lockOwnerMs).catch((releaseErr) => {
+        console.error(
+          "[campaignsService.executeScheduledCampaigns] Failed to release distributed lock:",
+          releaseErr
+        )
       })
-
-      completedCount += 1
-      results.push({
-        campaignId: exp.id,
-        campaignName: exp.name,
-        action: "completed",
-        notificationsCreated: 0,
-        skippedByPreferences: 0,
-      })
-    }
-
-    return {
-      executedAt: now.toISOString(),
-      launchedCount,
-      completedCount,
-      failedCount,
-      notificationsCreated: totalNotifications,
-      skippedByPreferences: totalSkipped,
-      results,
     }
   },
 }
