@@ -24,16 +24,16 @@ export const ADMIN_NAV_ITEMS: NavItem[] = [
     description: "Store loyalty pulse and daily summary",
   },
   {
+    title: "Scan & Stamp",
+    href: ROUTES.admin.scanStamp,
+    icon: QrCode,
+    description: "Scan patron QR, process bills, and apply rewards",
+  },
+  {
     title: "Customers",
     href: ROUTES.admin.customers,
     icon: Users,
     description: "Manage MANHAR loyalty members",
-  },
-  {
-    title: "Scan & Stamp",
-    href: ROUTES.admin.scanStamp,
-    icon: QrCode,
-    description: "Issue stamps and redeem customer rewards",
   },
   {
     title: "Rewards",

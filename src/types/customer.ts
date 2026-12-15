@@ -3,6 +3,7 @@ import type {
   MembershipTierConfig,
   MembershipTierLabel,
 } from "@/types/membership"
+import type { StoreBillRecord } from "@/types/billing"
 
 export type CustomerStatus = "active" | "vip" | "inactive"
 
@@ -93,6 +94,7 @@ export interface Customer {
   totalRewardsRedeemed: number
   lastVisitDate: string // YYYY-MM-DD
   purchases: PurchaseRecord[]
+  bills?: StoreBillRecord[]
   stampHistory: StampTransaction[]
   rewardHistory: RewardRedemption[]
   activities: CustomerActivity[]

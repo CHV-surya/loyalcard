@@ -7,6 +7,7 @@ import {
   customerProfiles,
   instagramUpdates,
 } from "@/db/schema"
+import { pushNotificationService } from "@/server/services/push-notification.service"
 import type {
   InstagramContentType,
   InstagramUpdate,
@@ -138,7 +139,7 @@ export const instagramService = {
     }
 
     // Atomic create + publish + notify all active customers
-    return db.transaction(async (tx) => {
+    const txResult = await db.transaction(async (tx) => {
       const now = new Date()
       const [created] = await tx
         .insert(instagramUpdates)
@@ -168,7 +169,7 @@ export const instagramService = {
           )
         )
 
-      let notificationsCreated = 0
+      let createdNotificationIds: string[] = []
       if (activeCustomers.length > 0) {
         const preview = buildNotificationPreview(created.caption)
         const categoryLabel = getContentTypeLabel(created.contentType)
@@ -193,9 +194,10 @@ export const instagramService = {
           .onConflictDoNothing({ target: customerNotifications.dedupeKey })
           .returning({ id: customerNotifications.id })
 
-        notificationsCreated = inserted.length
+        createdNotificationIds = inserted.map((r) => r.id)
       }
 
+      const notificationsCreated = createdNotificationIds.length
       const [finalized] = await tx
         .update(instagramUpdates)
         .set({
@@ -209,8 +211,21 @@ export const instagramService = {
         update: mapInstagramUpdateRow(finalized),
         notificationsCreated,
         alreadyPublished: false,
+        createdNotificationIds,
       }
     })
+
+    if (txResult.createdNotificationIds.length > 0) {
+      await pushNotificationService.dispatchForNotificationIds(
+        txResult.createdNotificationIds
+      )
+    }
+
+    return {
+      update: txResult.update,
+      notificationsCreated: txResult.notificationsCreated,
+      alreadyPublished: txResult.alreadyPublished,
+    }
   },
 
   /**
@@ -229,7 +244,7 @@ export const instagramService = {
   }> {
     const db = getDb()
 
-    return db.transaction(async (tx) => {
+    const txResult = await db.transaction(async (tx) => {
       const now = new Date()
 
       // Atomic conditional claim: only one concurrent request can transition draft -> published
@@ -266,6 +281,7 @@ export const instagramService = {
           update: mapInstagramUpdateRow(existing),
           notificationsCreated: 0,
           alreadyPublished: true,
+          createdNotificationIds: [] as string[],
         }
       }
 
@@ -280,7 +296,7 @@ export const instagramService = {
           )
         )
 
-      let notificationsCreated = 0
+      let createdNotificationIds: string[] = []
       if (activeCustomers.length > 0) {
         const preview = buildNotificationPreview(target.caption)
         const categoryLabel = getContentTypeLabel(target.contentType)
@@ -305,9 +321,10 @@ export const instagramService = {
           .onConflictDoNothing({ target: customerNotifications.dedupeKey })
           .returning({ id: customerNotifications.id })
 
-        notificationsCreated = inserted.length
+        createdNotificationIds = inserted.map((r) => r.id)
       }
 
+      const notificationsCreated = createdNotificationIds.length
       const [finalized] = await tx
         .update(instagramUpdates)
         .set({
@@ -321,8 +338,21 @@ export const instagramService = {
         update: mapInstagramUpdateRow(finalized),
         notificationsCreated,
         alreadyPublished: false,
+        createdNotificationIds,
       }
     })
+
+    if (!txResult.alreadyPublished && txResult.createdNotificationIds.length > 0) {
+      await pushNotificationService.dispatchForNotificationIds(
+        txResult.createdNotificationIds
+      )
+    }
+
+    return {
+      update: txResult.update,
+      notificationsCreated: txResult.notificationsCreated,
+      alreadyPublished: txResult.alreadyPublished,
+    }
   },
 
   /**

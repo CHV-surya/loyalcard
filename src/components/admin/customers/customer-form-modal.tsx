@@ -313,7 +313,7 @@ export function CustomerFormModal({
                 DEFAULT_MEMBERSHIP_TIER_CONFIGS[tierLabelToCode(tierLabel)]
               return (
                 <option key={tierLabel} value={tierLabel}>
-                  {tierLabel} — ₹{cfg.membershipFeeInr} fee · Purchase above ₹
+                  {tierLabel} — ₹{cfg.membershipFeeInr} fee · Min purchase ₹
                   {cfg.minQualifyingPurchaseInr.toLocaleString("en-IN")} ·{" "}
                   {cfg.rewardTitle}
                 </option>

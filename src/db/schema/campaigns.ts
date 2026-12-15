@@ -171,6 +171,7 @@ export const notificationPreferences = pgTable(
     loyaltyUpdates: boolean("loyalty_updates").notNull().default(true),
     specialInvitations: boolean("special_invitations").notNull().default(true),
     proximityOffers: boolean("proximity_offers").notNull().default(false),
+    pushEnabled: boolean("push_enabled").notNull().default(true),
     createdAt: timestamp("created_at", { withTimezone: true })
       .defaultNow()
       .notNull(),

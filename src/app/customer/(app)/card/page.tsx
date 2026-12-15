@@ -66,7 +66,7 @@ export default function CustomerCardPage() {
               Purchase for 1 Badge
             </p>
             <p className="mt-0.5 font-semibold text-[#063D2E]">
-              Above ₹{tierConfig.minQualifyingPurchaseInr.toLocaleString("en-IN")}
+              Min ₹{tierConfig.minQualifyingPurchaseInr.toLocaleString("en-IN")}
             </p>
           </div>
           <div className="col-span-2 rounded-xl border border-[#EFEADE] bg-[#FDFBF7] p-2.5">
@@ -98,7 +98,7 @@ export default function CustomerCardPage() {
                 ? `Congratulations! You have unlocked ${loyaltyCard.rewardGoalTitle}.`
                 : `${loyaltyCard.remainingStamps} more qualifying ${
                     loyaltyCard.remainingStamps === 1 ? "purchase" : "purchases"
-                  } (above ₹${tierConfig.minQualifyingPurchaseInr.toLocaleString("en-IN")}) to unlock ${loyaltyCard.rewardGoalTitle}. Tap any badge to view visit details.`}
+                  } (min ₹${tierConfig.minQualifyingPurchaseInr.toLocaleString("en-IN")}) to unlock ${loyaltyCard.rewardGoalTitle}. Tap any badge to view visit details.`}
             </p>
           </div>
         </div>

@@ -19,6 +19,7 @@ import { SurfaceCard } from "@/components/shared/surface-card"
 import { StatusBadge } from "@/components/shared/status-badge"
 import { ConfirmModal } from "@/components/shared/vastra-modal"
 import { EditProfileModal } from "@/components/customer/edit-profile-modal"
+import { PushSettingsCard } from "@/components/customer/push-settings-card"
 import { VisitHistoryList } from "@/components/customer/visit-history-list"
 import { useCustomerAuth } from "@/hooks/use-customer-auth"
 import {
@@ -244,6 +245,9 @@ export default function CustomerProfilePage() {
           </SurfaceCard>
         )}
       </section>
+
+      {/* Device Web Push Controls & iOS Setup Guide */}
+      <PushSettingsCard />
 
       {/* Notification Preferences */}
       <section className="space-y-2.5">

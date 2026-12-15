@@ -9,40 +9,47 @@ import { buttonVariants } from "@/components/ui/button"
 import { QrCameraScanner } from "@/components/admin/scan-stamp/qr-camera-scanner"
 import { ManualMemberLookup } from "@/components/admin/scan-stamp/manual-member-lookup"
 import { CustomerVerificationPanel } from "@/components/admin/scan-stamp/customer-verification-panel"
-import { StampTransactionsTable } from "@/components/admin/scan-stamp/stamp-transactions-table"
+import { BillingHistoryTable } from "@/components/admin/scan-stamp/billing-history-table"
 import { useCustomers } from "@/hooks/use-customers"
-import { useStampTransactions } from "@/hooks/use-stamp-transactions"
+import { useBilling } from "@/hooks/use-billing"
 import { useStoreAuth } from "@/hooks/use-auth"
 import {
   parseManualMembershipInput,
   parseVastraQrPayload,
 } from "@/lib/qr-utils"
-import { VASTRA_STAMP_RULES } from "@/constants/loyalty-rules"
 import { BRAND } from "@/constants/brand"
 import { ROUTES } from "@/constants/routes"
 import { vastraToast } from "@/lib/toast"
-import type { IssueStampResult, StampTransactionRecord } from "@/types/stamp"
+import type {
+  ConfirmBillResult,
+  EligibleVoucherSummary,
+} from "@/types/billing"
 import { cn } from "@/lib/utils"
+
+type ConfirmedBillSuccess = Extract<ConfirmBillResult, { ok: true }>
 
 export function ScanStampView() {
   const { user } = useStoreAuth()
   const { customers } = useCustomers()
-  const { transactions, issueStamp, validateQrOrMemberId } =
-    useStampTransactions()
+  const { bills, isLoading: billsLoading, validateQrOrMemberId, confirmBill } =
+    useBilling()
 
   const [verifiedCustomerSnapshot, setVerifiedCustomerSnapshot] =
     React.useState<(typeof customers)[number] | null>(null)
   const [verifiedCustomerId, setVerifiedCustomerId] = React.useState<
     string | null
   >(null)
+  const [eligibleVouchers, setEligibleVouchers] = React.useState<
+    EligibleVoucherSummary[]
+  >([])
   const [verificationSource, setVerificationSource] = React.useState<
     "qr" | "manual" | null
   >(null)
   const [scanError, setScanError] = React.useState<string | null>(null)
   const [manualError, setManualError] = React.useState<string | null>(null)
-  const [issueError, setIssueError] = React.useState<string | null>(null)
-  const [lastIssuedTx, setLastIssuedTx] =
-    React.useState<StampTransactionRecord | null>(null)
+  const [billError, setBillError] = React.useState<string | null>(null)
+  const [lastBillResult, setLastBillResult] =
+    React.useState<ConfirmedBillSuccess | null>(null)
 
   const verifiedCustomer = React.useMemo(
     () =>
@@ -61,23 +68,29 @@ export function ScanStampView() {
         else setManualError(res.error)
         setVerifiedCustomerId(null)
         setVerifiedCustomerSnapshot(null)
+        setEligibleVouchers([])
         setVerificationSource(null)
-        setLastIssuedTx(null)
+        setLastBillResult(null)
         vastraToast.error("Unknown member", res.error)
         return
       }
 
       setScanError(null)
       setManualError(null)
-      setIssueError(null)
-      setLastIssuedTx(null)
+      setBillError(null)
+      setLastBillResult(null)
       setVerifiedCustomerId(res.customer.id)
       setVerifiedCustomerSnapshot(res.customer)
+      setEligibleVouchers(res.eligibleVouchers)
       setVerificationSource(source)
 
       vastraToast.success(
         `Member verified: ${res.customer.fullName}`,
-        `${res.customer.customerId} · ${res.customer.currentStamps}/${res.customer.stampsPerCard} stamps collected.`
+        `${res.customer.customerId} · ${res.customer.tier} · ${res.customer.currentStamps}/${res.customer.stampsPerCard} badges${
+          res.eligibleVouchers.length > 0
+            ? ` · ${res.eligibleVouchers.length} reward available`
+            : ""
+        }`
       )
     },
     [validateQrOrMemberId]
@@ -91,6 +104,7 @@ export function ScanStampView() {
         setScanError(parsed.error)
         setVerifiedCustomerId(null)
         setVerifiedCustomerSnapshot(null)
+        setEligibleVouchers([])
         setVerificationSource(null)
         vastraToast.error("Invalid QR code", parsed.error)
         return
@@ -113,75 +127,100 @@ export function ScanStampView() {
     [resolveMemberOnServer]
   )
 
-  const handleIssueStamp = React.useCallback(
+  const handleConfirmBill = React.useCallback(
     async (params: {
-      purchaseAmountInr?: number
-      purchaseNote?: string
-    }): Promise<IssueStampResult> => {
+      originalAmountInr: number
+      itemDescription?: string
+      applyVoucherCode?: string
+      idempotencyKey: string
+    }): Promise<ConfirmBillResult> => {
       if (!verifiedCustomer) {
-        const errResult: IssueStampResult = {
+        const errResult: ConfirmBillResult = {
           ok: false,
           code: "UNKNOWN_CUSTOMER",
-          error: "Scan or verify a customer before issuing a stamp.",
+          error: "Scan or verify a customer before confirming a bill.",
         }
-        setIssueError(errResult.error)
+        setBillError(errResult.error)
         return errResult
       }
 
-      const result = await issueStamp({
+      const result = await confirmBill({
         customerId: verifiedCustomer.id,
-        staffName: user.name,
-        staffRole: user.role,
-        purchaseAmountInr: params.purchaseAmountInr,
-        purchaseNote: params.purchaseNote,
+        originalAmountInr: params.originalAmountInr,
+        itemDescription: params.itemDescription,
+        applyVoucherCode: params.applyVoucherCode,
         source: verificationSource === "manual" ? "manual_lookup" : "qr_scan",
+        idempotencyKey: params.idempotencyKey,
       })
 
       if (!result.ok) {
-        setIssueError(result.error)
-        vastraToast.error("Stamp issuance blocked", result.error)
+        setBillError(result.error)
+        vastraToast.error("Bill could not be confirmed", result.error)
         return result
       }
 
-      setIssueError(null)
-      setLastIssuedTx(result.transaction)
+      setBillError(null)
+      setLastBillResult(result)
+      setEligibleVouchers(result.eligibleVouchers)
       setVerifiedCustomerSnapshot((prev) =>
         prev
           ? {
               ...prev,
-              currentStamps: result.transaction.newStamps,
+              currentStamps: result.currentStamps,
+              stampsPerCard: result.stampsPerCard,
               totalStampsEarned:
-                prev.totalStampsEarned + result.transaction.stampsIssued,
+                prev.totalStampsEarned + (result.badgeEarned ? 1 : 0),
+              totalRewardsRedeemed:
+                prev.totalRewardsRedeemed + (result.rewardRedeemed ? 1 : 0),
+              availableRewards: result.eligibleVouchers.length,
               totalVisits: prev.totalVisits + 1,
             }
           : prev
       )
-      vastraToast.success(
-        result.rewardJustCompleted
-          ? `Card complete! ${VASTRA_STAMP_RULES.completionRewardTitle} unlocked`
-          : `1 stamp issued to ${result.transaction.customerName}`,
-        `${result.transaction.transactionId} · Balance: ${result.transaction.newStamps}/${result.transaction.stampsThreshold} stamps.`
-      )
+
+      if (result.rewardRedeemed) {
+        vastraToast.success(
+          `Bill confirmed & reward redeemed (${result.bill.billCode})`,
+          result.statusMessage
+        )
+      } else if (result.rewardJustCompleted) {
+        vastraToast.success(
+          `Card complete! Reward unlocked (${result.bill.billCode})`,
+          result.statusMessage
+        )
+      } else if (result.badgeEarned) {
+        vastraToast.success(
+          `Bill confirmed & +1 badge issued (${result.bill.billCode})`,
+          result.statusMessage
+        )
+      } else {
+        vastraToast.info(
+          `Bill recorded (${result.bill.billCode})`,
+          result.statusMessage
+        )
+      }
+
       return result
     },
-    [verifiedCustomer, issueStamp, user.name, user.role, verificationSource]
+    [verifiedCustomer, confirmBill, verificationSource]
   )
 
   const handleClearCustomer = () => {
     setVerifiedCustomerId(null)
     setVerifiedCustomerSnapshot(null)
+    setEligibleVouchers([])
     setVerificationSource(null)
-    setIssueError(null)
-    setLastIssuedTx(null)
+    setBillError(null)
+    setLastBillResult(null)
   }
 
   return (
     <div className="space-y-6">
       {/* Page Header */}
       <PageHeader
-        eyebrow={`${BRAND.name} Flagship Counter · Loyalty Terminal`}
+        eyebrow={`${BRAND.name} Flagship Counter · Billing & Loyalty Terminal`}
         title="Scan & Stamp"
-        description="Scan a customer's MANHAR membership QR or enter their Membership ID to verify loyalty status and issue a purchase stamp."
+        description="Scan a customer's MANHAR membership QR or enter their Membership ID to process a counter bill, automatically issue qualifying badges, and apply unlocked rewards."
         actions={
           <Link
             href={ROUTES.customer.card}
@@ -201,16 +240,13 @@ export function ScanStampView() {
         <div className="flex flex-wrap items-center gap-3 text-[#1C2321]">
           <StatusBadge tone="gold">
             <Sparkles className="size-3" />
-            <span>
-              {VASTRA_STAMP_RULES.stampsPerQualifyingPurchase} Purchase ={" "}
-              {VASTRA_STAMP_RULES.stampsPerQualifyingPurchase} Stamp
-            </span>
+            <span>Auto Badge on Qualifying Bill</span>
           </StatusBadge>
           <span className="text-[#5B6662]">
-            {VASTRA_STAMP_RULES.defaultStampsThreshold} stamps unlock{" "}
-            <strong className="text-[#063D2E]">
-              {VASTRA_STAMP_RULES.completionRewardTitle}
-            </strong>
+            Silver <strong className="text-[#063D2E]">Min ₹1,000</strong> · Gold{" "}
+            <strong className="text-[#063D2E]">Min ₹1,500</strong> · Platinum{" "}
+            <strong className="text-[#063D2E]">Min ₹2,000</strong> · 8 Badges =
+            Tier Reward
           </span>
         </div>
 
@@ -224,7 +260,7 @@ export function ScanStampView() {
         </div>
       </div>
 
-      {/* Main Counter Workspace: Scanner + Manual Fallback | Verification Panel */}
+      {/* Main Counter Workspace: Scanner + Manual Fallback | Billing Panel */}
       <section className="grid grid-cols-1 gap-6 xl:grid-cols-12">
         <div className="space-y-5 xl:col-span-5">
           <QrCameraScanner
@@ -243,20 +279,22 @@ export function ScanStampView() {
           <CustomerVerificationPanel
             key={verifiedCustomer?.id ?? "standby"}
             customer={verifiedCustomer}
+            eligibleVouchers={eligibleVouchers}
             verificationSource={verificationSource}
             staffName={user.name}
             staffRole={user.role}
-            lastIssuedTx={lastIssuedTx}
-            issueError={issueError}
-            onIssueStamp={handleIssueStamp}
+            lastBillResult={lastBillResult}
+            billError={billError}
+            onConfirmBill={handleConfirmBill}
+            onResetForNewBill={() => setLastBillResult(null)}
             onClearCustomer={handleClearCustomer}
           />
         </div>
       </section>
 
-      {/* Recent Stamp Transactions Ledger */}
-      <section aria-label="Recent Stamp Transactions">
-        <StampTransactionsTable transactions={transactions} />
+      {/* Permanent Billing History Ledger */}
+      <section aria-label="Recent Billing History">
+        <BillingHistoryTable bills={bills} isLoading={billsLoading} />
       </section>
     </div>
   )

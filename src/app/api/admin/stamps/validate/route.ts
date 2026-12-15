@@ -7,10 +7,11 @@ import {
   rewardRedemptions,
   rewardVouchers,
   stampTransactions,
+  storeBills,
 } from "@/db/schema"
 import { requireApiRoles } from "@/lib/server-auth"
 import { parseVastraQrPayload } from "@/lib/qr-utils"
-import { mapCustomerToDto } from "@/server/mappers"
+import { mapCustomerToDto, mapEligibleVoucherSummary } from "@/server/mappers"
 import { membershipService } from "@/server/services/membership.service"
 
 const validateQrSchema = z.object({
@@ -60,7 +61,7 @@ export async function POST(request: Request) {
       )
     }
 
-    const [tierConfig, stamps, vouchers, redemptions] = await Promise.all([
+    const [tierConfig, stamps, vouchers, redemptions, bills] = await Promise.all([
       membershipService.getTierConfig(membership.tier),
       db
         .select()
@@ -70,13 +71,25 @@ export async function POST(request: Request) {
       db
         .select()
         .from(rewardVouchers)
-        .where(eq(rewardVouchers.customerId, membership.customer.id)),
+        .where(eq(rewardVouchers.customerId, membership.customer.id))
+        .orderBy(desc(rewardVouchers.createdAt)),
       db
         .select()
         .from(rewardRedemptions)
         .where(eq(rewardRedemptions.customerId, membership.customer.id))
         .orderBy(desc(rewardRedemptions.redeemedAt)),
+      db
+        .select()
+        .from(storeBills)
+        .where(eq(storeBills.customerId, membership.customer.id))
+        .orderBy(desc(storeBills.billedAt))
+        .limit(50),
     ])
+
+    const todayIso = new Date().toISOString().slice(0, 10)
+    const eligibleVouchers = vouchers
+      .filter((v) => v.status === "eligible" && v.expiryDate >= todayIso)
+      .map(mapEligibleVoucherSummary)
 
     const latestStamp = stamps.find((s) => s.status !== "rejected")
     const secondsSinceLastStamp = latestStamp
@@ -93,9 +106,11 @@ export async function POST(request: Request) {
         stamps,
         vouchers,
         redemptions,
+        bills,
         tierConfig,
       }),
       tierConfig,
+      eligibleVouchers,
       secondsSinceLastStamp,
     })
   } catch (error) {

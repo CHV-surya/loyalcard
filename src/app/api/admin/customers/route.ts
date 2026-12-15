@@ -10,6 +10,7 @@ import {
   rewardRedemptions,
   rewardVouchers,
   stampTransactions,
+  storeBills,
 } from "@/db/schema"
 import { requireApiRoles } from "@/lib/server-auth"
 import {
@@ -63,7 +64,7 @@ export async function GET(request: Request) {
     const statusFilter = (url.searchParams.get("status") || "").trim().toLowerCase()
 
     const db = getDb()
-    const [tierMap, profiles, allStamps, allVouchers, allRedemptions] =
+    const [tierMap, profiles, allStamps, allVouchers, allRedemptions, allBills] =
       await Promise.all([
         ensureMembershipTierDefaults(db),
         db.query.customerProfiles.findMany({
@@ -80,6 +81,7 @@ export async function GET(request: Request) {
           .select()
           .from(rewardRedemptions)
           .orderBy(desc(rewardRedemptions.redeemedAt)),
+        db.select().from(storeBills).orderBy(desc(storeBills.billedAt)),
       ])
 
     const stampsByCust = new Map<string, (typeof allStamps)[number][]>()
@@ -103,6 +105,13 @@ export async function GET(request: Request) {
       redemptionsByCust.set(r.customerId, list)
     }
 
+    const billsByCust = new Map<string, (typeof allBills)[number][]>()
+    for (const b of allBills) {
+      const list = billsByCust.get(b.customerId) ?? []
+      list.push(b)
+      billsByCust.set(b.customerId, list)
+    }
+
     let customers = profiles.map((profile) => {
       const code = normalizeTierCode(profile.loyaltyMembership?.tier)
       return mapCustomerToDto({
@@ -111,6 +120,7 @@ export async function GET(request: Request) {
         stamps: stampsByCust.get(profile.id) ?? [],
         vouchers: vouchersByCust.get(profile.id) ?? [],
         redemptions: redemptionsByCust.get(profile.id) ?? [],
+        bills: billsByCust.get(profile.id) ?? [],
         tierConfig: tierMap.get(code) ?? DEFAULT_MEMBERSHIP_TIER_CONFIGS[code],
       })
     })

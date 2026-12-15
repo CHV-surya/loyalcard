@@ -112,10 +112,9 @@ export function LoyaltyStampCard({
               Fee: ₹{tierConfig.membershipFeeInr.toLocaleString("en-IN")}
             </span>
             <span>
-              Qualifying purchase:{" "}
+              Min purchase:{" "}
               <strong className="text-[#D9AD52]">
-                Above ₹
-                {tierConfig.minQualifyingPurchaseInr.toLocaleString("en-IN")}
+                ₹{tierConfig.minQualifyingPurchaseInr.toLocaleString("en-IN")}
               </strong>
             </span>
           </div>

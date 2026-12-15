@@ -18,6 +18,7 @@ import { Button, buttonVariants } from "@/components/ui/button"
 import { EmptyState } from "@/components/shared/empty-state"
 import { StatusBadge } from "@/components/shared/status-badge"
 import { VastraModal } from "@/components/shared/vastra-modal"
+import { PushPermissionBanner } from "@/components/customer/push-permission-banner"
 import { useCustomerNotifications } from "@/hooks/use-customer-wallet"
 import { vastraToast } from "@/lib/toast"
 import type {
@@ -86,6 +87,24 @@ export default function CustomerNotificationsPage() {
   const [unreadOnly, setUnreadOnly] = React.useState(false)
   const [activeNotification, setActiveNotification] =
     React.useState<CustomerNotification | null>(null)
+  const handledDeepLinkRef = React.useRef<string | null>(null)
+
+  // Support clicking a Web Push notification -> `/customer/notifications?open=<id>`
+  React.useEffect(() => {
+    if (typeof window === "undefined" || notifications.length === 0) return
+    const openId = new URLSearchParams(window.location.search).get("open")
+    if (!openId || handledDeepLinkRef.current === openId) return
+    const match = notifications.find((item) => item.id === openId)
+    if (!match) return
+    handledDeepLinkRef.current = openId
+    if (!match.read) {
+      markAsRead(match.id)
+    }
+    const timer = window.setTimeout(() => {
+      setActiveNotification({ ...match, read: true })
+    }, 0)
+    return () => window.clearTimeout(timer)
+  }, [notifications, markAsRead])
 
   const visible = notifications.filter((item) => {
     if (unreadOnly && item.read) return false
@@ -109,6 +128,8 @@ export default function CustomerNotificationsPage() {
 
   return (
     <div className="space-y-4">
+      <PushPermissionBanner compact />
+
       {/* Top Unread Toggle + Mark All Read */}
       <div className="flex items-center justify-between gap-2">
         <div className="inline-flex rounded-xl bg-[#EDE8DC] p-1">

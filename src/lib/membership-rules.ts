@@ -85,8 +85,8 @@ export function tierLabelToCode(
 }
 
 /**
- * Strictly greater than threshold:
- * e.g. Silver threshold ₹1,000 -> ₹1,000 does NOT qualify; ₹1,001 DOES qualify.
+ * Inclusive minimum qualifying purchase threshold (`>=`):
+ * e.g. Silver threshold ₹1,000 -> ₹999 does NOT qualify; ₹1,000 DOES qualify.
  */
 export function isQualifyingPurchase(
   purchaseAmountInr: number,
@@ -95,7 +95,7 @@ export function isQualifyingPurchase(
   if (!Number.isFinite(purchaseAmountInr) || purchaseAmountInr <= 0) {
     return false
   }
-  return purchaseAmountInr > minQualifyingPurchaseInr
+  return purchaseAmountInr >= minQualifyingPurchaseInr
 }
 
 function roundCurrency(value: number): number {

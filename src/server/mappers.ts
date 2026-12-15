@@ -5,6 +5,7 @@ import type {
   loyaltyMemberships,
   membershipTierAssignments,
   stampTransactions,
+  storeBills,
   rewardDefinitions,
   rewardVouchers,
   rewardRedemptions,
@@ -25,6 +26,10 @@ import type {
   MembershipTierAssignmentRecord,
   MembershipTierConfig,
 } from "@/types/membership"
+import type {
+  EligibleVoucherSummary,
+  StoreBillRecord,
+} from "@/types/billing"
 import type {
   Customer,
   CustomerActivity,
@@ -224,12 +229,64 @@ export function mapStampTransactionToDto(
   }
 }
 
+export function mapStoreBillToDto(
+  row: typeof storeBills.$inferSelect
+): StoreBillRecord {
+  const billedAt = new Date(row.billedAt)
+  return {
+    id: row.id,
+    billCode: row.billCode,
+    customerId: row.customerId,
+    membershipId: row.membershipCodeSnapshot,
+    customerName: row.customerNameSnapshot,
+    membershipTier: dbTierToUi(row.membershipTierSnapshot),
+    qualifyingThresholdInr: Number(row.qualifyingThresholdSnapshotInr),
+    originalAmountInr: Number(row.originalAmountInr),
+    itemDescription: row.itemDescription ?? undefined,
+    appliedVoucherCode: row.appliedVoucherCodeSnapshot ?? undefined,
+    appliedRewardName: row.appliedRewardNameSnapshot ?? undefined,
+    discountAmountInr: Number(row.discountAmountInr),
+    finalPayableAmountInr: Number(row.finalPayableAmountInr),
+    badgeEarned: row.badgeEarned,
+    staffName: row.staffNameSnapshot,
+    staffRole: row.staffRoleSnapshot,
+    date: toIsoDate(billedAt),
+    time: toTimeLabel(billedAt),
+    timestampIso: billedAt.toISOString(),
+  }
+}
+
+export function mapEligibleVoucherSummary(
+  row: typeof rewardVouchers.$inferSelect
+): EligibleVoucherSummary {
+  return {
+    voucherCode: row.voucherCode,
+    rewardId: row.rewardId,
+    rewardName: row.rewardNameSnapshot,
+    rewardType:
+      (row.rewardTypeSnapshot as MembershipRewardType | "catalogue" | null) ??
+      "catalogue",
+    rewardPercent:
+      row.rewardPercentSnapshot !== null
+        ? Number(row.rewardPercentSnapshot)
+        : undefined,
+    rewardMaxValueInr:
+      row.rewardMaxValueSnapshotInr !== null
+        ? Number(row.rewardMaxValueSnapshotInr)
+        : undefined,
+    requiredStamps: row.requiredStampsSnapshot,
+    resetsLoyaltyCycle: row.resetsLoyaltyCycleSnapshot,
+    expiryDate: toIsoDate(row.expiryDate),
+  }
+}
+
 export function mapCustomerToDto(params: {
   profile: typeof customerProfiles.$inferSelect
   membership: typeof loyaltyMemberships.$inferSelect | null | undefined
   stamps?: (typeof stampTransactions.$inferSelect)[]
   vouchers?: (typeof rewardVouchers.$inferSelect)[]
   redemptions?: (typeof rewardRedemptions.$inferSelect)[]
+  bills?: (typeof storeBills.$inferSelect)[]
   tierConfig?: MembershipTierConfig
   tierAssignments?: (typeof membershipTierAssignments.$inferSelect)[]
 }): Customer {
@@ -368,6 +425,7 @@ export function mapCustomerToDto(params: {
     totalRewardsRedeemed: membership?.lifetimeRewardsRedeemed ?? redemptions.length,
     lastVisitDate: toIsoDate(profile.lastVisitDate ?? profile.registrationDate),
     purchases,
+    bills: (params.bills ?? []).map(mapStoreBillToDto),
     stampHistory,
     rewardHistory,
     activities,

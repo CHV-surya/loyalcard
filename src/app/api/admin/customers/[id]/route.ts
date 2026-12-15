@@ -9,6 +9,7 @@ import {
   rewardRedemptions,
   rewardVouchers,
   stampTransactions,
+  storeBills,
 } from "@/db/schema"
 import { requireApiRoles } from "@/lib/server-auth"
 import { normalizePhone } from "@/lib/server-auth-helpers"
@@ -85,7 +86,7 @@ export async function GET(
     }
 
     const db = getDb()
-    const [tierMap, stamps, vouchers, redemptions, assignments] =
+    const [tierMap, stamps, vouchers, redemptions, assignments, bills] =
       await Promise.all([
         ensureMembershipTierDefaults(db),
         db
@@ -107,6 +108,11 @@ export async function GET(
           .from(membershipTierAssignments)
           .where(eq(membershipTierAssignments.customerId, profile.id))
           .orderBy(desc(membershipTierAssignments.assignedAt)),
+        db
+          .select()
+          .from(storeBills)
+          .where(eq(storeBills.customerId, profile.id))
+          .orderBy(desc(storeBills.billedAt)),
       ])
 
     const tierCode = normalizeTierCode(profile.loyaltyMembership?.tier)
@@ -118,6 +124,7 @@ export async function GET(
         stamps,
         vouchers,
         redemptions,
+        bills,
         tierConfig:
           tierMap.get(tierCode) ?? DEFAULT_MEMBERSHIP_TIER_CONFIGS[tierCode],
         tierAssignments: assignments,
@@ -234,7 +241,7 @@ export async function PATCH(
       updatedMembership = assigned.membership
     }
 
-    const [tierMap, stamps, vouchers, redemptions, assignments] =
+    const [tierMap, stamps, vouchers, redemptions, assignments, bills] =
       await Promise.all([
         ensureMembershipTierDefaults(db),
         db
@@ -256,6 +263,11 @@ export async function PATCH(
           .from(membershipTierAssignments)
           .where(eq(membershipTierAssignments.customerId, updated.id))
           .orderBy(desc(membershipTierAssignments.assignedAt)),
+        db
+          .select()
+          .from(storeBills)
+          .where(eq(storeBills.customerId, updated.id))
+          .orderBy(desc(storeBills.billedAt)),
       ])
 
     const resolvedTierCode = normalizeTierCode(updatedMembership?.tier)
@@ -267,6 +279,7 @@ export async function PATCH(
         stamps,
         vouchers,
         redemptions,
+        bills,
         tierConfig:
           tierMap.get(resolvedTierCode) ??
           DEFAULT_MEMBERSHIP_TIER_CONFIGS[resolvedTierCode],

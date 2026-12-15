@@ -366,7 +366,7 @@ async function main() {
     )
     console.log("3. [PASS] Staff QR scan displays customer membership tier & threshold")
 
-    // 4. Strict Purchase Thresholds (> not >=) across Silver, Gold, Platinum
+    // 4. Inclusive Purchase Thresholds (>=) across Silver, Gold, Platinum
     async function issueBadge(
       customerId: string,
       amount: number,
@@ -385,24 +385,24 @@ async function main() {
       })
     }
 
-    // Silver: ₹1,000 rejected, ₹1,001 accepted
-    const sFail = await issueBadge(silverCust.id, 1000, "Boundary ₹1,000")
-    assert(sFail.status === 400, "Silver ₹1,000 must NOT qualify (strict >)")
-    const sOk = await issueBadge(silverCust.id, 1001, "Qualifying ₹1,001")
-    assert(sOk.status === 201, "Silver ₹1,001 must earn 1 badge")
+    // Silver: ₹999 rejected, ₹1,000 accepted
+    const sFail = await issueBadge(silverCust.id, 999, "Below Silver ₹999")
+    assert(sFail.status === 400, "Silver ₹999 must NOT qualify (min ₹1,000)")
+    const sOk = await issueBadge(silverCust.id, 1000, "Qualifying ₹1,000")
+    assert(sOk.status === 201, "Silver ₹1,000 must earn 1 badge")
 
-    // Gold: ₹1,500 rejected, ₹1,501 accepted
-    const gFail = await issueBadge(goldCust.id, 1500, "Boundary ₹1,500")
-    assert(gFail.status === 400, "Gold ₹1,500 must NOT qualify (strict >)")
-    const gOk = await issueBadge(goldCust.id, 1501, "Qualifying ₹1,501")
-    assert(gOk.status === 201, "Gold ₹1,501 must earn 1 badge")
+    // Gold: ₹1,499 rejected, ₹1,500 accepted
+    const gFail = await issueBadge(goldCust.id, 1499, "Below Gold ₹1,499")
+    assert(gFail.status === 400, "Gold ₹1,499 must NOT qualify (min ₹1,500)")
+    const gOk = await issueBadge(goldCust.id, 1500, "Qualifying ₹1,500")
+    assert(gOk.status === 201, "Gold ₹1,500 must earn 1 badge")
 
-    // Platinum: ₹2,000 rejected, ₹2,001 accepted
-    const pFail = await issueBadge(platCust.id, 2000, "Boundary ₹2,000")
-    assert(pFail.status === 400, "Platinum ₹2,000 must NOT qualify (strict >)")
-    const pOk = await issueBadge(platCust.id, 2001, "Qualifying ₹2,001")
-    assert(pOk.status === 201, "Platinum ₹2,001 must earn 1 badge")
-    console.log("4. [PASS] Strict qualifying thresholds (>₹1,000 / >₹1,500 / >₹2,000) verified")
+    // Platinum: ₹1,999 rejected, ₹2,000 accepted
+    const pFail = await issueBadge(platCust.id, 1999, "Below Platinum ₹1,999")
+    assert(pFail.status === 400, "Platinum ₹1,999 must NOT qualify (min ₹2,000)")
+    const pOk = await issueBadge(platCust.id, 2000, "Qualifying ₹2,000")
+    assert(pOk.status === 201, "Platinum ₹2,000 must earn 1 badge")
+    console.log("4. [PASS] Inclusive qualifying thresholds (>=₹1,000 / >=₹1,500 / >=₹2,000) verified")
 
     // 5. Complete all 8 badges for Silver, Gold, Platinum & verify exact tier voucher generation
     async function completeRemaining7(

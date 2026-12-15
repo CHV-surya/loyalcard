@@ -24,6 +24,7 @@ import {
   buildTransactionCode,
   mintEligibleVouchersInTx,
 } from "@/server/services/loyalty-transaction.service"
+import { pushNotificationService } from "@/server/services/push-notification.service"
 import type { CampaignAudience } from "@/types/campaign"
 import type { CustomerNotificationCategory } from "@/types/loyalty"
 
@@ -205,7 +206,7 @@ export const campaignsService = {
       campaign.category
     )
 
-    return db.transaction(async (tx) => {
+    const dispatchResult = await db.transaction(async (tx) => {
       // 1. Ensure campaign_audiences rows exist for all targeted customers
       await tx
         .insert(campaignAudiences)
@@ -226,6 +227,7 @@ export const campaignsService = {
           targetedCount: targetIds.length,
           notificationsCreated: 0,
           skippedByPreferences: 0,
+          createdNotificationIds: [] as string[],
         }
       }
 
@@ -242,6 +244,7 @@ export const campaignsService = {
 
       const prefMap = new Map(prefRows.map((p) => [p.customerId, p]))
 
+      const createdNotificationIds: string[] = []
       let notificationsCreated = 0
       let skippedByPreferences = 0
       const now = new Date()
@@ -294,6 +297,7 @@ export const campaignsService = {
 
         if (inserted.length > 0) {
           notificationsCreated += 1
+          createdNotificationIds.push(inserted[0].id)
         }
 
         await tx
@@ -327,8 +331,21 @@ export const campaignsService = {
         targetedCount: targetIds.length,
         notificationsCreated,
         skippedByPreferences,
+        createdNotificationIds,
       }
     })
+
+    if (dispatchResult.createdNotificationIds.length > 0) {
+      await pushNotificationService.dispatchForNotificationIds(
+        dispatchResult.createdNotificationIds
+      )
+    }
+
+    return {
+      targetedCount: dispatchResult.targetedCount,
+      notificationsCreated: dispatchResult.notificationsCreated,
+      skippedByPreferences: dispatchResult.skippedByPreferences,
+    }
   },
 
   /**
@@ -343,7 +360,8 @@ export const campaignsService = {
     staffRole: "admin" | "staff"
   }) {
     const db = getDb()
-    return db.transaction(async (tx) => {
+    const txResult = await db.transaction(async (tx) => {
+      const createdNotificationIds: string[] = []
       const [customer] = await tx
         .select()
         .from(customerProfiles)
@@ -445,10 +463,12 @@ export const campaignsService = {
           membership: {
             id: membership.id,
             membershipCode: membership.membershipCode,
+            tier: membership.tier,
             currentStamps: newStamps,
             currentCycleNumber: membership.currentCycleNumber,
           },
           notifyCustomer: true,
+          createdNotificationIds,
         })
       }
 
@@ -489,6 +509,9 @@ export const campaignsService = {
           .onConflictDoNothing({ target: customerNotifications.dedupeKey })
           .returning({ id: customerNotifications.id })
         notificationId = notif?.id ?? null
+        if (notificationId) {
+          createdNotificationIds.push(notificationId)
+        }
       } else {
         skippedNotificationByPref = true
       }
@@ -513,8 +536,23 @@ export const campaignsService = {
         membership,
         bonusStampAwarded,
         skippedNotificationByPref,
+        createdNotificationIds,
       }
     })
+
+    if (txResult.createdNotificationIds.length > 0) {
+      await pushNotificationService.dispatchForNotificationIds(
+        txResult.createdNotificationIds
+      )
+    }
+
+    return {
+      grant: txResult.grant,
+      customer: txResult.customer,
+      membership: txResult.membership,
+      bonusStampAwarded: txResult.bonusStampAwarded,
+      skippedNotificationByPref: txResult.skippedNotificationByPref,
+    }
   },
 
   /**

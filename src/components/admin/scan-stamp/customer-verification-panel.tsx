@@ -12,9 +12,10 @@ import {
   IndianRupee,
   Phone,
   ReceiptText,
+  RotateCcw,
   ScanLine,
   ShieldCheck,
-  Stamp,
+  Sparkles,
   X,
 } from "lucide-react"
 import { Avatar, AvatarFallback } from "@/components/ui/avatar"
@@ -27,55 +28,91 @@ import { EmptyState } from "@/components/shared/empty-state"
 import { VastraModal } from "@/components/shared/vastra-modal"
 import { VASTRA_STAMP_RULES } from "@/constants/loyalty-rules"
 import { ROUTES } from "@/constants/routes"
-import { formatCurrencyInr, getCustomerInitials } from "@/lib/customer-utils"
+import { formatCurrencyInr, formatIsoDate, getCustomerInitials } from "@/lib/customer-utils"
 import {
+  calculateRewardRedemption,
   DEFAULT_MEMBERSHIP_TIER_CONFIGS,
   getTierBadgeStyle,
   isQualifyingPurchase,
   normalizeTierCode,
 } from "@/lib/membership-rules"
+import type {
+  ConfirmBillResult,
+  EligibleVoucherSummary,
+} from "@/types/billing"
 import type { Customer } from "@/types/customer"
-import type { IssueStampResult, StampTransactionRecord } from "@/types/stamp"
 import { cn } from "@/lib/utils"
+
+type ConfirmedBillSuccess = Extract<ConfirmBillResult, { ok: true }>
 
 interface CustomerVerificationPanelProps {
   customer: Customer | null
+  eligibleVouchers: EligibleVoucherSummary[]
   verificationSource: "qr" | "manual" | null
   staffName: string
   staffRole: "admin" | "staff"
-  lastIssuedTx: StampTransactionRecord | null
-  issueError: string | null
-  onIssueStamp: (params: {
-    purchaseAmountInr?: number
-    purchaseNote?: string
-  }) => Promise<IssueStampResult> | IssueStampResult
+  lastBillResult: ConfirmedBillSuccess | null
+  billError: string | null
+  onConfirmBill: (params: {
+    originalAmountInr: number
+    itemDescription?: string
+    applyVoucherCode?: string
+    idempotencyKey: string
+  }) => Promise<ConfirmBillResult>
+  onResetForNewBill: () => void
   onClearCustomer: () => void
+}
+
+function createIdempotencyKey(customerId: string): string {
+  return `bill-${customerId}-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`
+}
+
+function formatVoucherBenefit(v: EligibleVoucherSummary): string {
+  if (v.rewardType === "percentage_discount" && v.rewardPercent) {
+    return `${v.rewardPercent}% discount on this bill`
+  }
+  if (v.rewardType === "free_purchase_cap" && v.rewardMaxValueInr) {
+    return `Free purchase up to ₹${v.rewardMaxValueInr.toLocaleString("en-IN")}`
+  }
+  return "Complimentary reward benefit"
 }
 
 export function CustomerVerificationPanel({
   customer,
+  eligibleVouchers,
   verificationSource,
   staffName,
   staffRole,
-  lastIssuedTx,
-  issueError,
-  onIssueStamp,
+  lastBillResult,
+  billError,
+  onConfirmBill,
+  onResetForNewBill,
   onClearCustomer,
 }: CustomerVerificationPanelProps) {
   const [purchaseAmount, setPurchaseAmount] = React.useState("")
-  const [purchaseNote, setPurchaseNote] = React.useState("")
+  const [itemDescription, setItemDescription] = React.useState("")
+  const [selectedVoucherCode, setSelectedVoucherCode] = React.useState<
+    string | null
+  >(null)
   const [amountError, setAmountError] = React.useState<string | null>(null)
   const [confirmOpen, setConfirmOpen] = React.useState(false)
-  const [issuing, setIssuing] = React.useState(false)
+  const [submitting, setSubmitting] = React.useState(false)
+
+  // Stable idempotency key per draft bill attempt to prevent accidental duplicate submission
+  const idempotencyKeyRef = React.useRef<string>("")
 
   if (!customer) {
     return (
-      <SurfaceCard tone="white" padding="md" className="flex h-full flex-col justify-center">
+      <SurfaceCard
+        tone="white"
+        padding="md"
+        className="flex h-full flex-col justify-center"
+      >
         <EmptyState
           icon={<ScanLine className="size-6" />}
           badge="Step 1 · Identify Patron"
-          title="Waiting for Customer Verification"
-          description="Scan a patron's MANHAR QR pass using the camera or enter their Membership ID to verify loyalty status before issuing a stamp."
+          title="Waiting for Customer Scan"
+          description="Scan a patron's MANHAR QR pass using the camera or enter their Membership ID to start counter billing with automatic badge and reward calculation."
         />
       </SurfaceCard>
     )
@@ -93,68 +130,286 @@ export function CustomerVerificationPanel({
   const remaining = Math.max(0, threshold - collected)
   const progressPct = Math.round((collected / threshold) * 100)
   const isCardFull = collected >= threshold
-  const willCompleteCard = collected + 1 >= threshold
   const minQualifyingPurchase = tierConfig.minQualifyingPurchaseInr
 
   const parsedAmount =
     purchaseAmount.trim() === ""
       ? undefined
       : Number.parseFloat(purchaseAmount.trim())
-  const amountQualifies =
+  const hasValidAmount =
     typeof parsedAmount === "number" &&
+    !Number.isNaN(parsedAmount) &&
+    parsedAmount > 0
+
+  const selectedVoucher =
+    selectedVoucherCode !== null
+      ? eligibleVouchers.find((v) => v.voucherCode === selectedVoucherCode) ??
+        null
+      : null
+
+  const billPreview = hasValidAmount
+    ? selectedVoucher
+      ? calculateRewardRedemption({
+          originalPurchaseAmountInr: parsedAmount,
+          rewardType: selectedVoucher.rewardType,
+          rewardPercent: selectedVoucher.rewardPercent ?? null,
+          rewardMaxValueInr: selectedVoucher.rewardMaxValueInr ?? null,
+        })
+      : {
+          originalPurchaseAmountInr: Math.round(parsedAmount * 100) / 100,
+          discountOrRewardValueInr: 0,
+          finalPayableAmountInr: Math.round(parsedAmount * 100) / 100,
+        }
+    : null
+
+  const qualifiesForBadge =
+    !selectedVoucher &&
+    hasValidAmount &&
     isQualifyingPurchase(parsedAmount, minQualifyingPurchase)
+  const willEarnBadge = qualifiesForBadge && !isCardFull
+  const willCompleteCard = willEarnBadge && collected + 1 >= threshold
 
   const handleOpenConfirm = () => {
-    if (
-      purchaseAmount.trim() === "" ||
-      typeof parsedAmount !== "number" ||
-      Number.isNaN(parsedAmount) ||
-      parsedAmount <= 0
-    ) {
-      setAmountError(
-        `Enter the customer's purchase amount (must be strictly above ₹${minQualifyingPurchase.toLocaleString("en-IN")} for ${tierConfig.displayName}).`
-      )
-      return
-    }
-    if (!isQualifyingPurchase(parsedAmount, minQualifyingPurchase)) {
-      setAmountError(
-        `₹${parsedAmount.toLocaleString("en-IN")} does not qualify for ${tierConfig.displayName}. Purchase must be strictly above ₹${minQualifyingPurchase.toLocaleString("en-IN")}.`
-      )
+    if (!hasValidAmount || !parsedAmount) {
+      setAmountError("Enter a valid purchase amount greater than ₹0.")
       return
     }
     setAmountError(null)
+    if (!idempotencyKeyRef.current) {
+      idempotencyKeyRef.current = createIdempotencyKey(customer.id)
+    }
     setConfirmOpen(true)
   }
 
-  const handleConfirmIssue = async () => {
-    setIssuing(true)
+  const handleSubmitBill = async () => {
+    if (!hasValidAmount || !parsedAmount || submitting) return
+    setSubmitting(true)
+    const key =
+      idempotencyKeyRef.current || createIdempotencyKey(customer.id)
+    idempotencyKeyRef.current = key
+
     try {
-      const result = await onIssueStamp({
-        purchaseAmountInr: parsedAmount,
-        purchaseNote: purchaseNote.trim() || undefined,
+      const result = await onConfirmBill({
+        originalAmountInr: parsedAmount,
+        itemDescription: itemDescription.trim() || undefined,
+        applyVoucherCode: selectedVoucher?.voucherCode,
+        idempotencyKey: key,
       })
       setConfirmOpen(false)
       if (result.ok) {
         setPurchaseAmount("")
-        setPurchaseNote("")
+        setItemDescription("")
+        setSelectedVoucherCode(null)
+        idempotencyKeyRef.current = ""
       }
     } finally {
-      setIssuing(false)
+      setSubmitting(false)
     }
   }
 
-  return (
-    <>
-      <SurfaceCard tone="white" padding="md" className="flex h-full flex-col justify-between gap-5">
+  const handleStartAnotherBill = () => {
+    idempotencyKeyRef.current = ""
+    setPurchaseAmount("")
+    setItemDescription("")
+    setSelectedVoucherCode(null)
+    setAmountError(null)
+    onResetForNewBill()
+  }
+
+  // =========================================================================
+  // POST-CONFIRMATION RECEIPT VIEW
+  // =========================================================================
+  if (lastBillResult && lastBillResult.bill.customerId === customer.id) {
+    const { bill } = lastBillResult
+    return (
+      <SurfaceCard
+        tone="white"
+        padding="md"
+        className="flex h-full flex-col justify-between gap-5"
+      >
         <div className="space-y-5">
-          {/* Verification Header */}
           <div className="flex items-start justify-between gap-3">
             <div>
               <p className="text-[11px] font-semibold tracking-[0.16em] text-[#063D2E] uppercase">
-                Step 2 · Verify Patron
+                Counter Receipt · Recorded in Neon
               </p>
               <h2 className="mt-0.5 font-serif text-xl font-semibold text-[#1C2321]">
-                Customer Verification
+                Bill Confirmed
+              </h2>
+            </div>
+            <StatusBadge
+              tone={
+                lastBillResult.rewardRedeemed ||
+                lastBillResult.rewardJustCompleted
+                  ? "gold"
+                  : lastBillResult.badgeEarned
+                    ? "success"
+                    : "neutral"
+              }
+            >
+              <CheckCircle2 className="size-3" />
+              <span>{bill.billCode}</span>
+            </StatusBadge>
+          </div>
+
+          {/* Receipt Outcome Banner */}
+          <div
+            role="status"
+            className={cn(
+              "rounded-2xl border p-4",
+              lastBillResult.rewardRedeemed ||
+                lastBillResult.rewardJustCompleted
+                ? "border-[#D9AD52]/60 bg-[#F3E8CE]/45 text-[#022B20]"
+                : lastBillResult.badgeEarned
+                  ? "border-[#063D2E]/25 bg-[#E7F3EE] text-[#022B20]"
+                  : "border-[#E5DFCF] bg-[#FDFBF7] text-[#1C2321]"
+            )}
+          >
+            <div className="flex items-start gap-3">
+              {lastBillResult.rewardRedeemed ||
+              lastBillResult.rewardJustCompleted ? (
+                <Gift className="mt-0.5 size-5 shrink-0 text-[#B58A33]" />
+              ) : (
+                <CheckCircle2 className="mt-0.5 size-5 shrink-0 text-[#063D2E]" />
+              )}
+              <div className="min-w-0 flex-1 space-y-1">
+                <p className="text-sm font-semibold">
+                  {lastBillResult.statusMessage}
+                </p>
+                <p className="text-xs text-[#5B6662]">
+                  Updated badge balance:{" "}
+                  <strong className="text-[#063D2E]">
+                    {lastBillResult.currentStamps} /{" "}
+                    {lastBillResult.stampsPerCard} badges
+                  </strong>
+                  {lastBillResult.mintedVoucherCodes.length > 0 && (
+                    <>
+                      {" "}
+                      · Voucher unlocked:{" "}
+                      <span className="font-mono font-semibold text-[#063D2E]">
+                        {lastBillResult.mintedVoucherCodes[0]}
+                      </span>
+                    </>
+                  )}
+                </p>
+              </div>
+            </div>
+          </div>
+
+          {/* Receipt Summary Card */}
+          <div className="divide-y divide-[#EFEADE] rounded-2xl border border-[#E5DFCF] bg-[#FDFBF7] px-4 text-xs">
+            <div className="flex items-center justify-between py-3">
+              <span className="text-[#5B6662]">Patron</span>
+              <span className="font-semibold text-[#1C2321]">
+                {bill.customerName} ({bill.membershipId})
+              </span>
+            </div>
+            <div className="flex items-center justify-between py-3">
+              <span className="text-[#5B6662]">Membership Category</span>
+              <span
+                className={cn(
+                  "inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[10px] font-semibold",
+                  getTierBadgeStyle(bill.membershipTier).badgeClass
+                )}
+              >
+                <Award className="size-2.5" />
+                {bill.membershipTier}
+              </span>
+            </div>
+            <div className="flex items-center justify-between py-3">
+              <span className="text-[#5B6662]">Garment / Description</span>
+              <span className="max-w-[220px] truncate font-medium text-[#1C2321]">
+                {bill.itemDescription || "Boutique Purchase"}
+              </span>
+            </div>
+            <div className="flex items-center justify-between py-3">
+              <span className="text-[#5B6662]">Original Bill Amount</span>
+              <span className="font-semibold text-[#1C2321] tabular-nums">
+                {formatCurrencyInr(bill.originalAmountInr)}
+              </span>
+            </div>
+            <div className="flex items-center justify-between py-3">
+              <span className="text-[#5B6662]">Reward Applied</span>
+              <span className="font-semibold text-[#063D2E] tabular-nums">
+                {bill.appliedVoucherCode
+                  ? `${bill.appliedRewardName} (-${formatCurrencyInr(bill.discountAmountInr)})`
+                  : "None (₹0)"}
+              </span>
+            </div>
+            <div className="flex items-center justify-between py-3.5 text-sm">
+              <span className="font-semibold text-[#1C2321]">
+                Final Payable Amount
+              </span>
+              <span className="font-serif text-lg font-bold text-[#063D2E] tabular-nums">
+                {formatCurrencyInr(bill.finalPayableAmountInr)}
+              </span>
+            </div>
+            <div className="flex items-center justify-between py-3">
+              <span className="text-[#5B6662]">Loyalty Outcome</span>
+              {bill.badgeEarned ? (
+                <StatusBadge tone="success">+1 Badge Issued</StatusBadge>
+              ) : lastBillResult.cycleResetApplied ? (
+                <StatusBadge tone="gold">
+                  Reward Redeemed · Reset to 0/{lastBillResult.stampsPerCard}
+                </StatusBadge>
+              ) : (
+                <StatusBadge tone="neutral">No Badge Earned</StatusBadge>
+              )}
+            </div>
+            <div className="flex items-center justify-between py-3">
+              <span className="text-[#5B6662]">Processed By</span>
+              <span className="font-medium text-[#1C2321]">
+                {bill.staffName} · {bill.time}
+              </span>
+            </div>
+          </div>
+        </div>
+
+        <div className="flex flex-col gap-2.5 border-t border-[#EFEADE] pt-4 sm:flex-row">
+          <Button
+            type="button"
+            variant="default"
+            size="lg"
+            onClick={onClearCustomer}
+            className="flex-1 rounded-xl"
+          >
+            <ScanLine className="size-4 text-[#D9AD52]" />
+            <span>Scan Next Customer</span>
+          </Button>
+          <Button
+            type="button"
+            variant="outline"
+            size="lg"
+            onClick={handleStartAnotherBill}
+            className="rounded-xl"
+          >
+            <RotateCcw className="size-3.5" />
+            <span>Bill Same Customer</span>
+          </Button>
+        </div>
+      </SurfaceCard>
+    )
+  }
+
+  // =========================================================================
+  // COUNTER BILLING WORKSPACE
+  // =========================================================================
+  return (
+    <>
+      <SurfaceCard
+        tone="white"
+        padding="md"
+        className="flex h-full flex-col justify-between gap-5"
+      >
+        <div className="space-y-5">
+          {/* Header */}
+          <div className="flex items-start justify-between gap-3">
+            <div>
+              <p className="text-[11px] font-semibold tracking-[0.16em] text-[#063D2E] uppercase">
+                Step 2 · Counter Billing
+              </p>
+              <h2 className="mt-0.5 font-serif text-xl font-semibold text-[#1C2321]">
+                Customer &amp; Bill Entry
               </h2>
             </div>
 
@@ -177,11 +432,14 @@ export function CustomerVerificationPanel({
             </div>
           </div>
 
-          {/* Patron Identity Banner */}
+          {/* 1. Customer Information Banner */}
           <div className="rounded-2xl border border-[#D9AD52]/40 bg-[#063D2E] p-4 text-[#F8F5EC]">
             <div className="flex items-start justify-between gap-3">
               <div className="flex min-w-0 items-center gap-3.5">
-                <Avatar size="lg" className="size-12 shrink-0 border-2 border-[#D9AD52]">
+                <Avatar
+                  size="lg"
+                  className="size-12 shrink-0 border-2 border-[#D9AD52]"
+                >
                   <AvatarFallback className="bg-[#022B20] font-serif text-base font-semibold text-[#D9AD52]">
                     {getCustomerInitials(customer.fullName)}
                   </AvatarFallback>
@@ -211,11 +469,11 @@ export function CustomerVerificationPanel({
                     </span>
                   </div>
                   <p className="mt-1 text-[11px] text-[#F8F5EC]/80">
-                    Fee: ₹{tierConfig.membershipFeeInr.toLocaleString("en-IN")} ·
+                    Membership Fee: ₹
+                    {tierConfig.membershipFeeInr.toLocaleString("en-IN")} ·
                     Qualifying Purchase:{" "}
                     <strong className="text-[#D9AD52]">
-                      Above ₹
-                      {minQualifyingPurchase.toLocaleString("en-IN")}
+                      Min ₹{minQualifyingPurchase.toLocaleString("en-IN")}
                     </strong>
                   </p>
                 </div>
@@ -231,57 +489,26 @@ export function CustomerVerificationPanel({
             </div>
           </div>
 
-          {/* Success Confirmation Banner (when stamp just issued) */}
-          {lastIssuedTx && lastIssuedTx.customerId === customer.id && (
-            <div
-              role="status"
-              className="rounded-2xl border border-[#063D2E]/25 bg-[#E7F3EE] p-4 text-[#022B20]"
-            >
-              <div className="flex items-start gap-3">
-                <CheckCircle2 className="mt-0.5 size-5 shrink-0 text-[#063D2E]" />
-                <div className="min-w-0 flex-1 space-y-1">
-                  <div className="flex flex-wrap items-center justify-between gap-2">
-                    <p className="text-xs font-bold text-[#063D2E]">
-                      {lastIssuedTx.status === "card_completed"
-                        ? `Stamp Issued — ${VASTRA_STAMP_RULES.completionRewardTitle} Unlocked!`
-                        : `1 Stamp Successfully Issued`}
-                    </p>
-                    <span className="font-mono text-[11px] font-semibold text-[#063D2E]">
-                      {lastIssuedTx.transactionId}
-                    </span>
-                  </div>
-                  <p className="text-xs text-[#1C2321]">
-                    Updated balance:{" "}
-                    <strong>
-                      {lastIssuedTx.newStamps} / {lastIssuedTx.stampsThreshold} stamps
-                    </strong>
-                    . Customer card, home screen, visit history, and loyalty notification are now synced.
-                  </p>
-                </div>
-              </div>
-            </div>
-          )}
-
-          {/* Error Banner (e.g. duplicate cooldown or card full) */}
-          {issueError && (
+          {/* Error Banner */}
+          {billError && (
             <div
               role="alert"
               className="flex items-start gap-2.5 rounded-xl border border-destructive/30 bg-destructive/5 p-3.5 text-xs text-destructive"
             >
               <AlertTriangle className="mt-0.5 size-4 shrink-0" />
-              <p className="leading-relaxed font-medium">{issueError}</p>
+              <p className="leading-relaxed font-medium">{billError}</p>
             </div>
           )}
 
-          {/* Loyalty Progress & Eligibility */}
+          {/* 2. Loyalty Progress (8 Badge Indicators) */}
           <div className="space-y-3 rounded-2xl border border-[#E5DFCF] bg-[#FDFBF7] p-4">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div>
                 <p className="text-xs font-semibold text-[#1C2321]">
-                  Current Loyalty Progress
+                  Loyalty Badge Progress
                 </p>
                 <p className="text-[11px] text-[#5B6662]">
-                  {tierConfig.displayName} Rule: Purchase above ₹
+                  {tierConfig.displayName}: Min ₹
                   {minQualifyingPurchase.toLocaleString("en-IN")} = 1 badge ·{" "}
                   {threshold} badges = {tierConfig.rewardTitle}
                 </p>
@@ -291,7 +518,6 @@ export function CustomerVerificationPanel({
               </span>
             </div>
 
-            {/* 8-Slot Visual Stamp Grid */}
             <div className="grid grid-cols-8 gap-1.5 sm:gap-2">
               {Array.from({ length: threshold }, (_, idx) => idx + 1).map(
                 (slot) => {
@@ -322,160 +548,255 @@ export function CustomerVerificationPanel({
               )}
             </div>
 
-            <div className="grid grid-cols-3 gap-2 pt-1 text-center text-xs">
-              <div className="rounded-xl border border-[#EFEADE] bg-white p-2.5">
-                <p className="text-[10px] text-[#7A847F] uppercase">Collected</p>
-                <p className="mt-0.5 font-semibold text-[#063D2E] tabular-nums">
-                  {collected} stamps
-                </p>
-              </div>
-              <div className="rounded-xl border border-[#EFEADE] bg-white p-2.5">
-                <p className="text-[10px] text-[#7A847F] uppercase">Remaining</p>
-                <p className="mt-0.5 font-semibold text-[#1C2321] tabular-nums">
-                  {remaining} left
-                </p>
-              </div>
-              <div className="rounded-xl border border-[#EFEADE] bg-white p-2.5">
-                <p className="text-[10px] text-[#7A847F] uppercase">Progress</p>
-                <p className="mt-0.5 font-semibold text-[#B58A33] tabular-nums">
-                  {progressPct}%
-                </p>
-              </div>
-            </div>
-
-            {/* Reward Eligibility Status */}
-            <div className="flex items-center justify-between gap-2 rounded-xl border border-[#E5DFCF] bg-white px-3.5 py-2.5 text-xs">
+            <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[#E5DFCF] bg-white px-3.5 py-2 text-xs">
               <div className="flex items-center gap-2">
                 <Award className="size-4 shrink-0 text-[#D9AD52]" />
                 <span className="font-medium text-[#1C2321]">
-                  {isCardFull
-                    ? `Eligible for ${tierConfig.rewardTitle}`
-                    : `${customer.availableRewards} active perk${
-                        customer.availableRewards === 1 ? "" : "s"
-                      } · ${remaining} badge${remaining === 1 ? "" : "s"} to ${tierConfig.rewardTitle}`}
+                  {eligibleVouchers.length > 0
+                    ? `${eligibleVouchers.length} available reward${eligibleVouchers.length === 1 ? "" : "s"} ready to apply`
+                    : `${collected} collected · ${remaining} remaining (${progressPct}%)`}
                 </span>
               </div>
-              <StatusBadge tone={isCardFull ? "gold" : "forest"}>
-                {isCardFull ? "Card Full" : "Eligible"}
+              <StatusBadge
+                tone={
+                  eligibleVouchers.length > 0
+                    ? "gold"
+                    : isCardFull
+                      ? "gold"
+                      : "forest"
+                }
+              >
+                {eligibleVouchers.length > 0
+                  ? "Reward Ready"
+                  : `${remaining} left`}
               </StatusBadge>
             </div>
           </div>
 
-          {/* Qualifying Purchase Inputs */}
-          {!isCardFull ? (
-            <div className="space-y-3">
-              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-                <div className="space-y-1.5">
-                  <Label
-                    htmlFor="stamp-purchase-amount"
-                    className="text-xs font-medium text-[#1C2321]"
-                  >
-                    Purchase Amount (₹){" "}
-                    <span className="font-semibold text-destructive">*</span>
-                  </Label>
-                  <div className="relative">
-                    <IndianRupee className="pointer-events-none absolute top-1/2 left-3 size-3.5 -translate-y-1/2 text-[#5B6662]" />
-                    <Input
-                      id="stamp-purchase-amount"
-                      type="number"
-                      min="1"
-                      step="1"
-                      required
-                      value={purchaseAmount}
-                      onChange={(e) => {
-                        setPurchaseAmount(e.target.value)
-                        if (amountError) setAmountError(null)
-                      }}
-                      placeholder={`Above ₹${minQualifyingPurchase.toLocaleString("en-IN")}`}
-                      className="pl-8.5 text-sm"
-                    />
-                  </div>
-                  {amountError ? (
-                    <p className="text-[11px] font-medium text-destructive">
-                      {amountError}
-                    </p>
-                  ) : typeof parsedAmount === "number" &&
-                    !Number.isNaN(parsedAmount) &&
-                    parsedAmount > 0 ? (
-                    amountQualifies ? (
-                      <p className="text-[11px] font-semibold text-[#063D2E]">
-                        Qualifies for 1 {tierConfig.displayName} badge (above ₹
-                        {minQualifyingPurchase.toLocaleString("en-IN")}).
-                      </p>
-                    ) : (
-                      <p className="text-[11px] font-medium text-destructive">
-                        Does not qualify — must be strictly above ₹
-                        {minQualifyingPurchase.toLocaleString("en-IN")} (₹
-                        {minQualifyingPurchase.toLocaleString("en-IN")} does not
-                        qualify).
-                      </p>
-                    )
-                  ) : (
-                    <p className="text-[11px] text-[#7A847F]">
-                      Required: strictly above ₹
-                      {minQualifyingPurchase.toLocaleString("en-IN")} for{" "}
-                      {tierConfig.displayName}
-                    </p>
-                  )}
+          {/* 3. Available Reward Selection (Explicit Staff Opt-In — Never Auto-Redeems) */}
+          {eligibleVouchers.length > 0 && (
+            <div className="space-y-2.5 rounded-2xl border-2 border-[#D9AD52]/70 bg-[#F3E8CE]/35 p-4">
+              <div className="flex items-center justify-between gap-2">
+                <div className="flex items-center gap-2">
+                  <Gift className="size-4 text-[#8B6418]" />
+                  <p className="text-xs font-bold tracking-wide text-[#022B20] uppercase">
+                    Available Reward Unlocked
+                  </p>
                 </div>
+                <StatusBadge tone="gold">Optional on this bill</StatusBadge>
+              </div>
 
-                <div className="space-y-1.5">
-                  <Label
-                    htmlFor="stamp-purchase-note"
-                    className="text-xs font-medium text-[#1C2321]"
-                  >
-                    Garment / Note{" "}
-                    <span className="font-normal text-[#7A847F]">(Optional)</span>
-                  </Label>
-                  <div className="relative">
-                    <ReceiptText className="pointer-events-none absolute top-1/2 left-3 size-3.5 -translate-y-1/2 text-[#5B6662]" />
-                    <Input
-                      id="stamp-purchase-note"
-                      type="text"
-                      maxLength={100}
-                      value={purchaseNote}
-                      onChange={(e) => setPurchaseNote(e.target.value)}
-                      placeholder="e.g. Handwoven Linen Kurta"
-                      className="pl-8.5 text-sm"
-                    />
-                  </div>
-                </div>
+              <div className="space-y-2">
+                {eligibleVouchers.map((voucher) => {
+                  const isSelected = selectedVoucherCode === voucher.voucherCode
+                  return (
+                    <label
+                      key={voucher.voucherCode}
+                      className={cn(
+                        "flex cursor-pointer items-start justify-between gap-3 rounded-xl border p-3 transition-colors",
+                        isSelected
+                          ? "border-[#063D2E] bg-white shadow-xs"
+                          : "border-[#D9AD52]/40 bg-white/80 hover:border-[#063D2E]/50"
+                      )}
+                    >
+                      <div className="flex items-start gap-2.5">
+                        <input
+                          type="checkbox"
+                          checked={isSelected}
+                          onChange={() => {
+                            idempotencyKeyRef.current = ""
+                            setSelectedVoucherCode(
+                              isSelected ? null : voucher.voucherCode
+                            )
+                          }}
+                          className="mt-0.5 size-4 rounded border-[#063D2E] accent-[#063D2E]"
+                        />
+                        <div className="space-y-0.5 text-xs">
+                          <p className="font-semibold text-[#1C2321]">
+                            {voucher.rewardName}
+                          </p>
+                          <p className="text-[11px] font-medium text-[#063D2E]">
+                            {formatVoucherBenefit(voucher)}
+                          </p>
+                          <p className="text-[10px] text-[#5B6662]">
+                            Voucher{" "}
+                            <span className="font-mono font-semibold text-[#1C2321]">
+                              {voucher.voucherCode}
+                            </span>{" "}
+                            · Valid until {formatIsoDate(voucher.expiryDate)}
+                          </p>
+                        </div>
+                      </div>
+                      <span
+                        className={cn(
+                          "shrink-0 rounded-full px-2 py-0.5 text-[10px] font-semibold",
+                          isSelected
+                            ? "bg-[#063D2E] text-[#F8F5EC]"
+                            : "bg-[#F8F5EC] text-[#5B6662]"
+                        )}
+                      >
+                        {isSelected ? "Applied" : "Apply"}
+                      </span>
+                    </label>
+                  )
+                })}
+              </div>
+
+              <p className="text-[11px] text-[#5B6662]">
+                {selectedVoucher
+                  ? `Applying this reward will redeem voucher ${selectedVoucher.voucherCode} and reset badge progress to 0/${threshold} for the next cycle.`
+                  : "Leave unchecked if the customer wants to save this reward for a future visit — their badge progress and voucher will remain untouched."}
+              </p>
+            </div>
+          )}
+
+          {/* 4. Bill Entry */}
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+            <div className="space-y-1.5">
+              <Label
+                htmlFor="bill-purchase-amount"
+                className="text-xs font-medium text-[#1C2321]"
+              >
+                Purchase Amount (₹){" "}
+                <span className="font-semibold text-destructive">*</span>
+              </Label>
+              <div className="relative">
+                <IndianRupee className="pointer-events-none absolute top-1/2 left-3 size-3.5 -translate-y-1/2 text-[#5B6662]" />
+                <Input
+                  id="bill-purchase-amount"
+                  type="number"
+                  min="1"
+                  step="1"
+                  required
+                  value={purchaseAmount}
+                  onChange={(e) => {
+                    idempotencyKeyRef.current = ""
+                    setPurchaseAmount(e.target.value)
+                    if (amountError) setAmountError(null)
+                  }}
+                  placeholder={`e.g. ${minQualifyingPurchase}`}
+                  className="pl-8.5 text-sm font-semibold"
+                />
+              </div>
+              {amountError ? (
+                <p className="text-[11px] font-medium text-destructive">
+                  {amountError}
+                </p>
+              ) : hasValidAmount ? (
+                selectedVoucher ? (
+                  <p className="text-[11px] font-semibold text-[#8B6418]">
+                    Reward applied — badge cycle resets to 0/{threshold} on
+                    confirmation.
+                  </p>
+                ) : willEarnBadge ? (
+                  <p className="text-[11px] font-semibold text-[#063D2E]">
+                    Qualifies for +1 {tierConfig.displayName} badge (
+                    {collected} → {collected + 1}/{threshold}
+                    {willCompleteCard ? ` · Unlocks ${tierConfig.rewardTitle}!` : ""}
+                    ).
+                  </p>
+                ) : qualifiesForBadge && isCardFull ? (
+                  <p className="text-[11px] font-medium text-[#8B6418]">
+                    Card is full ({collected}/{threshold}) — bill will be
+                    recorded and existing reward stays available.
+                  </p>
+                ) : (
+                  <p className="text-[11px] text-[#5B6662]">
+                    Below ₹{minQualifyingPurchase.toLocaleString("en-IN")}{" "}
+                    threshold — bill will still be recorded with no badge.
+                  </p>
+                )
+              ) : (
+                <p className="text-[11px] text-[#7A847F]">
+                  {tierConfig.displayName} badge minimum: ₹
+                  {minQualifyingPurchase.toLocaleString("en-IN")} (inclusive)
+                </p>
+              )}
+            </div>
+
+            <div className="space-y-1.5">
+              <Label
+                htmlFor="bill-item-description"
+                className="text-xs font-medium text-[#1C2321]"
+              >
+                Garment / Item Description{" "}
+                <span className="font-normal text-[#7A847F]">(Optional)</span>
+              </Label>
+              <div className="relative">
+                <ReceiptText className="pointer-events-none absolute top-1/2 left-3 size-3.5 -translate-y-1/2 text-[#5B6662]" />
+                <Input
+                  id="bill-item-description"
+                  type="text"
+                  maxLength={140}
+                  value={itemDescription}
+                  onChange={(e) => setItemDescription(e.target.value)}
+                  placeholder="e.g. Handwoven Linen Kurta"
+                  className="pl-8.5 text-sm"
+                />
               </div>
             </div>
-          ) : (
-            <div className="flex items-start gap-2.5 rounded-xl border border-[#D9AD52]/60 bg-[#F3E8CE]/45 p-3.5 text-xs text-[#022B20]">
-              <Gift className="mt-0.5 size-4 shrink-0 text-[#B58A33]" />
-              <p className="leading-relaxed">
-                <strong>Maximum badges reached ({threshold}/{threshold}).</strong>{" "}
-                {customer.fullName} has unlocked{" "}
-                <strong>{tierConfig.rewardTitle}</strong>.{" "}
-                <Link
-                  href={ROUTES.admin.rewards}
-                  className="font-semibold text-[#063D2E] underline underline-offset-4"
-                >
-                  Redeem their voucher on the Rewards page
-                </Link>{" "}
-                to start a fresh {threshold}-badge cycle.
+          </div>
+
+          {/* 5. Live Reward & Final Payable Summary */}
+          {billPreview && (
+            <div className="rounded-2xl border border-[#063D2E]/20 bg-[#F8F5EC] p-4 text-xs">
+              <p className="mb-2.5 text-[10px] font-semibold tracking-[0.14em] text-[#063D2E] uppercase">
+                Bill &amp; Reward Summary
               </p>
+              <div className="space-y-1.5">
+                <div className="flex items-center justify-between text-[#5B6662]">
+                  <span>Original Bill Amount</span>
+                  <span className="font-semibold text-[#1C2321] tabular-nums">
+                    {formatCurrencyInr(billPreview.originalPurchaseAmountInr)}
+                  </span>
+                </div>
+                <div className="flex items-center justify-between text-[#5B6662]">
+                  <span>
+                    {selectedVoucher
+                      ? `Reward (${selectedVoucher.rewardName})`
+                      : "Discount / Reward Amount"}
+                  </span>
+                  <span
+                    className={cn(
+                      "font-semibold tabular-nums",
+                      billPreview.discountOrRewardValueInr > 0
+                        ? "text-[#063D2E]"
+                        : "text-[#8A928E]"
+                    )}
+                  >
+                    {billPreview.discountOrRewardValueInr > 0
+                      ? `-${formatCurrencyInr(billPreview.discountOrRewardValueInr)}`
+                      : "₹0"}
+                  </span>
+                </div>
+                <div className="flex items-center justify-between border-t border-[#E5DFCF] pt-2 text-sm">
+                  <span className="font-semibold text-[#1C2321]">
+                    Final Payable Amount
+                  </span>
+                  <span className="font-serif text-lg font-bold text-[#063D2E] tabular-nums">
+                    {formatCurrencyInr(billPreview.finalPayableAmountInr)}
+                  </span>
+                </div>
+              </div>
             </div>
           )}
         </div>
 
-        {/* Bottom Primary Action Row */}
+        {/* 6. Confirmation Action Row */}
         <div className="flex flex-col gap-2.5 border-t border-[#EFEADE] pt-4 sm:flex-row">
           <Button
             type="button"
             variant="default"
             size="lg"
-            disabled={isCardFull}
+            disabled={!hasValidAmount || submitting}
             onClick={handleOpenConfirm}
             className="flex-1 rounded-xl"
           >
-            <Stamp className="size-4 text-[#D9AD52]" />
+            <CheckCircle2 className="size-4 text-[#D9AD52]" />
             <span>
-              {isCardFull
-                ? "Card Full (8 / 8 Stamps)"
-                : `Issue 1 Stamp (${collected} → ${collected + 1}/${threshold})`}
+              {selectedVoucher && billPreview
+                ? `OK / Confirm Bill · Collect ${formatCurrencyInr(billPreview.finalPayableAmountInr)}`
+                : "OK / Confirm Bill"}
             </span>
           </Button>
           <Button
@@ -485,32 +806,37 @@ export function CustomerVerificationPanel({
             onClick={onClearCustomer}
             className="rounded-xl"
           >
-            Scan Next
+            Scan Next Customer
           </Button>
         </div>
       </SurfaceCard>
 
-      {/* Explicit Confirmation Modal (Prevents Accidental Duplicate Stamping) */}
+      {/* Explicit Bill Confirmation Modal */}
       <VastraModal
         open={confirmOpen}
         onOpenChange={setConfirmOpen}
-        title="Confirm Stamp Issuance"
-        description="Verify patron identity and purchase details before recording this stamp transaction."
+        title={
+          selectedVoucher
+            ? "Confirm Bill & Reward Redemption"
+            : "Confirm Customer Bill"
+        }
+        description="Verify the bill amount, reward calculation, and automatic loyalty outcome before recording this transaction."
         footer={
           <>
             <Button
               type="button"
               variant="outline"
+              disabled={submitting}
               onClick={() => setConfirmOpen(false)}
             >
               Cancel
             </Button>
             <Button
               type="button"
-              disabled={issuing}
-              onClick={() => void handleConfirmIssue()}
+              disabled={submitting}
+              onClick={() => void handleSubmitBill()}
             >
-              {issuing ? "Issuing..." : "Confirm & Issue Stamp"}
+              {submitting ? "Processing Bill..." : "OK / Confirm Bill"}
             </Button>
           </>
         }
@@ -518,48 +844,78 @@ export function CustomerVerificationPanel({
         <div className="space-y-3 text-xs">
           <div className="divide-y divide-[#EFEADE] rounded-xl border border-[#E5DFCF] bg-[#FDFBF7] px-3.5">
             <div className="flex items-center justify-between py-2.5">
-              <span className="text-[#5B6662]">Patron</span>
+              <span className="text-[#5B6662]">Customer</span>
               <span className="font-semibold text-[#1C2321]">
                 {customer.fullName} ({customer.customerId})
               </span>
             </div>
             <div className="flex items-center justify-between py-2.5">
-              <span className="text-[#5B6662]">Stamp Update</span>
-              <span className="font-semibold text-[#063D2E] tabular-nums">
-                {collected}/{threshold} → {collected + 1}/{threshold} (+1 stamp)
+              <span className="text-[#5B6662]">Membership</span>
+              <span className="font-semibold text-[#063D2E]">
+                {tierConfig.displayName} (Min ₹
+                {minQualifyingPurchase.toLocaleString("en-IN")})
               </span>
             </div>
+            {billPreview && (
+              <>
+                <div className="flex items-center justify-between py-2.5">
+                  <span className="text-[#5B6662]">Original Bill</span>
+                  <span className="font-semibold text-[#1C2321] tabular-nums">
+                    {formatCurrencyInr(billPreview.originalPurchaseAmountInr)}
+                  </span>
+                </div>
+                <div className="flex items-center justify-between py-2.5">
+                  <span className="text-[#5B6662]">Reward / Discount</span>
+                  <span className="font-semibold text-[#063D2E] tabular-nums">
+                    {selectedVoucher
+                      ? `-${formatCurrencyInr(billPreview.discountOrRewardValueInr)} (${selectedVoucher.voucherCode})`
+                      : "None (₹0)"}
+                  </span>
+                </div>
+                <div className="flex items-center justify-between py-2.5">
+                  <span className="font-semibold text-[#1C2321]">
+                    Final Payable
+                  </span>
+                  <span className="text-sm font-bold text-[#063D2E] tabular-nums">
+                    {formatCurrencyInr(billPreview.finalPayableAmountInr)}
+                  </span>
+                </div>
+              </>
+            )}
             <div className="flex items-center justify-between py-2.5">
-              <span className="text-[#5B6662]">Staff Responsible</span>
+              <span className="text-[#5B6662]">Automatic Loyalty Action</span>
+              <span className="font-semibold text-[#063D2E]">
+                {selectedVoucher
+                  ? `Redeem reward & reset to 0/${threshold}`
+                  : willEarnBadge
+                    ? `Issue +1 badge (${collected} → ${collected + 1}/${threshold})`
+                    : qualifiesForBadge && isCardFull
+                      ? "Card full (existing reward kept)"
+                      : "Record bill (no badge)"}
+              </span>
+            </div>
+            {itemDescription.trim() && (
+              <div className="flex items-center justify-between py-2.5">
+                <span className="text-[#5B6662]">Item Description</span>
+                <span className="max-w-[200px] truncate font-medium text-[#1C2321]">
+                  {itemDescription.trim()}
+                </span>
+              </div>
+            )}
+            <div className="flex items-center justify-between py-2.5">
+              <span className="text-[#5B6662]">Staff Member</span>
               <span className="font-medium text-[#1C2321]">
                 {staffName} ({staffRole === "admin" ? "Admin" : "Staff"})
               </span>
             </div>
-            {typeof parsedAmount === "number" && !Number.isNaN(parsedAmount) && (
-              <div className="flex items-center justify-between py-2.5">
-                <span className="text-[#5B6662]">Purchase Amount</span>
-                <span className="font-semibold text-[#1C2321] tabular-nums">
-                  {formatCurrencyInr(parsedAmount)}
-                </span>
-              </div>
-            )}
-            {purchaseNote.trim() && (
-              <div className="flex items-center justify-between py-2.5">
-                <span className="text-[#5B6662]">Purchase Note</span>
-                <span className="max-w-[200px] truncate font-medium text-[#1C2321]">
-                  {purchaseNote.trim()}
-                </span>
-              </div>
-            )}
           </div>
 
           {willCompleteCard && (
             <div className="flex items-center gap-2 rounded-xl border border-[#D9AD52]/50 bg-[#F3E8CE]/60 p-3 text-[#022B20]">
-              <Gift className="size-4 shrink-0 text-[#B58A33]" />
+              <Sparkles className="size-4 shrink-0 text-[#B58A33]" />
               <span>
-                This badge completes the {threshold}-badge{" "}
-                {tierConfig.displayName} card and unlocks{" "}
-                <strong>{tierConfig.rewardTitle}</strong>!
+                This bill completes all {threshold} {tierConfig.displayName}{" "}
+                badges and unlocks <strong>{tierConfig.rewardTitle}</strong>!
               </span>
             </div>
           )}

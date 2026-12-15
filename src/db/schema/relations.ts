@@ -23,6 +23,8 @@ import {
   membershipTierAssignments,
   membershipTierConfigs,
 } from "./membership"
+import { storeBills } from "./billing"
+import { pushDeliveryLogs, pushSubscriptions } from "./push"
 import { homeContentItems, storeSettings } from "./store"
 
 export const rolesRelations = relations(roles, ({ many }) => ({
@@ -97,6 +99,7 @@ export const customerProfilesRelations = relations(
     notifications: many(customerNotifications),
     birthdayGrants: many(birthdayRewardGrants),
     tierAssignments: many(membershipTierAssignments),
+    bills: many(storeBills),
   })
 )
 
@@ -112,6 +115,7 @@ export const loyaltyMembershipsRelations = relations(
     rewardRedemptions: many(rewardRedemptions),
     birthdayGrants: many(birthdayRewardGrants),
     tierAssignments: many(membershipTierAssignments),
+    bills: many(storeBills),
   })
 )
 
@@ -334,6 +338,66 @@ export const membershipTierAssignmentsRelations = relations(
     assignedBy: one(users, {
       fields: [membershipTierAssignments.assignedByUserId],
       references: [users.id],
+    }),
+  })
+)
+
+export const storeBillsRelations = relations(storeBills, ({ one }) => ({
+  customer: one(customerProfiles, {
+    fields: [storeBills.customerId],
+    references: [customerProfiles.id],
+  }),
+  membership: one(loyaltyMemberships, {
+    fields: [storeBills.membershipId],
+    references: [loyaltyMemberships.id],
+  }),
+  appliedVoucher: one(rewardVouchers, {
+    fields: [storeBills.appliedVoucherId],
+    references: [rewardVouchers.id],
+  }),
+  stampTransaction: one(stampTransactions, {
+    fields: [storeBills.stampTransactionId],
+    references: [stampTransactions.id],
+  }),
+  rewardRedemption: one(rewardRedemptions, {
+    fields: [storeBills.rewardRedemptionId],
+    references: [rewardRedemptions.id],
+  }),
+  staffUser: one(users, {
+    fields: [storeBills.staffUserId],
+    references: [users.id],
+  }),
+}))
+
+export const pushSubscriptionsRelations = relations(
+  pushSubscriptions,
+  ({ one, many }) => ({
+    customer: one(customerProfiles, {
+      fields: [pushSubscriptions.customerId],
+      references: [customerProfiles.id],
+    }),
+    user: one(users, {
+      fields: [pushSubscriptions.userId],
+      references: [users.id],
+    }),
+    deliveryLogs: many(pushDeliveryLogs),
+  })
+)
+
+export const pushDeliveryLogsRelations = relations(
+  pushDeliveryLogs,
+  ({ one }) => ({
+    notification: one(customerNotifications, {
+      fields: [pushDeliveryLogs.notificationId],
+      references: [customerNotifications.id],
+    }),
+    subscription: one(pushSubscriptions, {
+      fields: [pushDeliveryLogs.subscriptionId],
+      references: [pushSubscriptions.id],
+    }),
+    customer: one(customerProfiles, {
+      fields: [pushDeliveryLogs.customerId],
+      references: [customerProfiles.id],
     }),
   })
 )

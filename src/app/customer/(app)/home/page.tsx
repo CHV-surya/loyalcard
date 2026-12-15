@@ -13,6 +13,7 @@ import {
   Sparkles,
 } from "lucide-react"
 import { LoyaltyStampCard } from "@/components/customer/loyalty-stamp-card"
+import { PushPermissionBanner } from "@/components/customer/push-permission-banner"
 import { VisitHistoryList } from "@/components/customer/visit-history-list"
 import { SurfaceCard } from "@/components/shared/surface-card"
 import { StatusBadge } from "@/components/shared/status-badge"
@@ -130,6 +131,9 @@ export default function CustomerHomePage() {
           <ChevronRight className="ml-auto size-4" />
         </Link>
       </section>
+
+      {/* Non-Intrusive Web Push Notification Permission Prompt */}
+      <PushPermissionBanner />
 
       {/* Admin-Managed Promotional Banners */}
       {homeContent.banners.length > 0 && (

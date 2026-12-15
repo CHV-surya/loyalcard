@@ -1,0 +1,27 @@
+{
+  "id": "/customer/home",
+  "name": "MANHAR — Digital Loyalty & Rewards",
+  "short_name": "MANHAR",
+  "description": "MANHAR Digital Loyalty Card, Badges, Rewards, and Boutique Updates.",
+  "start_url": "/customer/home",
+  "scope": "/",
+  "display": "standalone",
+  "orientation": "portrait",
+  "background_color": "#F8F5EC",
+  "theme_color": "#063D2E",
+  "categories": ["shopping", "lifestyle"],
+  "icons": [
+    {
+      "src": "/icons/icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any maskable"
+    },
+    {
+      "src": "/icons/icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any maskable"
+    }
+  ]
+}

@@ -133,10 +133,10 @@ export function MembershipTiersPanel() {
           </h2>
         </div>
         <p className="text-xs text-[#5B6662]">
-          Configure membership fees, strict qualifying purchase thresholds (a
-          purchase must be strictly above the threshold to earn 1 badge), badge
-          counts, and completion rewards. Existing vouchers and historical
-          transactions remain unchanged.
+          Configure membership fees, minimum qualifying purchase thresholds (any
+          bill at or above the threshold earns 1 badge), badge counts, and
+          completion rewards. Existing vouchers and historical billing records
+          remain unchanged.
         </p>
       </div>
 
@@ -174,7 +174,7 @@ export function MembershipTiersPanel() {
                       <span>{tier.displayName}</span>
                     </span>
                     <span className="text-[11px] font-medium text-[#5B6662]">
-                      Above ₹
+                      Min ₹
                       {tier.minQualifyingPurchaseInr.toLocaleString("en-IN")}
                     </span>
                   </div>
@@ -196,7 +196,7 @@ export function MembershipTiersPanel() {
                       }
                     />
                     <FormInput
-                      label="Min Purchase > (₹)"
+                      label="Min Purchase (₹)"
                       type="number"
                       min={0}
                       step={1}

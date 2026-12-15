@@ -13,6 +13,7 @@ import {
   MapPin,
   Pencil,
   Phone,
+  ReceiptText,
   ShoppingBag,
   Sparkles,
   Stamp,
@@ -397,7 +398,7 @@ export function CustomerProfileView({ customerId }: CustomerProfileViewProps) {
                     Qualifying Purchase
                   </p>
                   <p className="mt-0.5 font-semibold text-[#063D2E]">
-                    Above ₹
+                    Min ₹
                     {tierCfg.minQualifyingPurchaseInr.toLocaleString("en-IN")}
                   </p>
                 </div>
@@ -492,7 +493,7 @@ export function CustomerProfileView({ customerId }: CustomerProfileViewProps) {
               href={ROUTES.admin.scanStamp}
               className="font-semibold text-[#063D2E] underline-offset-4 hover:underline"
             >
-              Issue Stamp in Scan &amp; Stamp →
+              Process Bill in Scan &amp; Stamp →
             </Link>
             <span className="text-[#D8D0BE]">•</span>
             <Link
@@ -523,6 +524,12 @@ export function CustomerProfileView({ customerId }: CustomerProfileViewProps) {
               className="rounded-lg px-3.5 py-2 text-xs font-semibold data-active:bg-[#063D2E] data-active:text-[#F8F5EC]"
             >
               Visits & Timeline ({customer.activities.length})
+            </TabsTrigger>
+            <TabsTrigger
+              value="billing"
+              className="rounded-lg px-3.5 py-2 text-xs font-semibold data-active:bg-[#063D2E] data-active:text-[#F8F5EC]"
+            >
+              Billing History ({customer.bills?.length ?? 0})
             </TabsTrigger>
             <TabsTrigger
               value="purchases"
@@ -584,6 +591,94 @@ export function CustomerProfileView({ customerId }: CustomerProfileViewProps) {
                     </div>
                   )
                 })}
+              </div>
+            )}
+          </TabsContent>
+
+          {/* Billing History (Permanent Store Bills) */}
+          <TabsContent value="billing">
+            {(customer.bills?.length ?? 0) === 0 ? (
+              <EmptyState
+                compact
+                icon={<ReceiptText className="size-5" />}
+                title="No counter bills recorded yet"
+                description="Every confirmed counter bill — including non-qualifying purchases and reward redemptions — will appear here permanently."
+              />
+            ) : (
+              <div className="overflow-x-auto">
+                <table className="w-full min-w-[760px] text-left text-xs">
+                  <thead>
+                    <tr className="border-b border-[#E5DFCF] text-[11px] font-semibold tracking-wider text-[#5B6662] uppercase">
+                      <th className="pb-2.5 pr-3">Bill ID / Date</th>
+                      <th className="px-3 pb-2.5">Tier</th>
+                      <th className="px-3 pb-2.5">Item Description</th>
+                      <th className="px-3 pb-2.5 text-right">Original</th>
+                      <th className="px-3 pb-2.5">Reward / Discount</th>
+                      <th className="px-3 pb-2.5 text-right">Final Payable</th>
+                      <th className="px-3 pb-2.5 text-center">Badge</th>
+                      <th className="pb-2.5 pl-3 text-right">Staff</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-[#EFEADE]">
+                    {(customer.bills ?? []).map((b) => (
+                      <tr key={b.id} className="hover:bg-[#FDFBF7]">
+                        <td className="py-3 pr-3 whitespace-nowrap">
+                          <p className="font-mono font-semibold text-[#063D2E]">
+                            {b.billCode}
+                          </p>
+                          <p className="text-[11px] text-[#7A847F]">
+                            {formatIsoDate(b.date)} · {b.time}
+                          </p>
+                        </td>
+                        <td className="px-3 py-3">
+                          <span
+                            className={cn(
+                              "inline-flex items-center gap-0.5 rounded-full border px-2 py-0.5 text-[10px] font-semibold",
+                              getTierBadgeStyle(b.membershipTier).badgeClass
+                            )}
+                          >
+                            {b.membershipTier}
+                          </span>
+                        </td>
+                        <td className="max-w-[180px] truncate px-3 py-3 font-medium text-[#1C2321]">
+                          {b.itemDescription || "Boutique Purchase"}
+                        </td>
+                        <td className="px-3 py-3 text-right font-medium text-[#1C2321] tabular-nums">
+                          {formatCurrencyInr(b.originalAmountInr)}
+                        </td>
+                        <td className="px-3 py-3">
+                          {b.appliedVoucherCode ? (
+                            <div>
+                              <span className="font-semibold text-[#063D2E]">
+                                -{formatCurrencyInr(b.discountAmountInr)}
+                              </span>
+                              <p className="text-[10px] text-[#5B6662]">
+                                {b.appliedRewardName} ({b.appliedVoucherCode})
+                              </p>
+                            </div>
+                          ) : (
+                            <span className="text-[#8A928E]">—</span>
+                          )}
+                        </td>
+                        <td className="px-3 py-3 text-right font-semibold text-[#063D2E] tabular-nums">
+                          {formatCurrencyInr(b.finalPayableAmountInr)}
+                        </td>
+                        <td className="px-3 py-3 text-center">
+                          {b.badgeEarned ? (
+                            <StatusBadge tone="success">+1 Badge</StatusBadge>
+                          ) : b.appliedVoucherCode ? (
+                            <StatusBadge tone="gold">Redeemed</StatusBadge>
+                          ) : (
+                            <StatusBadge tone="neutral">No Badge</StatusBadge>
+                          )}
+                        </td>
+                        <td className="py-3 pl-3 text-right text-[#5B6662]">
+                          {b.staffName}
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
               </div>
             )}
           </TabsContent>

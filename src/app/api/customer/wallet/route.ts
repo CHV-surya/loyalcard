@@ -141,7 +141,7 @@ export async function GET(request: Request) {
       remainingStamps,
       progressPercent,
       rewardGoalTitle: completionRewardTitle,
-      rewardGoalSummary: `Collect ${stampsRequired} badges (purchases above ₹${tierConfig.minQualifyingPurchaseInr.toLocaleString("en-IN")}) to unlock ${completionRewardTitle}.`,
+      rewardGoalSummary: `Collect ${stampsRequired} badges (min purchase ₹${tierConfig.minQualifyingPurchaseInr.toLocaleString("en-IN")}) to unlock ${completionRewardTitle}.`,
       isCompleted: remainingStamps === 0,
       memberSince: formatIsoDate(profile.registrationDate),
       stamps: stampSlots,
@@ -199,7 +199,7 @@ export async function GET(request: Request) {
           expiryText: `Valid ${d.validityDays} days once unlocked`,
           unlockGuide: `Collect ${remaining} more ${
             remaining === 1 ? "badge" : "badges"
-          } (${stampsCollected}/${d.requiredStamps}) on purchases above ₹${tierConfig.minQualifyingPurchaseInr.toLocaleString("en-IN")} to unlock ${d.name}.`,
+          } (${stampsCollected}/${d.requiredStamps}) on purchases of ₹${tierConfig.minQualifyingPurchaseInr.toLocaleString("en-IN")} or more to unlock ${d.name}.`,
           terms: Array.isArray(d.terms) ? d.terms : [],
         }
       })

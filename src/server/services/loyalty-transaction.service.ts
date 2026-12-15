@@ -24,6 +24,7 @@ import {
   ensureMembershipTierDefaults,
   membershipService,
 } from "@/server/services/membership.service"
+import { pushNotificationService } from "@/server/services/push-notification.service"
 import type { MembershipRewardType } from "@/types/membership"
 
 type DbInstance = ReturnType<typeof getDb>
@@ -86,6 +87,7 @@ export async function mintEligibleVouchersInTx(
       currentCycleNumber: number
     }
     notifyCustomer: boolean
+    createdNotificationIds?: string[]
   }
 ): Promise<(typeof rewardVouchers.$inferSelect)[]> {
   const tierCode = normalizeTierCode(params.membership.tier)
@@ -170,7 +172,7 @@ export async function mintEligibleVouchersInTx(
     newlyMinted.push(voucher)
 
     if (params.notifyCustomer && allowLoyaltyNotifs) {
-      await tx
+      const insertedNotif = await tx
         .insert(customerNotifications)
         .values({
           customerId: params.customer.id,
@@ -185,6 +187,10 @@ export async function mintEligibleVouchersInTx(
           dedupeKey: `voucher:${voucher.id}`,
         })
         .onConflictDoNothing({ target: customerNotifications.dedupeKey })
+        .returning({ id: customerNotifications.id })
+      if (insertedNotif[0]?.id && params.createdNotificationIds) {
+        params.createdNotificationIds.push(insertedNotif[0].id)
+      }
     }
   }
 
@@ -226,7 +232,8 @@ export const loyaltyTransactionService = {
     bypassDuplicateCooldown?: boolean
   }) {
     const db = getDb()
-    return db.transaction(async (tx) => {
+    const createdNotificationIds: string[] = []
+    const txResult = await db.transaction(async (tx) => {
       // 1. Idempotency check (safe retries never double-stamp)
       if (params.idempotencyKey) {
         const [existingByKey] = await tx
@@ -309,7 +316,7 @@ export const loyaltyTransactionService = {
         ) {
           throw new LoyaltyServiceError(
             "NON_QUALIFYING_PURCHASE",
-            `Enter a valid purchase amount. ${tierConfig.displayName} members must spend above ₹${tierConfig.minQualifyingPurchaseInr.toLocaleString("en-IN")} to earn a badge.`
+            `Enter a valid purchase amount. ${tierConfig.displayName} members must spend at least ₹${tierConfig.minQualifyingPurchaseInr.toLocaleString("en-IN")} to earn a badge.`
           )
         }
         if (
@@ -320,7 +327,7 @@ export const loyaltyTransactionService = {
         ) {
           throw new LoyaltyServiceError(
             "NON_QUALIFYING_PURCHASE",
-            `Purchase amount ₹${params.purchaseAmountInr.toLocaleString("en-IN")} does not qualify for a ${tierConfig.displayName} badge. Minimum qualifying purchase is strictly above ₹${tierConfig.minQualifyingPurchaseInr.toLocaleString("en-IN")}.`
+            `Purchase amount ₹${params.purchaseAmountInr.toLocaleString("en-IN")} does not qualify for a ${tierConfig.displayName} badge. Minimum qualifying purchase is ₹${tierConfig.minQualifyingPurchaseInr.toLocaleString("en-IN")}.`
           )
         }
       }
@@ -438,6 +445,7 @@ export const loyaltyTransactionService = {
           currentCycleNumber: membership.currentCycleNumber,
         },
         notifyCustomer: true,
+        createdNotificationIds,
       })
 
       // 9. Notify customer of badge update (respecting loyalty_updates preference)
@@ -449,7 +457,7 @@ export const loyaltyTransactionService = {
 
       if (prefs?.loyaltyUpdates !== false) {
         const remaining = Math.max(0, effectiveBadgesRequired - newStamps)
-        await tx
+        const insertedStampNotif = await tx
           .insert(customerNotifications)
           .values({
             customerId: customer.id,
@@ -462,7 +470,7 @@ export const loyaltyTransactionService = {
               ? `You completed all ${effectiveBadgesRequired} ${tierConfig.displayName} badges at MANHAR Flagship!`
               : `You now have ${newStamps}/${effectiveBadgesRequired} badges — ${remaining} more qualifying ${
                   remaining === 1 ? "purchase" : "purchases"
-                } (above ₹${tierConfig.minQualifyingPurchaseInr.toLocaleString("en-IN")}) to unlock ${tierConfig.rewardTitle}.`,
+                } (min ₹${tierConfig.minQualifyingPurchaseInr.toLocaleString("en-IN")}) to unlock ${tierConfig.rewardTitle}.`,
             details: `${note}${
               typeof params.purchaseAmountInr === "number" &&
               params.purchaseAmountInr > 0
@@ -483,6 +491,10 @@ export const loyaltyTransactionService = {
             dedupeKey: `stamp:${transactionRow.id}`,
           })
           .onConflictDoNothing({ target: customerNotifications.dedupeKey })
+          .returning({ id: customerNotifications.id })
+        if (insertedStampNotif[0]?.id) {
+          createdNotificationIds.push(insertedStampNotif[0].id)
+        }
       }
 
       return {
@@ -492,6 +504,14 @@ export const loyaltyTransactionService = {
         idempotentReplay: false,
       }
     })
+
+    if (!txResult.idempotentReplay && createdNotificationIds.length > 0) {
+      await pushNotificationService.dispatchForNotificationIds(
+        createdNotificationIds
+      )
+    }
+
+    return txResult
   },
 
   async redeemVoucherAtomic(params: {
@@ -504,8 +524,9 @@ export const loyaltyTransactionService = {
   }) {
     const db = getDb()
     const normalizedCode = params.voucherCode.trim().toUpperCase()
+    const createdNotificationIds: string[] = []
 
-    return db.transaction(async (tx) => {
+    const txResult = await db.transaction(async (tx) => {
       const [voucher] = await tx
         .select()
         .from(rewardVouchers)
@@ -690,7 +711,7 @@ export const loyaltyTransactionService = {
         const calcSummary = calc
           ? ` Bill ₹${calc.originalPurchaseAmountInr.toLocaleString("en-IN")} · Reward applied ₹${calc.discountOrRewardValueInr.toLocaleString("en-IN")} · Final paid ₹${calc.finalPayableAmountInr.toLocaleString("en-IN")}.`
           : ""
-        await tx
+        const insertedRedeemNotif = await tx
           .insert(customerNotifications)
           .values({
             customerId: customer.id,
@@ -711,6 +732,10 @@ export const loyaltyTransactionService = {
             dedupeKey: `redemption:${redemption.id}`,
           })
           .onConflictDoNothing({ target: customerNotifications.dedupeKey })
+          .returning({ id: customerNotifications.id })
+        if (insertedRedeemNotif[0]?.id) {
+          createdNotificationIds.push(insertedRedeemNotif[0].id)
+        }
       }
 
       return {
@@ -722,6 +747,14 @@ export const loyaltyTransactionService = {
         calculation: calc,
       }
     })
+
+    if (createdNotificationIds.length > 0) {
+      await pushNotificationService.dispatchForNotificationIds(
+        createdNotificationIds
+      )
+    }
+
+    return txResult
   },
 
   async evaluateActiveRewardForAllPatrons(rewardId: string) {
