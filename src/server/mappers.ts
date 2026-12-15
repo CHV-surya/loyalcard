@@ -233,6 +233,11 @@ export function mapStoreBillToDto(
   row: typeof storeBills.$inferSelect
 ): StoreBillRecord {
   const billedAt = new Date(row.billedAt)
+  const originalAmount = Number(row.originalAmountInr)
+  const storedRegular = Number(row.regularItemsAmountInr ?? 0)
+  const storedOffer = Number(row.offerItemsAmountInr ?? 0)
+  const hasCategoryBreakdown = storedRegular > 0 || storedOffer > 0
+  const discountAmount = Number(row.discountAmountInr)
   return {
     id: row.id,
     billCode: row.billCode,
@@ -241,7 +246,10 @@ export function mapStoreBillToDto(
     customerName: row.customerNameSnapshot,
     membershipTier: dbTierToUi(row.membershipTierSnapshot),
     qualifyingThresholdInr: Number(row.qualifyingThresholdSnapshotInr),
-    originalAmountInr: Number(row.originalAmountInr),
+    originalAmountInr: originalAmount,
+    regularItemsAmountInr: hasCategoryBreakdown ? storedRegular : originalAmount,
+    offerItemsAmountInr: hasCategoryBreakdown ? storedOffer : 0,
+    manharOfferDiscountInr: Number(row.manharOfferDiscountInr ?? 0),
     itemDescription: row.itemDescription ?? undefined,
     appliedVoucherCode: row.appliedVoucherCodeSnapshot ?? undefined,
     appliedRewardName: row.appliedRewardNameSnapshot ?? undefined,
@@ -260,7 +268,8 @@ export function mapStoreBillToDto(
           : undefined,
     birthdayBenefitAmountInr: Number(row.birthdayBenefitAmountInr ?? 0),
     voucherDiscountAmountInr: Number(row.voucherDiscountAmountInr ?? 0),
-    discountAmountInr: Number(row.discountAmountInr),
+    discountAmountInr: discountAmount,
+    totalSavedInr: discountAmount,
     finalPayableAmountInr: Number(row.finalPayableAmountInr),
     badgeEarned: row.badgeEarned,
     staffName: row.staffNameSnapshot,

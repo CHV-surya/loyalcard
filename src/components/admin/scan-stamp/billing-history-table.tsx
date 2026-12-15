@@ -128,9 +128,9 @@ export function BillingHistoryTable({
               <tr className="border-b border-[#E5DFCF] text-[11px] font-semibold tracking-wider text-[#5B6662] uppercase">
                 <th className="pb-2.5 pr-3">Bill ID / Time</th>
                 <th className="px-3 pb-2.5">Customer &amp; Tier</th>
-                <th className="px-3 pb-2.5">Item / Note</th>
-                <th className="px-3 pb-2.5 text-right">Original</th>
-                <th className="px-3 pb-2.5">Reward / Discount</th>
+                <th className="px-3 pb-2.5">Category Breakdown</th>
+                <th className="px-3 pb-2.5 text-right">Total Bill</th>
+                <th className="px-3 pb-2.5">Total Saved / Discounts</th>
                 <th className="px-3 pb-2.5 text-right">Final Payable</th>
                 <th className="px-3 pb-2.5 text-center">Badge</th>
                 <th className="pb-2.5 pl-3 text-right">Staff</th>
@@ -173,8 +173,13 @@ export function BillingHistoryTable({
                       </div>
                     </td>
 
-                    <td className="max-w-[180px] truncate px-3 py-3 text-[#1C2321]">
-                      {bill.itemDescription || "Boutique Purchase"}
+                    <td className="px-3 py-3 text-[#5B6662]">
+                      <p className="text-[11px] font-medium text-[#1C2321] tabular-nums">
+                        Reg {formatCurrencyInr(bill.regularItemsAmountInr)}
+                      </p>
+                      <p className="text-[10px] text-[#7A847F] tabular-nums">
+                        Offer {formatCurrencyInr(bill.offerItemsAmountInr)}
+                      </p>
                     </td>
 
                     <td className="px-3 py-3 text-right font-medium text-[#1C2321] tabular-nums">
@@ -201,11 +206,14 @@ export function BillingHistoryTable({
                             <Sparkles className="size-3 text-[#B58A33]" />-
                             {formatCurrencyInr(bill.discountAmountInr)}
                           </span>
-                          <p className="truncate text-[10px] text-[#5B6662]">
-                            {bill.manharMemberDiscountInr > 0
-                              ? `MANHAR ${bill.manharDiscountPercent ?? 10}% (${bill.membershipBenefitSharePercent ?? 0}% share)`
-                              : ""}
-                            {bill.manharMemberDiscountInr > 0 &&
+                          <p className="truncate text-[10px] text-[#5B6662] tabular-nums">
+                            {bill.manharOfferDiscountInr > 0
+                              ? `Offer ₹${bill.manharOfferDiscountInr} + Member ₹${bill.manharMemberDiscountInr}`
+                              : bill.manharMemberDiscountInr > 0
+                                ? `Member ₹${bill.manharMemberDiscountInr}`
+                                : ""}
+                            {(bill.manharOfferDiscountInr > 0 ||
+                              bill.manharMemberDiscountInr > 0) &&
                             bill.birthdayBenefitAmountInr > 0
                               ? " + "
                               : ""}

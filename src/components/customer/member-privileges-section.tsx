@@ -26,7 +26,6 @@ import { cn } from "@/lib/utils"
 
 interface MemberPrivilegesSectionProps {
   currentTier: MembershipTierLabel
-  manharDiscountPercent: number
   privileges?: MemberPrivilegeCardData[]
 }
 
@@ -62,14 +61,13 @@ const TIER_CARD_THEMES = {
 
 export function MemberPrivilegesSection({
   currentTier,
-  manharDiscountPercent,
   privileges,
 }: MemberPrivilegesSectionProps) {
   const currentCode = normalizeTierCode(currentTier)
   const list =
     privileges && privileges.length > 0
       ? privileges
-      : buildMemberPrivilegesList(undefined, manharDiscountPercent)
+      : buildMemberPrivilegesList(undefined)
 
   return (
     <section className="space-y-3" aria-label="Member Privileges">
@@ -84,7 +82,7 @@ export function MemberPrivilegesSection({
         </div>
         <StatusBadge tone="forest">
           <Percent className="size-3" />
-          <span>{manharDiscountPercent}% Base Discount</span>
+          <span>50% · 80% · 100% Share</span>
         </StatusBadge>
       </div>
 
@@ -178,11 +176,10 @@ export function MemberPrivilegesSection({
                 <div className="flex items-center justify-between gap-2">
                   <span className={cn("inline-flex items-center gap-1.5", theme.muted)}>
                     <Percent className="size-3.5 shrink-0" />
-                    <span>MANHAR Discount Share</span>
+                    <span>Membership Discount</span>
                   </span>
                   <span className="font-semibold tabular-nums">
-                    {plan.discountSharePercent}% of MANHAR discount (
-                    {plan.effectiveDiscountAtCurrentBase}%)
+                    {plan.discountSharePercent}% of MANHAR Offer Discount
                   </span>
                 </div>
 
@@ -191,10 +188,12 @@ export function MemberPrivilegesSection({
                     <Cake className="size-3.5 shrink-0" />
                     <span>Birthday Benefit</span>
                   </span>
-                  <span className="font-semibold">
-                    {plan.birthdayBenefitInr > 0
-                      ? `₹${plan.birthdayBenefitInr.toLocaleString("en-IN")} (3-day window)`
-                      : "No birthday benefit"}
+                  <span className="text-right font-semibold">
+                    {plan.tierCode === "platinum"
+                      ? `₹${plan.birthdayBenefitInr.toLocaleString("en-IN")} (1-month window)`
+                      : plan.tierCode === "gold"
+                        ? `₹${plan.birthdayBenefitInr.toLocaleString("en-IN")} (7-day window)`
+                        : "No birthday benefit"}
                   </span>
                 </div>
 

@@ -57,10 +57,10 @@ export function TopRewardsCard({ rewards }: TopRewardsCardProps) {
         </div>
 
         <Link
-          href={ROUTES.admin.rewards}
+          href={ROUTES.admin.scanStamp}
           className="inline-flex items-center gap-1 text-xs font-semibold text-[#063D2E] underline-offset-4 hover:underline"
         >
-          <span>Manage Rewards</span>
+          <span>Counter Billing</span>
           <ArrowUpRight className="size-3.5" />
         </Link>
       </div>

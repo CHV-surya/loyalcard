@@ -53,6 +53,24 @@ export const storeBills = pgTable(
       precision: 12,
       scale: 2,
     }).notNull(),
+    regularItemsAmountInr: numeric("regular_items_amount_inr", {
+      precision: 12,
+      scale: 2,
+    })
+      .notNull()
+      .default("0.00"),
+    offerItemsAmountInr: numeric("offer_items_amount_inr", {
+      precision: 12,
+      scale: 2,
+    })
+      .notNull()
+      .default("0.00"),
+    manharOfferDiscountInr: numeric("manhar_offer_discount_inr", {
+      precision: 12,
+      scale: 2,
+    })
+      .notNull()
+      .default("0.00"),
     itemDescription: varchar("item_description", { length: 255 }),
     appliedVoucherId: uuid("applied_voucher_id").references(
       () => rewardVouchers.id,
@@ -147,6 +165,9 @@ export const storeBills = pgTable(
     ),
     index("store_bills_billed_at_idx").on(table.billedAt),
     check("store_bills_original_amount_positive", sql`${table.originalAmountInr} > 0`),
+    check("store_bills_regular_items_non_negative", sql`${table.regularItemsAmountInr} >= 0`),
+    check("store_bills_offer_items_non_negative", sql`${table.offerItemsAmountInr} >= 0`),
+    check("store_bills_manhar_offer_discount_non_negative", sql`${table.manharOfferDiscountInr} >= 0`),
     check("store_bills_discount_non_negative", sql`${table.discountAmountInr} >= 0`),
     check("store_bills_payable_non_negative", sql`${table.finalPayableAmountInr} >= 0`),
   ]

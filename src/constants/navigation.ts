@@ -2,15 +2,11 @@ import {
   LayoutDashboard,
   Users,
   QrCode,
-  Gift,
   Megaphone,
   Camera,
-  Bell,
-  BarChart3,
   Settings,
   Home,
   CreditCard,
-  Award,
   User,
   Wallet,
 } from "lucide-react"
@@ -37,12 +33,6 @@ export const ADMIN_NAV_ITEMS: NavItem[] = [
     description: "Manage MANHAR loyalty members",
   },
   {
-    title: "Rewards",
-    href: ROUTES.admin.rewards,
-    icon: Gift,
-    description: "Configure perks, milestones, and redemptions",
-  },
-  {
     title: "Campaigns",
     href: ROUTES.admin.campaigns,
     icon: Megaphone,
@@ -54,20 +44,6 @@ export const ADMIN_NAV_ITEMS: NavItem[] = [
     href: ROUTES.admin.instagramUpdates,
     icon: Camera,
     description: "Share new Reels & Posts and notify active patrons",
-    adminOnly: true,
-  },
-  {
-    title: "Notifications",
-    href: ROUTES.admin.notifications,
-    icon: Bell,
-    description: "Personalized member messages and alerts",
-    adminOnly: true,
-  },
-  {
-    title: "Reports",
-    href: ROUTES.admin.reports,
-    icon: BarChart3,
-    description: "Repeat visit trends and reward performance",
     adminOnly: true,
   },
   {
@@ -94,11 +70,6 @@ export const CUSTOMER_BOTTOM_NAV_ITEMS: BottomNavItem[] = [
     title: "Payment",
     href: ROUTES.customer.payment,
     icon: Wallet,
-  },
-  {
-    title: "Rewards",
-    href: ROUTES.customer.rewards,
-    icon: Award,
   },
   {
     title: "Profile",

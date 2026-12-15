@@ -9,10 +9,26 @@ import {
 
 const confirmBillSchema = z.object({
   customerId: z.string().trim().min(1, "Customer or membership ID is required"),
+  regularItemsAmountInr: z
+    .number()
+    .min(0, "Regular items amount cannot be negative")
+    .max(5_000_000, "Regular items amount exceeds limit")
+    .optional(),
+  offerItemsAmountInr: z
+    .number()
+    .min(0, "Offer items amount cannot be negative")
+    .max(5_000_000, "Offer items amount exceeds limit")
+    .optional(),
   originalAmountInr: z
     .number()
-    .positive("Purchase amount must be greater than ₹0")
-    .max(5_000_000, "Purchase amount exceeds limit"),
+    .positive("Total bill must be greater than ₹0")
+    .max(5_000_000, "Total bill exceeds limit")
+    .optional(),
+  manharOfferDiscountInr: z
+    .number()
+    .min(0, "MANHAR Offer Discount cannot be negative")
+    .max(5_000_000, "MANHAR Offer Discount exceeds limit")
+    .optional(),
   itemDescription: z.string().trim().max(255).optional(),
   applyVoucherCode: z.string().trim().max(48).optional(),
   applyBirthdayBenefit: z.boolean().optional(),
@@ -67,7 +83,10 @@ export async function POST(request: Request) {
     const staffRole = guard.context.user.role === "admin" ? "admin" : "staff"
     const result = await billingService.confirmBillAtomic({
       customerOrMembershipId: parsed.data.customerId,
+      regularItemsAmountInr: parsed.data.regularItemsAmountInr,
+      offerItemsAmountInr: parsed.data.offerItemsAmountInr,
       originalAmountInr: parsed.data.originalAmountInr,
+      manharOfferDiscountInr: parsed.data.manharOfferDiscountInr,
       itemDescription: parsed.data.itemDescription,
       applyVoucherCode: parsed.data.applyVoucherCode || undefined,
       applyBirthdayBenefit: Boolean(parsed.data.applyBirthdayBenefit),
@@ -88,6 +107,10 @@ export async function POST(request: Request) {
       const statusMap: Record<BillingServiceError["code"], number> = {
         UNKNOWN_CUSTOMER: 404,
         INVALID_AMOUNT: 400,
+        AMOUNT_MISMATCH: 400,
+        INVALID_DISCOUNT: 400,
+        DISCOUNT_EXCEEDS_BILL: 400,
+        CANNOT_COMBINE_OFFER_DISCOUNT_AND_VOUCHER: 400,
         DUPLICATE_RECENT: 409,
         VOUCHER_NOT_FOUND: 404,
         VOUCHER_ALREADY_REDEEMED: 409,

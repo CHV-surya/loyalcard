@@ -107,25 +107,27 @@ async function main() {
       `Running Counter Billing & Loyalty Automation tests against ${BASE_URL}...\n`
     )
 
-    // 1. Verify exact Admin Sidebar Navigation Order
+    // 1. Verify exact Admin Sidebar Navigation Order (Rewards, Notifications & Reports removed)
     const expectedOrder = [
       "Dashboard",
       "Scan & Stamp",
       "Customers",
-      "Rewards",
       "Campaigns",
       "Instagram Updates",
-      "Notifications",
-      "Reports",
       "Store Settings",
     ]
     const actualOrder = ADMIN_NAV_ITEMS.map((item) => item.title)
     assert(
       actualOrder.length === expectedOrder.length &&
-        actualOrder.every((label, idx) => label === expectedOrder[idx]),
+        actualOrder.every((label, idx) => label === expectedOrder[idx]) &&
+        !actualOrder.includes("Rewards") &&
+        !actualOrder.includes("Notifications") &&
+        !actualOrder.includes("Reports"),
       `Sidebar order mismatch. Expected ${JSON.stringify(expectedOrder)}, got ${JSON.stringify(actualOrder)}`
     )
-    console.log("1. [PASS] Admin sidebar order verified (1–9 exact sequence)")
+    console.log(
+      "1. [PASS] Admin sidebar order verified (Rewards, Notifications & Reports removed)"
+    )
 
     // Seed temporary Admin & Staff
     await db
@@ -325,90 +327,105 @@ async function main() {
       return { status: res.status, data }
     }
 
-    // 3. Inclusive Threshold Boundaries (>=) + Non-Qualifying Bill Recording
-    // Silver: ₹999 recorded without badge, ₹1,000 earns 1 badge
-    const s999 = await postBill({
+    // 3. Inclusive Threshold Boundaries (>=) + Non-Qualifying Bill Recording (dynamic against configured tier minimums)
+    const tiersRes = await fetch(`${BASE_URL}/api/admin/membership-tiers`, {
+      headers: { Cookie: adminHeaders.Cookie },
+    })
+    const tiersData = (await tiersRes.json()) as {
+      tiers?: { tierCode: string; minQualifyingPurchaseInr: number }[]
+    }
+    const minByTier = new Map<string, number>()
+    for (const t of tiersData.tiers ?? []) {
+      minByTier.set(t.tierCode, Number(t.minQualifyingPurchaseInr))
+    }
+    const silverMin = minByTier.get("silver") ?? 1000
+    const goldMin = minByTier.get("gold") ?? 1500
+    const platMin = minByTier.get("platinum") ?? 2000
+
+    // Silver: (silverMin - 1) recorded without badge, silverMin earns 1 badge
+    const sBelow = await postBill({
       customerId: silverCust.id,
-      originalAmountInr: 999,
+      originalAmountInr: silverMin - 1,
       itemDescription: "Cotton Pocket Square",
       bypassDuplicateCooldown: true,
     })
     assert(
-      s999.status === 201 &&
-        s999.data.badgeEarned === false &&
-        s999.data.currentStamps === 0 &&
-        s999.data.bill?.originalAmountInr === 999 &&
-        s999.data.bill?.manharMemberDiscountInr === 49.95 &&
-        s999.data.bill?.finalPayableAmountInr === 949.05,
-      `Silver ₹999 must record bill with no badge and 5% MANHAR Silver discount: ${JSON.stringify(s999)}`
+      sBelow.status === 201 &&
+        sBelow.data.badgeEarned === false &&
+        sBelow.data.currentStamps === 0 &&
+        sBelow.data.bill?.originalAmountInr === silverMin - 1 &&
+        sBelow.data.bill?.manharOfferDiscountInr === 0 &&
+        sBelow.data.bill?.manharMemberDiscountInr === 0 &&
+        sBelow.data.bill?.finalPayableAmountInr === silverMin - 1,
+      `Silver ₹${silverMin - 1} must record bill with no badge and ₹${silverMin - 1} payable: ${JSON.stringify(sBelow)}`
     )
 
-    const s1000 = await postBill({
+    const sExact = await postBill({
       customerId: silverCust.id,
-      originalAmountInr: 1000,
+      originalAmountInr: silverMin,
       itemDescription: "Linen Shirt",
       bypassDuplicateCooldown: true,
     })
     assert(
-      s1000.status === 201 &&
-        s1000.data.badgeEarned === true &&
-        s1000.data.currentStamps === 1,
-      `Silver ₹1,000 must earn 1 badge: ${JSON.stringify(s1000)}`
+      sExact.status === 201 &&
+        sExact.data.badgeEarned === true &&
+        sExact.data.currentStamps === 1,
+      `Silver ₹${silverMin} must earn 1 badge: ${JSON.stringify(sExact)}`
     )
 
-    // Gold: ₹1,499 recorded without badge, ₹1,500 earns 1 badge
-    const g1499 = await postBill({
+    // Gold: (goldMin - 1) recorded without badge, goldMin earns 1 badge
+    const gBelow = await postBill({
       customerId: goldCust.id,
-      originalAmountInr: 1499,
+      originalAmountInr: goldMin - 1,
       itemDescription: "Silk Tie",
       bypassDuplicateCooldown: true,
     })
     assert(
-      g1499.status === 201 &&
-        g1499.data.badgeEarned === false &&
-        g1499.data.currentStamps === 0,
-      "Gold ₹1,499 must record bill without badge"
+      gBelow.status === 201 &&
+        gBelow.data.badgeEarned === false &&
+        gBelow.data.currentStamps === 0,
+      `Gold ₹${goldMin - 1} must record bill without badge`
     )
-    const g1500 = await postBill({
+    const gExact = await postBill({
       customerId: goldCust.id,
-      originalAmountInr: 1500,
+      originalAmountInr: goldMin,
       itemDescription: "Festive Kurta",
       bypassDuplicateCooldown: true,
     })
     assert(
-      g1500.status === 201 &&
-        g1500.data.badgeEarned === true &&
-        g1500.data.currentStamps === 1,
-      "Gold ₹1,500 must earn 1 badge"
+      gExact.status === 201 &&
+        gExact.data.badgeEarned === true &&
+        gExact.data.currentStamps === 1,
+      `Gold ₹${goldMin} must earn 1 badge`
     )
 
-    // Platinum: ₹1,999 recorded without badge, ₹2,000 earns 1 badge
-    const p1999 = await postBill({
+    // Platinum: (platMin - 1) recorded without badge, platMin earns 1 badge
+    const pBelow = await postBill({
       customerId: platCust.id,
-      originalAmountInr: 1999,
+      originalAmountInr: platMin - 1,
       itemDescription: "Embroidered Stole",
       bypassDuplicateCooldown: true,
     })
     assert(
-      p1999.status === 201 &&
-        p1999.data.badgeEarned === false &&
-        p1999.data.currentStamps === 0,
-      "Platinum ₹1,999 must record bill without badge"
+      pBelow.status === 201 &&
+        pBelow.data.badgeEarned === false &&
+        pBelow.data.currentStamps === 0,
+      `Platinum ₹${platMin - 1} must record bill without badge`
     )
-    const p2000 = await postBill({
+    const pExact = await postBill({
       customerId: platCust.id,
-      originalAmountInr: 2000,
+      originalAmountInr: platMin,
       itemDescription: "Bandhgala Jacket",
       bypassDuplicateCooldown: true,
     })
     assert(
-      p2000.status === 201 &&
-        p2000.data.badgeEarned === true &&
-        p2000.data.currentStamps === 1,
-      "Platinum ₹2,000 must earn 1 badge"
+      pExact.status === 201 &&
+        pExact.data.badgeEarned === true &&
+        pExact.data.currentStamps === 1,
+      `Platinum ₹${platMin} must earn 1 badge`
     )
     console.log(
-      "3. [PASS] Inclusive thresholds (₹999/₹1,000, ₹1,499/₹1,500, ₹1,999/₹2,000) & non-qualifying bill logging verified"
+      `3. [PASS] Inclusive thresholds (₹${silverMin - 1}/₹${silverMin}, ₹${goldMin - 1}/₹${goldMin}, ₹${platMin - 1}/₹${platMin}) & non-qualifying bill logging verified`
     )
 
     // 4. Complete Remaining 7 Qualifying Bills -> Unlock Tier Rewards

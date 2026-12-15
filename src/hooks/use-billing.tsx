@@ -155,7 +155,10 @@ export function useBilling() {
           credentials: "include",
           body: JSON.stringify({
             customerId: input.customerId,
+            regularItemsAmountInr: input.regularItemsAmountInr,
+            offerItemsAmountInr: input.offerItemsAmountInr,
             originalAmountInr: input.originalAmountInr,
+            manharOfferDiscountInr: input.manharOfferDiscountInr,
             itemDescription: input.itemDescription,
             applyVoucherCode: input.applyVoucherCode,
             applyBirthdayBenefit: input.applyBirthdayBenefit,

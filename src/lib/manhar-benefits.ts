@@ -48,6 +48,66 @@ export function roundCurrencyInr(value: number): number {
   return Math.round((value + Number.EPSILON) * 100) / 100
 }
 
+export interface CategoryBillCalculation {
+  regularItemsAmountInr: number
+  offerItemsAmountInr: number
+  totalBillInr: number
+  manharOfferDiscountInr: number
+  membershipTier: MembershipTierCode
+  membershipSharePercent: number
+  membershipDiscountInr: number
+  totalSavedInr: number
+  finalPayableInr: number
+}
+
+/**
+ * Category-based MANHAR counter billing calculation (manual offer discount):
+ *   Total Bill          = Regular Items + Offer Items
+ *   Membership Discount = MANHAR Offer Discount * Membership Share %
+ *                         (Silver 50%, Gold 80%, Platinum 100%)
+ *   Total Saved         = MANHAR Offer Discount + Membership Discount
+ *   Final Payable       = Total Bill - Total Saved
+ *
+ * Example (Silver):
+ *   Regular ₹6,500 + Offer ₹3,000 = Total Bill ₹9,500
+ *   MANHAR Offer Discount = ₹650
+ *   Membership Discount   = ₹650 * 50% = ₹325
+ *   Total Saved           = ₹650 + ₹325 = ₹975
+ *   Final Payable         = ₹9,500 - ₹975 = ₹8,525
+ */
+export function calculateCategoryBill(params: {
+  regularItemsAmountInr: number
+  offerItemsAmountInr: number
+  manharOfferDiscountInr: number
+  tier: MembershipTierCode | MembershipTierLabel | string | null | undefined
+}): CategoryBillCalculation {
+  const regular = roundCurrencyInr(Math.max(0, params.regularItemsAmountInr))
+  const offer = roundCurrencyInr(Math.max(0, params.offerItemsAmountInr))
+  const totalBill = roundCurrencyInr(regular + offer)
+  const offerDiscount = roundCurrencyInr(
+    Math.max(0, params.manharOfferDiscountInr)
+  )
+  const tierCode = normalizeTierCode(params.tier)
+  const sharePct = MEMBERSHIP_DISCOUNT_SHARE_PERCENT[tierCode]
+  const membershipDiscount = roundCurrencyInr(
+    (offerDiscount * sharePct) / 100
+  )
+  const totalSaved = roundCurrencyInr(offerDiscount + membershipDiscount)
+  const finalPayable = roundCurrencyInr(Math.max(0, totalBill - totalSaved))
+
+  return {
+    regularItemsAmountInr: regular,
+    offerItemsAmountInr: offer,
+    totalBillInr: totalBill,
+    manharOfferDiscountInr: offerDiscount,
+    membershipTier: tierCode,
+    membershipSharePercent: sharePct,
+    membershipDiscountInr: membershipDiscount,
+    totalSavedInr: totalSaved,
+    finalPayableInr: finalPayable,
+  }
+}
+
 export interface ManharDiscountBreakdown {
   originalAmountInr: number
   manharDiscountPercent: number
@@ -59,16 +119,8 @@ export interface ManharDiscountBreakdown {
 }
 
 /**
- * Exact MANHAR discount calculation:
- *   Base MANHAR Discount = Original Bill * Configured Discount %
- *   Customer Discount    = Base MANHAR Discount * Membership Benefit %
- *   Final Payable        = Original Bill - Customer Discount
- *
- * Example (Original = ₹9,999, MANHAR = 10%):
- *   Base     = ₹999.90
- *   Silver   = ₹499.95  (50% of base)
- *   Gold     = ₹799.92  (80% of base)
- *   Platinum = ₹999.90  (100% of base)
+ * Legacy helper retained for read-only historical comparisons.
+ * Live counter billing uses `calculateCategoryBill` with manual MANHAR Offer Discount.
  */
 export function calculateManharDiscount(params: {
   originalAmountInr: number
@@ -145,6 +197,25 @@ function isLeapYear(y: number): boolean {
   return (y % 4 === 0 && y % 100 !== 0) || y % 400 === 0
 }
 
+function daysInMonth(year: number, month: number): number {
+  return new Date(Date.UTC(year, month, 0)).getUTCDate()
+}
+
+function subtractOneCalendarMonth(
+  year: number,
+  month: number,
+  day: number
+): { year: number; month: number; day: number } {
+  const prevYear = month === 1 ? year - 1 : year
+  const prevMonth = month === 1 ? 12 : month - 1
+  const prevDay = Math.min(day, daysInMonth(prevYear, prevMonth))
+  return { year: prevYear, month: prevMonth, day: prevDay }
+}
+
+function dayNumToIso(dayNum: number): string {
+  return new Date(dayNum * 86_400_000).toISOString().slice(0, 10)
+}
+
 function resolveBirthdayInYear(
   birthMonth: number,
   birthDay: number,
@@ -155,6 +226,56 @@ function resolveBirthdayInYear(
     return { year: targetYear, month: 2, day: 28 }
   }
   return { year: targetYear, month: birthMonth, day: birthDay }
+}
+
+function computeTierBirthdayWindow(
+  birthday: { year: number; month: number; day: number },
+  tierCode: MembershipTierCode
+): {
+  startDayNum: number
+  endDayNum: number
+  windowStartIso: string
+  birthdayDateIso: string
+  windowEndIso: string
+  windowLabel: string
+} {
+  const endDayNum = toUtcDayNumber(birthday.year, birthday.month, birthday.day)
+  let startDayNum: number
+  let windowLabel: string
+
+  if (tierCode === "platinum") {
+    const startParts = subtractOneCalendarMonth(
+      birthday.year,
+      birthday.month,
+      birthday.day
+    )
+    startDayNum = toUtcDayNumber(
+      startParts.year,
+      startParts.month,
+      startParts.day
+    )
+    windowLabel = "1 month before birthday through birthday"
+  } else if (tierCode === "gold") {
+    startDayNum = endDayNum - 6
+    windowLabel = "Birthday & previous 6 days"
+  } else {
+    startDayNum = endDayNum - 2
+    windowLabel = "Birthday & previous 2 days"
+  }
+
+  const birthdayDateIso = formatIsoCalendar(
+    birthday.year,
+    birthday.month,
+    birthday.day
+  )
+  return {
+    startDayNum,
+    endDayNum,
+    windowStartIso: dayNumToIso(startDayNum),
+    birthdayDateIso,
+    windowEndIso: birthdayDateIso,
+    windowLabel,
+  }
 }
 
 export interface BirthdayBenefitEligibility {
@@ -170,18 +291,19 @@ export interface BirthdayBenefitEligibility {
   windowStartIso: string | null
   birthdayDateIso: string | null
   windowEndIso: string | null
+  windowLabel: string
   timezone: string
   statusMessage: string
 }
 
 /**
- * Evaluates whether a customer is eligible for their annual birthday benefit
- * across the exact 3-calendar-day window:
- *   [birthday - 1 calendar day, birthday, birthday + 1 calendar day]
- * in the store timezone (`Asia/Kolkata` default).
+ * Evaluates tier-specific, backward-looking calendar-date birthday eligibility
+ * in the store timezone (`Asia/Kolkata` default):
+ * - Silver:   [birthday - 2 calendar days, birthday]  (no ₹ benefit)
+ * - Gold:     [birthday - 6 calendar days, birthday]  (₹500 benefit)
+ * - Platinum: [birthday - 1 calendar month, birthday] (₹700 benefit)
  *
- * Handles year boundaries cleanly (e.g. Jan 1 birthday window spans Dec 31 – Jan 2;
- * Dec 31 birthday window spans Dec 30 – Jan 1).
+ * Uses exact calendar-date arithmetic (handles month-ends, year-ends, & leap years).
  */
 export function evaluateBirthdayBenefitWindow(params: {
   birthdayIso: string | null | undefined
@@ -194,38 +316,26 @@ export function evaluateBirthdayBenefitWindow(params: {
   const tierCode = normalizeTierCode(params.tier)
   const tierLabel = tierCodeToLabel(tierCode)
   const cap = MEMBERSHIP_BIRTHDAY_BENEFIT_INR[tierCode]
+  const hasTierBenefit = cap > 0
   const mode: BirthdayBenefitMode =
     params.benefitMode === "discount" ? "discount" : "capped_credit"
   const tz = params.timeZone || DEFAULT_STORE_TIMEZONE
   const today = getStoreCalendarDate(params.now ?? new Date(), tz)
   const todayDayNum = toUtcDayNumber(today.year, today.month, today.day)
 
-  if (cap <= 0) {
-    return {
-      tier: tierCode,
-      tierLabel,
-      hasTierBenefit: false,
-      benefitCapInr: 0,
-      benefitMode: mode,
-      isWithinWindow: false,
-      alreadyRedeemedForYear: false,
-      isEligibleNow: false,
-      birthdayYear: today.year,
-      windowStartIso: null,
-      birthdayDateIso: null,
-      windowEndIso: null,
-      timezone: tz,
-      statusMessage:
-        "Silver membership does not include a birthday benefit. Upgrade to Gold (₹500) or Platinum (₹700) to unlock annual birthday privileges.",
-    }
-  }
+  const defaultWindowLabel =
+    tierCode === "platinum"
+      ? "1 month before birthday through birthday"
+      : tierCode === "gold"
+        ? "Birthday & previous 6 days"
+        : "Birthday & previous 2 days"
 
   const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec((params.birthdayIso ?? "").trim())
   if (!match) {
     return {
       tier: tierCode,
       tierLabel,
-      hasTierBenefit: true,
+      hasTierBenefit,
       benefitCapInr: cap,
       benefitMode: mode,
       isWithinWindow: false,
@@ -235,72 +345,87 @@ export function evaluateBirthdayBenefitWindow(params: {
       windowStartIso: null,
       birthdayDateIso: null,
       windowEndIso: null,
+      windowLabel: defaultWindowLabel,
       timezone: tz,
-      statusMessage: `Add your birthday in Profile to unlock your ₹${cap} ${tierLabel} birthday benefit.`,
+      statusMessage: hasTierBenefit
+        ? `Add your birthday in Profile to unlock your ₹${cap} ${tierLabel} birthday benefit.`
+        : "Silver membership does not include a birthday benefit. Upgrade to Gold (₹500) or Platinum (₹700) to unlock annual birthday privileges.",
     }
   }
 
   const birthMonth = Number(match[2])
   const birthDay = Number(match[3])
 
-  // Check previous year, current year, and next year to handle Dec 31 / Jan 1 rollovers
-  const candidateYears = [today.year - 1, today.year, today.year + 1]
+  // Backward-looking windows end ON the birthday itself, so `today` can fall inside
+  // either this calendar year's birthday window or next calendar year's (e.g., Dec -> Jan).
+  const candidateYears = [today.year, today.year + 1]
   let matchedBirthday: { year: number; month: number; day: number } | null = null
+  let matchedWindow: ReturnType<typeof computeTierBirthdayWindow> | null = null
+
   for (const yr of candidateYears) {
     const b = resolveBirthdayInYear(birthMonth, birthDay, yr)
-    const bDayNum = toUtcDayNumber(b.year, b.month, b.day)
-    if (todayDayNum >= bDayNum - 1 && todayDayNum <= bDayNum + 1) {
+    const win = computeTierBirthdayWindow(b, tierCode)
+    if (todayDayNum >= win.startDayNum && todayDayNum <= win.endDayNum) {
       matchedBirthday = b
+      matchedWindow = win
       break
     }
   }
 
-  const targetBirthday =
-    matchedBirthday ?? resolveBirthdayInYear(birthMonth, birthDay, today.year)
-  const targetDayNum = toUtcDayNumber(
-    targetBirthday.year,
-    targetBirthday.month,
-    targetBirthday.day
-  )
-  const windowStartIso = new Date((targetDayNum - 1) * 86_400_000)
-    .toISOString()
-    .slice(0, 10)
-  const birthdayDateIso = formatIsoCalendar(
-    targetBirthday.year,
-    targetBirthday.month,
-    targetBirthday.day
-  )
-  const windowEndIso = new Date((targetDayNum + 1) * 86_400_000)
-    .toISOString()
-    .slice(0, 10)
+  // If not currently in a window, pick this year's birthday if upcoming, else next year's.
+  let targetBirthday = matchedBirthday
+  let targetWindow = matchedWindow
+  if (!targetBirthday || !targetWindow) {
+    const thisYearBirthday = resolveBirthdayInYear(
+      birthMonth,
+      birthDay,
+      today.year
+    )
+    const thisYearWindow = computeTierBirthdayWindow(thisYearBirthday, tierCode)
+    if (todayDayNum <= thisYearWindow.endDayNum) {
+      targetBirthday = thisYearBirthday
+      targetWindow = thisYearWindow
+    } else {
+      targetBirthday = resolveBirthdayInYear(
+        birthMonth,
+        birthDay,
+        today.year + 1
+      )
+      targetWindow = computeTierBirthdayWindow(targetBirthday, tierCode)
+    }
+  }
 
   const redeemedSet = new Set(params.redeemedYears ?? [])
-  const alreadyRedeemed = redeemedSet.has(targetBirthday.year)
+  const alreadyRedeemed = hasTierBenefit && redeemedSet.has(targetBirthday.year)
   const isWithinWindow = matchedBirthday !== null
-  const isEligibleNow = isWithinWindow && !alreadyRedeemed
+  const isEligibleNow = hasTierBenefit && isWithinWindow && !alreadyRedeemed
 
   let statusMessage: string
-  if (alreadyRedeemed) {
+  if (!hasTierBenefit) {
+    statusMessage =
+      "Silver membership does not include a birthday benefit. Upgrade to Gold (₹500) or Platinum (₹700) to unlock annual birthday privileges."
+  } else if (alreadyRedeemed) {
     statusMessage = `Your ₹${cap} ${tierLabel} birthday benefit for ${targetBirthday.year} has already been redeemed.`
   } else if (isEligibleNow) {
-    statusMessage = `Happy Birthday! Your ₹${cap} ${tierLabel} birthday benefit is active from ${windowStartIso} to ${windowEndIso}.`
+    statusMessage = `Happy Birthday! Your ₹${cap} ${tierLabel} birthday benefit is active from ${targetWindow.windowStartIso} through ${targetWindow.windowEndIso}.`
   } else {
-    statusMessage = `Your ₹${cap} ${tierLabel} birthday benefit will be active across ${windowStartIso} – ${windowEndIso} (3 calendar days around your birthday).`
+    statusMessage = `Your ₹${cap} ${tierLabel} birthday benefit will be active from ${targetWindow.windowStartIso} through ${targetWindow.windowEndIso} (${targetWindow.windowLabel}).`
   }
 
   return {
     tier: tierCode,
     tierLabel,
-    hasTierBenefit: true,
+    hasTierBenefit,
     benefitCapInr: cap,
     benefitMode: mode,
     isWithinWindow,
     alreadyRedeemedForYear: alreadyRedeemed,
     isEligibleNow,
     birthdayYear: targetBirthday.year,
-    windowStartIso,
-    birthdayDateIso,
-    windowEndIso,
+    windowStartIso: targetWindow.windowStartIso,
+    birthdayDateIso: targetWindow.birthdayDateIso,
+    windowEndIso: targetWindow.windowEndIso,
+    windowLabel: targetWindow.windowLabel,
     timezone: tz,
     statusMessage,
   }

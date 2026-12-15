@@ -406,12 +406,15 @@ export default function CustomerPaymentPage() {
                   <ul className="mt-1.5 space-y-1 text-[11px] font-medium text-[#1C2321]">
                     <li>
                       • {targetPlanDetails.discountSharePercent}% of MANHAR
-                      discount ({targetPlanDetails.effectiveDiscountAtCurrentBase}
-                      %)
+                      Offer Discount
                     </li>
                     <li>
                       • ₹{targetPlanDetails.birthdayBenefitInr} annual birthday
-                      benefit
+                      benefit (
+                      {targetPlanDetails.tierCode === "platinum"
+                        ? "1-month window"
+                        : "7-day window"}
+                      )
                     </li>
                     <li>• {targetPlanDetails.eightBadgeRewardTitle}</li>
                   </ul>

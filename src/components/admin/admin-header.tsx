@@ -5,7 +5,6 @@ import { usePathname } from "next/navigation"
 import { Menu } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { VastraLogo } from "@/components/shared/vastra-logo"
-import { AdminNotificationsMenu } from "@/components/admin/admin-notifications-menu"
 import { UserProfileMenu } from "@/components/admin/user-profile-menu"
 import { getAdminPageMeta } from "@/constants/navigation"
 import { BRAND } from "@/constants/brand"
@@ -50,7 +49,6 @@ export function AdminHeader({ onOpenMobileMenu }: AdminHeaderProps) {
       </div>
 
       <div className="flex shrink-0 items-center gap-2.5">
-        <AdminNotificationsMenu />
         <UserProfileMenu />
       </div>
     </header>

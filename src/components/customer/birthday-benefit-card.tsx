@@ -44,9 +44,9 @@ export function BirthdayBenefitCard({
           </Link>
         </div>
         <p className="text-[11px] leading-relaxed text-[#5B6662]">
-          Upgrade to <strong>Gold (₹500)</strong> or{" "}
-          <strong>Platinum (₹700)</strong> to unlock an annual birthday bill
-          benefit valid across 3 calendar days around your birthday.
+          Upgrade to <strong>Gold (₹500 · 7-day window)</strong> or{" "}
+          <strong>Platinum (₹700 · 1-month window)</strong> to unlock an annual
+          birthday bill benefit.
         </p>
       </SurfaceCard>
     )
@@ -105,7 +105,9 @@ export function BirthdayBenefitCard({
               ) : benefit.alreadyRedeemedForYear ? (
                 <span>Redeemed {benefit.birthdayYear}</span>
               ) : (
-                <span>3-Day Window</span>
+                <span>
+                  {benefit.tier === "platinum" ? "1-Month Window" : "7-Day Window"}
+                </span>
               )}
             </StatusBadge>
           </div>

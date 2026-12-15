@@ -16,8 +16,7 @@ import {
   storeSettings,
 } from "@/db/schema"
 import {
-  calculateManharDiscount,
-  DEFAULT_MANHAR_DISCOUNT_PERCENT,
+  calculateCategoryBill,
   DEFAULT_STORE_TIMEZONE,
   evaluateBirthdayBenefitWindow,
   roundCurrencyInr,
@@ -57,6 +56,10 @@ export class BillingServiceError extends Error {
     public readonly code:
       | "UNKNOWN_CUSTOMER"
       | "INVALID_AMOUNT"
+      | "AMOUNT_MISMATCH"
+      | "INVALID_DISCOUNT"
+      | "DISCOUNT_EXCEEDS_BILL"
+      | "CANNOT_COMBINE_OFFER_DISCOUNT_AND_VOUCHER"
       | "DUPLICATE_RECENT"
       | "VOUCHER_NOT_FOUND"
       | "VOUCHER_ALREADY_REDEEMED"
@@ -112,7 +115,10 @@ export const billingService = {
    */
   async confirmBillAtomic(params: {
     customerOrMembershipId: string
-    originalAmountInr: number
+    regularItemsAmountInr?: number
+    offerItemsAmountInr?: number
+    originalAmountInr?: number
+    manharOfferDiscountInr?: number
     itemDescription?: string
     applyVoucherCode?: string
     applyBirthdayBenefit?: boolean
@@ -123,11 +129,66 @@ export const billingService = {
     idempotencyKey?: string
     bypassDuplicateCooldown?: boolean
   }) {
-    const originalAmount = roundCurrencyInr(params.originalAmountInr)
+    const hasCategoryInputs =
+      params.regularItemsAmountInr !== undefined ||
+      params.offerItemsAmountInr !== undefined
+
+    let regularItems = 0
+    let offerItems = 0
+    let originalAmount = 0
+
+    if (hasCategoryInputs) {
+      const rawRegular = params.regularItemsAmountInr ?? 0
+      const rawOffer = params.offerItemsAmountInr ?? 0
+      if (
+        !Number.isFinite(rawRegular) ||
+        rawRegular < 0 ||
+        !Number.isFinite(rawOffer) ||
+        rawOffer < 0
+      ) {
+        throw new BillingServiceError(
+          "INVALID_AMOUNT",
+          "Regular Items and Offer Items amounts must be ₹0 or greater."
+        )
+      }
+      regularItems = roundCurrencyInr(rawRegular)
+      offerItems = roundCurrencyInr(rawOffer)
+      originalAmount = roundCurrencyInr(regularItems + offerItems)
+
+      if (params.originalAmountInr !== undefined) {
+        const providedTotal = roundCurrencyInr(params.originalAmountInr)
+        if (Math.abs(providedTotal - originalAmount) > 0.005) {
+          throw new BillingServiceError(
+            "AMOUNT_MISMATCH",
+            `Regular Items (₹${regularItems.toLocaleString("en-IN")}) + Offer Items (₹${offerItems.toLocaleString("en-IN")}) = ₹${originalAmount.toLocaleString("en-IN")}, which does not match Total Bill ₹${providedTotal.toLocaleString("en-IN")}.`
+          )
+        }
+      }
+    } else {
+      originalAmount = roundCurrencyInr(params.originalAmountInr ?? 0)
+      regularItems = originalAmount
+      offerItems = 0
+    }
+
     if (!Number.isFinite(originalAmount) || originalAmount <= 0) {
       throw new BillingServiceError(
         "INVALID_AMOUNT",
-        "Enter a valid purchase amount greater than ₹0."
+        "Total Bill (Regular Items + Offer Items) must be greater than ₹0."
+      )
+    }
+
+    const rawOfferDiscount = params.manharOfferDiscountInr ?? 0
+    if (!Number.isFinite(rawOfferDiscount) || rawOfferDiscount < 0) {
+      throw new BillingServiceError(
+        "INVALID_DISCOUNT",
+        "MANHAR Offer Discount cannot be negative."
+      )
+    }
+    const manharOfferDiscount = roundCurrencyInr(rawOfferDiscount)
+    if (manharOfferDiscount > originalAmount) {
+      throw new BillingServiceError(
+        "DISCOUNT_EXCEEDS_BILL",
+        "MANHAR Offer Discount cannot exceed Total Bill."
       )
     }
 
@@ -138,6 +199,12 @@ export const billingService = {
       throw new BillingServiceError(
         "CANNOT_COMBINE_BIRTHDAY_AND_VOUCHER",
         "Birthday benefit and 8-badge completion voucher cannot be combined on the same bill. Select one benefit per bill."
+      )
+    }
+    if (normalizedVoucherCodeInput && manharOfferDiscount > 0) {
+      throw new BillingServiceError(
+        "CANNOT_COMBINE_OFFER_DISCOUNT_AND_VOUCHER",
+        "Manual MANHAR Offer Discount cannot be combined with an 8-badge reward voucher on the same bill."
       )
     }
 
@@ -187,16 +254,13 @@ export const billingService = {
         }
       }
 
-      // 2. Load store cooldown, MANHAR discount, timezone, & birthday mode settings
+      // 2. Load store cooldown, timezone, & birthday mode settings
       const [settings] = await tx
         .select()
         .from(storeSettings)
         .where(eq(storeSettings.storeKey, "vastra_flagship"))
         .limit(1)
       const cooldownSeconds = settings?.duplicateStampCooldownSeconds ?? 45
-      const manharDiscountPercent = settings
-        ? Number(settings.manharDiscountPercent ?? DEFAULT_MANHAR_DISCOUNT_PERCENT)
-        : DEFAULT_MANHAR_DISCOUNT_PERCENT
       const storeTimezone = settings?.storeTimezone || DEFAULT_STORE_TIMEZONE
       const birthdayBenefitMode: BirthdayBenefitMode =
         settings?.birthdayBenefitMode === "discount"
@@ -268,7 +332,11 @@ export const billingService = {
       const tierConfig = await membershipService.getTierConfig(tierCode, tx)
       const effectiveBadgesRequired =
         membership.stampsPerCard || tierConfig.badgesRequired
-      const itemDesc = params.itemDescription?.trim() || "Boutique Purchase"
+      const itemDesc =
+        params.itemDescription?.trim() ||
+        (offerItems > 0
+          ? `Regular ₹${regularItems.toLocaleString("en-IN")} + Offer ₹${offerItems.toLocaleString("en-IN")}`
+          : "Regular Items Bill")
       const billCode = buildBillCode()
       const now = new Date()
 
@@ -418,6 +486,9 @@ export const billingService = {
             qualifyingThresholdSnapshotInr:
               tierConfig.minQualifyingPurchaseInr.toFixed(2),
             originalAmountInr: calc.originalPurchaseAmountInr.toFixed(2),
+            regularItemsAmountInr: regularItems.toFixed(2),
+            offerItemsAmountInr: offerItems.toFixed(2),
+            manharOfferDiscountInr: "0.00",
             itemDescription: itemDesc,
             appliedVoucherId: voucher.id,
             appliedVoucherCodeSnapshot: voucher.voucherCode,
@@ -503,14 +574,22 @@ export const billingService = {
       }
 
       // =========================================================================
-      // BRANCH B: Standard Bill (MANHAR Discount + Optional Birthday Benefit)
+      // BRANCH B: Category-Based Bill (Manual MANHAR Offer Discount + Membership Share + Optional Birthday Benefit)
       // Preserves any existing 8-badge voucher untouched.
       // =========================================================================
-      const manharCalc = calculateManharDiscount({
-        originalAmountInr: originalAmount,
-        manharDiscountPercent,
+      const categoryCalc = calculateCategoryBill({
+        regularItemsAmountInr: regularItems,
+        offerItemsAmountInr: offerItems,
+        manharOfferDiscountInr: manharOfferDiscount,
         tier: tierCode,
       })
+
+      if (categoryCalc.totalSavedInr > originalAmount) {
+        throw new BillingServiceError(
+          "DISCOUNT_EXCEEDS_BILL",
+          `Total discount (MANHAR Offer ₹${categoryCalc.manharOfferDiscountInr.toLocaleString("en-IN")} + ${tierConfig.displayName} Membership ₹${categoryCalc.membershipDiscountInr.toLocaleString("en-IN")} = ₹${categoryCalc.totalSavedInr.toLocaleString("en-IN")}) cannot exceed Total Bill (₹${originalAmount.toLocaleString("en-IN")}).`
+        )
+      }
 
       // Evaluate birthday benefit status under row lock
       const existingBirthdayRedemptions = await tx
@@ -546,11 +625,14 @@ export const billingService = {
             birthdayEligibility.statusMessage
           )
         }
-        const remainingAfterManhar = roundCurrencyInr(
-          Math.max(0, originalAmount - manharCalc.customerDiscountInr)
+        const remainingAfterOfferAndMember = roundCurrencyInr(
+          Math.max(0, originalAmount - categoryCalc.totalSavedInr)
         )
         birthdayBenefitAmountInr = roundCurrencyInr(
-          Math.min(remainingAfterManhar, birthdayEligibility.benefitCapInr)
+          Math.min(
+            remainingAfterOfferAndMember,
+            birthdayEligibility.benefitCapInr
+          )
         )
         birthdayBenefitApplied = true
       }
@@ -558,7 +640,7 @@ export const billingService = {
       const totalDiscountInr = roundCurrencyInr(
         Math.min(
           originalAmount,
-          manharCalc.customerDiscountInr + birthdayBenefitAmountInr
+          categoryCalc.totalSavedInr + birthdayBenefitAmountInr
         )
       )
       const finalPayableInr = roundCurrencyInr(
@@ -664,10 +746,8 @@ export const billingService = {
                   ? `You completed all ${effectiveBadgesRequired} ${tierConfig.displayName} badges and unlocked ${tierConfig.rewardTitle}!`
                   : `Progress: ${newStamps}/${effectiveBadgesRequired} badges.`
               }`,
-              actionLabel: cardCompleted
-                ? "View Unlocked Reward"
-                : "Open Loyalty Card",
-              actionHref: cardCompleted ? "/customer/rewards" : "/customer/card",
+              actionLabel: "Open Loyalty Card",
+              actionHref: "/customer/card",
               isRead: false,
               dedupeKey: `stamp:${txnRow.id}`,
             })
@@ -710,16 +790,19 @@ export const billingService = {
           qualifyingThresholdSnapshotInr:
             tierConfig.minQualifyingPurchaseInr.toFixed(2),
           originalAmountInr: originalAmount.toFixed(2),
+          regularItemsAmountInr: regularItems.toFixed(2),
+          offerItemsAmountInr: offerItems.toFixed(2),
+          manharOfferDiscountInr: categoryCalc.manharOfferDiscountInr.toFixed(2),
           itemDescription: itemDesc,
           appliedVoucherId: null,
           appliedVoucherCodeSnapshot: null,
           appliedRewardNameSnapshot: null,
-          manharDiscountPercentSnapshot:
-            manharCalc.manharDiscountPercent.toFixed(2),
+          manharDiscountPercentSnapshot: "0.00",
           membershipBenefitSharePercentSnapshot:
-            manharCalc.membershipSharePercent.toFixed(2),
-          manharBaseDiscountInr: manharCalc.baseDiscountInr.toFixed(2),
-          manharMemberDiscountInr: manharCalc.customerDiscountInr.toFixed(2),
+            categoryCalc.membershipSharePercent.toFixed(2),
+          manharBaseDiscountInr: categoryCalc.manharOfferDiscountInr.toFixed(2),
+          manharMemberDiscountInr:
+            categoryCalc.membershipDiscountInr.toFixed(2),
           birthdayBenefitApplied,
           birthdayBenefitModeSnapshot: birthdayBenefitApplied
             ? birthdayBenefitMode
@@ -764,8 +847,8 @@ export const billingService = {
               title: `Birthday Benefit Applied on ${billCode}!`,
               preview: `Happy Birthday! ₹${birthdayBenefitAmountInr.toLocaleString("en-IN")} ${tierConfig.displayName} birthday benefit was applied to your bill.`,
               details: `Your annual ₹${birthdayEligibility.benefitCapInr.toLocaleString("en-IN")} ${tierConfig.displayName} birthday benefit (${birthdayBenefitMode === "discount" ? "Discount" : "Capped Bill Credit"}) saved ₹${birthdayBenefitAmountInr.toLocaleString("en-IN")} on bill ${billCode}. Final payable: ₹${finalPayableInr.toLocaleString("en-IN")}.`,
-              actionLabel: "View Rewards",
-              actionHref: "/customer/rewards",
+              actionLabel: "Open Loyalty Card",
+              actionHref: "/customer/card",
               isRead: false,
               dedupeKey: `bday-benefit:${birthdayEligibility.birthdayYear}:${customer.id}`,
             })

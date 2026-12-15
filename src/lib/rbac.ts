@@ -12,8 +12,6 @@ export const STAFF_PERMITTED_ADMIN_ROUTES: readonly string[] = [
 export const ADMIN_ONLY_ROUTES: readonly string[] = [
   ROUTES.admin.campaigns,
   ROUTES.admin.instagramUpdates,
-  ROUTES.admin.notifications,
-  ROUTES.admin.reports,
   ROUTES.admin.settings,
 ]
 

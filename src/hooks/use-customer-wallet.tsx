@@ -271,63 +271,6 @@ export function useCustomerNotifications(): CustomerNotificationsContextValue {
   return ctx ?? fallback
 }
 
-/**
- * Admin-only store notification ledger hook (backed by GET /api/admin/notifications).
- */
-export function useAdminNotifications() {
-  const [notifications, setNotifications] = React.useState<
-    CustomerNotification[]
-  >([])
-  const [isLoading, setIsLoading] = React.useState(true)
-  const [error, setError] = React.useState<string | null>(null)
-
-  const fetchAdminNotifs = React.useCallback(async () => {
-    try {
-      const res = await fetch("/api/admin/notifications", {
-        credentials: "include",
-        cache: "no-store",
-      })
-      const data = (await res.json().catch(() => null)) as {
-        notifications?: CustomerNotification[]
-        error?: string
-      } | null
-      if (!res.ok) {
-        return {
-          list: null,
-          err: data?.error || "Unable to load store notifications.",
-        }
-      }
-      return { list: data?.notifications ?? [], err: null }
-    } catch {
-      return { list: null, err: "Network error while loading notifications." }
-    }
-  }, [])
-
-  const refresh = React.useCallback(async () => {
-    setIsLoading(true)
-    setError(null)
-    const { list, err } = await fetchAdminNotifs()
-    if (err) setError(err)
-    else if (list) setNotifications(list)
-    setIsLoading(false)
-  }, [fetchAdminNotifs])
-
-  React.useEffect(() => {
-    let cancelled = false
-    fetchAdminNotifs().then(({ list, err }) => {
-      if (cancelled) return
-      if (err) setError(err)
-      else if (list) setNotifications(list)
-      setIsLoading(false)
-    })
-    return () => {
-      cancelled = true
-    }
-  }, [fetchAdminNotifs])
-
-  return { notifications, isLoading, error, refresh }
-}
-
 export function useCustomerPreferences() {
   const { isAuthenticated } = useCustomerAuth()
   const [preferences, setPreferences] =

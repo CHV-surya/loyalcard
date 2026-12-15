@@ -74,9 +74,11 @@ async function main() {
   const strongPass = "ManharEnh99!"
 
   const { BRAND } = await import("../constants/brand")
-  const { CUSTOMER_BOTTOM_NAV_ITEMS } = await import("../constants/navigation")
+  const { ADMIN_NAV_ITEMS, CUSTOMER_BOTTOM_NAV_ITEMS } = await import(
+    "../constants/navigation"
+  )
   const {
-    calculateManharDiscount,
+    calculateCategoryBill,
     evaluateBirthdayBenefitWindow,
     getAvailableUpgradeTiers,
     isValidUpgradeTransition,
@@ -214,24 +216,29 @@ async function main() {
     )
     assert(
       !homeSource.includes("Recent Store Visits") &&
-        !homeSource.includes("Visit Our Flagship"),
-      "Customer Home must remove Recent Store Visits and Visit Our Flagship"
+        !homeSource.includes("Visit Our Flagship") &&
+        !homeSource.includes("Available Rewards"),
+      "Customer Home must remove Recent Store Visits, Visit Our Flagship, and Available Rewards"
     )
-    const idxRewards = homeSource.indexOf("Available Rewards")
+    const idxCard = homeSource.indexOf("<LoyaltyStampCard")
     const idxPrivileges = homeSource.indexOf("<MemberPrivilegesSection")
     const idxReels = homeSource.indexOf("<InstagramReelsSection")
     assert(
-      idxRewards > 0 && idxPrivileges > idxRewards && idxReels > idxPrivileges,
-      "Customer Home order must be Available Rewards -> Member Privileges -> Instagram Reels"
+      idxCard > 0 && idxPrivileges > idxCard && idxReels > idxPrivileges,
+      "Customer Home order must be Loyalty Card -> Member Privileges -> Instagram Reels"
     )
     assert(
       CUSTOMER_BOTTOM_NAV_ITEMS.some(
         (item) => item.title === "Payment" && item.href === "/customer/payment"
-      ),
-      "Customer bottom navigation must include Payment (/customer/payment)"
+      ) &&
+        !CUSTOMER_BOTTOM_NAV_ITEMS.some((item) => item.title === "Rewards") &&
+        !ADMIN_NAV_ITEMS.some((item) => item.title === "Rewards") &&
+        !ADMIN_NAV_ITEMS.some((item) => item.title === "Notifications") &&
+        !ADMIN_NAV_ITEMS.some((item) => item.title === "Reports"),
+      "Payment nav must exist and Rewards, Notifications & Reports must be absent from Admin navigation"
     )
     console.log(
-      "1. [PASS] Branding ('MANHAR Shopping Mall'), Home section order, & Payment bottom nav verified"
+      "1. [PASS] Branding ('MANHAR Shopping Mall'), Home section order, Payment nav, & Rewards/Notifications/Reports removal verified"
     )
 
     // 2. Pure Benefit Math & Upgrade Visibility Rules
@@ -256,92 +263,214 @@ async function main() {
       "Downgrade and equal tier upgrades must be rejected"
     )
 
-    // MANHAR Discount math for ₹9,999 at 10%
-    const dSilver = calculateManharDiscount({
-      originalAmountInr: 9999,
-      manharDiscountPercent: 10,
+    // Category-Based Billing math: Regular ₹6,500 + Offer ₹3,000 = ₹9,500; Manual Offer Discount ₹650
+    const cSilver = calculateCategoryBill({
+      regularItemsAmountInr: 6500,
+      offerItemsAmountInr: 3000,
+      manharOfferDiscountInr: 650,
       tier: "Silver",
     })
-    const dGold = calculateManharDiscount({
-      originalAmountInr: 9999,
-      manharDiscountPercent: 10,
+    const cGold = calculateCategoryBill({
+      regularItemsAmountInr: 6500,
+      offerItemsAmountInr: 3000,
+      manharOfferDiscountInr: 650,
       tier: "Gold",
     })
-    const dPlat = calculateManharDiscount({
-      originalAmountInr: 9999,
-      manharDiscountPercent: 10,
+    const cPlat = calculateCategoryBill({
+      regularItemsAmountInr: 6500,
+      offerItemsAmountInr: 3000,
+      manharOfferDiscountInr: 650,
       tier: "Platinum",
     })
     assert(
-      dSilver.baseDiscountInr === 999.9 &&
-        dSilver.customerDiscountInr === 499.95 &&
-        dSilver.finalPayableInr === 9499.05,
-      `Silver ₹9,999 @ 10% mismatch: ${JSON.stringify(dSilver)}`
+      cSilver.totalBillInr === 9500 &&
+        cSilver.manharOfferDiscountInr === 650 &&
+        cSilver.membershipDiscountInr === 325 &&
+        cSilver.totalSavedInr === 975 &&
+        cSilver.finalPayableInr === 8525,
+      `Silver category bill mismatch: ${JSON.stringify(cSilver)}`
     )
     assert(
-      dGold.baseDiscountInr === 999.9 &&
-        dGold.customerDiscountInr === 799.92 &&
-        dGold.finalPayableInr === 9199.08,
-      `Gold ₹9,999 @ 10% mismatch: ${JSON.stringify(dGold)}`
+      cGold.totalBillInr === 9500 &&
+        cGold.membershipDiscountInr === 520 &&
+        cGold.totalSavedInr === 1170 &&
+        cGold.finalPayableInr === 8330,
+      `Gold category bill mismatch: ${JSON.stringify(cGold)}`
     )
     assert(
-      dPlat.baseDiscountInr === 999.9 &&
-        dPlat.customerDiscountInr === 999.9 &&
-        dPlat.finalPayableInr === 8999.1,
-      `Platinum ₹9,999 @ 10% mismatch: ${JSON.stringify(dPlat)}`
+      cPlat.totalBillInr === 9500 &&
+        cPlat.membershipDiscountInr === 650 &&
+        cPlat.totalSavedInr === 1300 &&
+        cPlat.finalPayableInr === 8200,
+      `Platinum category bill mismatch: ${JSON.stringify(cPlat)}`
     )
 
-    // Birthday 3-calendar-day window checks (Asia/Kolkata)
-    const bdayDayBefore = evaluateBirthdayBenefitWindow({
-      tier: "Gold",
-      birthdayIso: "1992-05-15",
-      redeemedYears: [],
-      now: new Date("2026-05-14T10:00:00+05:30"),
-    })
-    const bdayExact = evaluateBirthdayBenefitWindow({
-      tier: "Gold",
-      birthdayIso: "1992-05-15",
-      redeemedYears: [],
-      now: new Date("2026-05-15T10:00:00+05:30"),
-    })
-    const bdayDayAfter = evaluateBirthdayBenefitWindow({
-      tier: "Platinum",
-      birthdayIso: "1992-05-15",
-      redeemedYears: [],
-      now: new Date("2026-05-16T22:30:00+05:30"),
-    })
-    const bdayOutside = evaluateBirthdayBenefitWindow({
-      tier: "Platinum",
-      birthdayIso: "1992-05-15",
-      redeemedYears: [],
-      now: new Date("2026-05-17T00:05:00+05:30"),
-    })
-    const bdayYearRollover = evaluateBirthdayBenefitWindow({
-      tier: "Gold",
-      birthdayIso: "1992-01-01",
-      redeemedYears: [],
-      now: new Date("2026-12-31T12:00:00+05:30"),
-    })
-    const bdaySilver = evaluateBirthdayBenefitWindow({
+    // Backward-looking Tier-Specific Birthday Eligibility Windows (Asia/Kolkata)
+    // Silver (Dec 15 birthday): Dec 13, 14, 15 in-window; Dec 12 & Dec 16 out; ₹0 benefit
+    const silverDec12 = evaluateBirthdayBenefitWindow({
       tier: "Silver",
-      birthdayIso: "1992-05-15",
-      redeemedYears: [],
-      now: new Date("2026-05-15T12:00:00+05:30"),
+      birthdayIso: "1992-12-15",
+      now: new Date("2026-12-12T12:00:00+05:30"),
+    })
+    const silverDec13 = evaluateBirthdayBenefitWindow({
+      tier: "Silver",
+      birthdayIso: "1992-12-15",
+      now: new Date("2026-12-13T00:05:00+05:30"),
+    })
+    const silverDec15 = evaluateBirthdayBenefitWindow({
+      tier: "Silver",
+      birthdayIso: "1992-12-15",
+      now: new Date("2026-12-15T23:50:00+05:30"),
+    })
+    const silverDec16 = evaluateBirthdayBenefitWindow({
+      tier: "Silver",
+      birthdayIso: "1992-12-15",
+      now: new Date("2026-12-16T00:05:00+05:30"),
     })
     assert(
-      bdayDayBefore.isEligibleNow &&
-        bdayExact.isEligibleNow &&
-        bdayDayAfter.isEligibleNow &&
-        bdayDayAfter.benefitCapInr === 700 &&
-        !bdayOutside.isEligibleNow &&
-        bdayYearRollover.isEligibleNow &&
-        bdayYearRollover.birthdayYear === 2027 &&
-        !bdaySilver.isEligibleNow &&
-        bdaySilver.benefitCapInr === 0,
-      "Birthday 3-calendar-day window & Silver exclusion unit assertions failed"
+      !silverDec12.isWithinWindow &&
+        silverDec13.isWithinWindow &&
+        silverDec13.windowStartIso === "2026-12-13" &&
+        silverDec13.windowEndIso === "2026-12-15" &&
+        silverDec15.isWithinWindow &&
+        !silverDec16.isWithinWindow &&
+        !silverDec15.isEligibleNow &&
+        silverDec15.benefitCapInr === 0,
+      "Silver backward 3-day window (Dec 13–15) & ₹0 benefit check failed"
+    )
+
+    // Gold (Dec 15 birthday): Dec 9 through Dec 15 (7 days, ₹500)
+    const goldDec8 = evaluateBirthdayBenefitWindow({
+      tier: "Gold",
+      birthdayIso: "1992-12-15",
+      now: new Date("2026-12-08T12:00:00+05:30"),
+    })
+    const goldDec9 = evaluateBirthdayBenefitWindow({
+      tier: "Gold",
+      birthdayIso: "1992-12-15",
+      now: new Date("2026-12-09T09:00:00+05:30"),
+    })
+    const goldDec15 = evaluateBirthdayBenefitWindow({
+      tier: "Gold",
+      birthdayIso: "1992-12-15",
+      now: new Date("2026-12-15T18:00:00+05:30"),
+    })
+    const goldDec16 = evaluateBirthdayBenefitWindow({
+      tier: "Gold",
+      birthdayIso: "1992-12-15",
+      now: new Date("2026-12-16T00:05:00+05:30"),
+    })
+    assert(
+      !goldDec8.isEligibleNow &&
+        goldDec9.isEligibleNow &&
+        goldDec9.windowStartIso === "2026-12-09" &&
+        goldDec9.windowEndIso === "2026-12-15" &&
+        goldDec15.isEligibleNow &&
+        goldDec15.benefitCapInr === 500 &&
+        !goldDec16.isEligibleNow,
+      "Gold backward 7-day window (Dec 9–15, ₹500) check failed"
+    )
+
+    // Platinum (Dec 15 birthday): Nov 15 through Dec 15 (1 calendar month, ₹700)
+    const platNov14 = evaluateBirthdayBenefitWindow({
+      tier: "Platinum",
+      birthdayIso: "1992-12-15",
+      now: new Date("2026-11-14T23:50:00+05:30"),
+    })
+    const platNov15 = evaluateBirthdayBenefitWindow({
+      tier: "Platinum",
+      birthdayIso: "1992-12-15",
+      now: new Date("2026-11-15T00:10:00+05:30"),
+    })
+    const platDec15 = evaluateBirthdayBenefitWindow({
+      tier: "Platinum",
+      birthdayIso: "1992-12-15",
+      now: new Date("2026-12-15T23:00:00+05:30"),
+    })
+    const platDec16 = evaluateBirthdayBenefitWindow({
+      tier: "Platinum",
+      birthdayIso: "1992-12-15",
+      now: new Date("2026-12-16T00:10:00+05:30"),
+    })
+    assert(
+      !platNov14.isEligibleNow &&
+        platNov15.isEligibleNow &&
+        platNov15.windowStartIso === "2026-11-15" &&
+        platNov15.windowEndIso === "2026-12-15" &&
+        platDec15.isEligibleNow &&
+        platDec15.benefitCapInr === 700 &&
+        !platDec16.isEligibleNow,
+      "Platinum 1-month window (Nov 15–Dec 15, ₹700) check failed"
+    )
+
+    // Month-end, Year-end, & Leap-year edge cases
+    const platMar31NonLeap = evaluateBirthdayBenefitWindow({
+      tier: "Platinum",
+      birthdayIso: "1992-03-31",
+      now: new Date("2026-02-28T10:00:00+05:30"),
+    })
+    const platMar31Leap = evaluateBirthdayBenefitWindow({
+      tier: "Platinum",
+      birthdayIso: "1992-03-31",
+      now: new Date("2028-02-29T10:00:00+05:30"),
+    })
+    const platMar31LeapBefore = evaluateBirthdayBenefitWindow({
+      tier: "Platinum",
+      birthdayIso: "1992-03-31",
+      now: new Date("2028-02-28T10:00:00+05:30"),
+    })
+    const platMay31 = evaluateBirthdayBenefitWindow({
+      tier: "Platinum",
+      birthdayIso: "1992-05-31",
+      now: new Date("2026-04-30T10:00:00+05:30"),
+    })
+    const platYearEnd = evaluateBirthdayBenefitWindow({
+      tier: "Platinum",
+      birthdayIso: "1992-01-15",
+      now: new Date("2026-12-15T10:00:00+05:30"),
+    })
+    const goldYearEnd = evaluateBirthdayBenefitWindow({
+      tier: "Gold",
+      birthdayIso: "1992-01-03",
+      now: new Date("2026-12-28T10:00:00+05:30"),
+    })
+    const silverYearEnd = evaluateBirthdayBenefitWindow({
+      tier: "Silver",
+      birthdayIso: "1992-01-01",
+      now: new Date("2026-12-30T10:00:00+05:30"),
+    })
+    const platFeb29Leap = evaluateBirthdayBenefitWindow({
+      tier: "Platinum",
+      birthdayIso: "1996-02-29",
+      now: new Date("2028-01-29T10:00:00+05:30"),
+    })
+    const platFeb29NonLeap = evaluateBirthdayBenefitWindow({
+      tier: "Platinum",
+      birthdayIso: "1996-02-29",
+      now: new Date("2026-01-28T10:00:00+05:30"),
+    })
+    assert(
+      platMar31NonLeap.isEligibleNow &&
+        platMar31NonLeap.windowStartIso === "2026-02-28" &&
+        platMar31Leap.isEligibleNow &&
+        platMar31Leap.windowStartIso === "2028-02-29" &&
+        !platMar31LeapBefore.isEligibleNow &&
+        platMay31.isEligibleNow &&
+        platMay31.windowStartIso === "2026-04-30" &&
+        platYearEnd.isEligibleNow &&
+        platYearEnd.birthdayYear === 2027 &&
+        goldYearEnd.isEligibleNow &&
+        goldYearEnd.birthdayYear === 2027 &&
+        silverYearEnd.isWithinWindow &&
+        silverYearEnd.birthdayYear === 2027 &&
+        platFeb29Leap.isEligibleNow &&
+        platFeb29Leap.windowEndIso === "2028-02-29" &&
+        platFeb29NonLeap.isEligibleNow &&
+        platFeb29NonLeap.windowEndIso === "2026-02-28",
+      "Month-end, year-end, and leap-year birthday boundary assertions failed"
     )
     console.log(
-      "2. [PASS] Upgrade visibility, MANHAR ₹9,999 @ 10% math (₹499.95 / ₹799.92 / ₹999.90), & 3-day Kolkata birthday window verified"
+      "2. [PASS] Category billing (₹9,500 / ₹650 -> Silver ₹975, Gold ₹1,170, Plat ₹1,300) & all 3 tier birthday windows + month/year/leap boundaries verified"
     )
 
     // 3. Seed temporary Admin, Staff, and Silver/Gold/Platinum Customer accounts (DOB = today in Asia/Kolkata)
@@ -571,7 +700,23 @@ async function main() {
       body: JSON.stringify({ manharDiscountPercent: 25 }),
     })
     assert(staffSettingsRes.status === 403, "Staff must be forbidden from updating store settings")
-    console.log("4. [PASS] Store settings (MANHAR 10% discount, PhonePe QR, WhatsApp) & RBAC verified")
+
+    // Confirm removed standalone Admin Notifications & Reports pages return 404 even for Admin
+    const adminNotifPageRes = await fetch(`${BASE_URL}/admin/notifications`, {
+      headers: { Cookie: adminCookie },
+      redirect: "manual",
+    })
+    const adminReportsPageRes = await fetch(`${BASE_URL}/admin/reports`, {
+      headers: { Cookie: adminCookie },
+      redirect: "manual",
+    })
+    assert(
+      adminNotifPageRes.status === 404 && adminReportsPageRes.status === 404,
+      `Removed Admin pages must return 404 (got /admin/notifications=${adminNotifPageRes.status}, /admin/reports=${adminReportsPageRes.status})`
+    )
+    console.log(
+      "4. [PASS] Store settings, RBAC, & removed /admin/notifications (404) and /admin/reports (404) verified"
+    )
 
     // 5. Membership Upgrade Workflow: Customer Request -> Pending -> Admin Approve/Reject
     const custUpgradesRes = await fetch(`${BASE_URL}/api/customer/upgrades`, {
@@ -832,7 +977,7 @@ async function main() {
       "6. [PASS] 2.5s Reel preview S3 upload, >3.5s & spoof rejection, RBAC, & customer Reels feed verified"
     )
 
-    // 7. Live Counter Billing: MANHAR Discount Snapshots & Dynamic Settings Immunity
+    // 7. Live Counter Billing: Category-Based Format, Manual Offer Discount & Safeguards
     async function postBill(body: Record<string, unknown>) {
       const res = await fetch(`${BASE_URL}/api/admin/billing`, {
         method: "POST",
@@ -843,91 +988,132 @@ async function main() {
       return { status: res.status, data }
     }
 
-    const billS9999 = await postBill({
+    // 7a. Safeguard: Regular + Offer != Total Bill -> 400 AMOUNT_MISMATCH
+    const mismatchBill = await postBill({
       customerId: silverCust.id,
-      originalAmountInr: 9999,
-      itemDescription: "Silver Silk Sherwani",
+      regularItemsAmountInr: 6500,
+      offerItemsAmountInr: 3000,
+      originalAmountInr: 9000,
+      manharOfferDiscountInr: 650,
       bypassDuplicateCooldown: true,
     })
     assert(
-      billS9999.status === 201 &&
-        billS9999.data.bill?.manharDiscountPercent === 10 &&
-        billS9999.data.bill?.membershipBenefitSharePercent === 50 &&
-        billS9999.data.bill?.manharMemberDiscountInr === 499.95 &&
-        billS9999.data.bill?.finalPayableAmountInr === 9499.05,
-      `Live Silver ₹9,999 bill mismatch: ${JSON.stringify(billS9999)}`
+      mismatchBill.status === 400 && mismatchBill.data.code === "AMOUNT_MISMATCH",
+      `Regular + Offer mismatch must return 400 AMOUNT_MISMATCH: ${JSON.stringify(mismatchBill)}`
     )
 
-    const billG9999 = await postBill({
-      customerId: goldCust.id,
-      originalAmountInr: 9999,
-      itemDescription: "Gold Bridal Lehenga",
+    // 7b. Safeguard: Negative discount -> 400
+    const negDiscountBill = await postBill({
+      customerId: silverCust.id,
+      regularItemsAmountInr: 6500,
+      offerItemsAmountInr: 3000,
+      manharOfferDiscountInr: -50,
       bypassDuplicateCooldown: true,
     })
     assert(
-      billG9999.status === 201 &&
-        billG9999.data.bill?.manharMemberDiscountInr === 799.92 &&
-        billG9999.data.bill?.finalPayableAmountInr === 9199.08,
-      `Live Gold ₹9,999 bill mismatch: ${JSON.stringify(billG9999)}`
+      negDiscountBill.status === 400,
+      `Negative offer discount must return 400: ${JSON.stringify(negDiscountBill)}`
     )
 
-    const billP9999 = await postBill({
+    // 7c. Safeguard: Combined Offer + Membership discount exceeding Total Bill -> 400 DISCOUNT_EXCEEDS_BILL
+    const overDiscountBill = await postBill({
       customerId: platCust.id,
-      originalAmountInr: 9999,
-      itemDescription: "Platinum Couture Bandhgala",
+      regularItemsAmountInr: 1000,
+      offerItemsAmountInr: 0,
+      manharOfferDiscountInr: 600, // Platinum: 600 + 600 = 1200 > 1000
       bypassDuplicateCooldown: true,
     })
     assert(
-      billP9999.status === 201 &&
-        billP9999.data.bill?.manharMemberDiscountInr === 999.9 &&
-        billP9999.data.bill?.finalPayableAmountInr === 8999.1,
-      `Live Platinum ₹9,999 bill mismatch: ${JSON.stringify(billP9999)}`
+      overDiscountBill.status === 400 &&
+        overDiscountBill.data.code === "DISCOUNT_EXCEEDS_BILL",
+      `Discount exceeding bill must return 400 DISCOUNT_EXCEEDS_BILL: ${JSON.stringify(overDiscountBill)}`
     )
 
-    // Change MANHAR discount to 15% -> new Silver ₹2,000 bill gets ₹150 off; historical bill stays 10%
-    await fetch(`${BASE_URL}/api/store/settings`, {
-      method: "PATCH",
-      headers: adminHeaders,
-      body: JSON.stringify({ manharDiscountPercent: 15 }),
-    })
-    const billS2000At15 = await postBill({
+    // 7d. Silver live bill: Regular ₹6,500 + Offer ₹3,000 = ₹9,500; Offer Discount ₹650 -> Member ₹325, Total Saved ₹975, Final Payable ₹8,525
+    const billSilver9500 = await postBill({
       customerId: silverCust.id,
-      originalAmountInr: 2000,
-      itemDescription: "Silver Kurta at 15%",
+      regularItemsAmountInr: 6500,
+      offerItemsAmountInr: 3000,
+      originalAmountInr: 9500,
+      manharOfferDiscountInr: 650,
       bypassDuplicateCooldown: true,
     })
     assert(
-      billS2000At15.status === 201 &&
-        billS2000At15.data.bill?.manharDiscountPercent === 15 &&
-        billS2000At15.data.bill?.manharMemberDiscountInr === 150 &&
-        billS2000At15.data.bill?.finalPayableAmountInr === 1850,
-      `Live 15% Silver bill mismatch: ${JSON.stringify(billS2000At15)}`
+      billSilver9500.status === 201 &&
+        billSilver9500.data.bill?.regularItemsAmountInr === 6500 &&
+        billSilver9500.data.bill?.offerItemsAmountInr === 3000 &&
+        billSilver9500.data.bill?.originalAmountInr === 9500 &&
+        billSilver9500.data.bill?.manharOfferDiscountInr === 650 &&
+        billSilver9500.data.bill?.membershipBenefitSharePercent === 50 &&
+        billSilver9500.data.bill?.manharMemberDiscountInr === 325 &&
+        billSilver9500.data.bill?.totalSavedInr === 975 &&
+        billSilver9500.data.bill?.finalPayableAmountInr === 8525 &&
+        billSilver9500.data.badgeEarned === true,
+      `Live Silver ₹9,500 category bill mismatch: ${JSON.stringify(billSilver9500)}`
     )
+
+    // 7e. Gold live bill: Regular ₹6,500 + Offer ₹3,000 = ₹9,500; Offer Discount ₹650 -> Member ₹520, Total Saved ₹1,170, Final Payable ₹8,330
+    const billGold9500 = await postBill({
+      customerId: goldCust.id,
+      regularItemsAmountInr: 6500,
+      offerItemsAmountInr: 3000,
+      manharOfferDiscountInr: 650,
+      bypassDuplicateCooldown: true,
+    })
+    assert(
+      billGold9500.status === 201 &&
+        billGold9500.data.bill?.originalAmountInr === 9500 &&
+        billGold9500.data.bill?.manharOfferDiscountInr === 650 &&
+        billGold9500.data.bill?.membershipBenefitSharePercent === 80 &&
+        billGold9500.data.bill?.manharMemberDiscountInr === 520 &&
+        billGold9500.data.bill?.totalSavedInr === 1170 &&
+        billGold9500.data.bill?.finalPayableAmountInr === 8330,
+      `Live Gold ₹9,500 category bill mismatch: ${JSON.stringify(billGold9500)}`
+    )
+
+    // 7f. Platinum live bill: Regular ₹6,500 + Offer ₹3,000 = ₹9,500; Offer Discount ₹650 -> Member ₹650, Total Saved ₹1,300, Final Payable ₹8,200
+    const billPlat9500 = await postBill({
+      customerId: platCust.id,
+      regularItemsAmountInr: 6500,
+      offerItemsAmountInr: 3000,
+      manharOfferDiscountInr: 650,
+      bypassDuplicateCooldown: true,
+    })
+    assert(
+      billPlat9500.status === 201 &&
+        billPlat9500.data.bill?.originalAmountInr === 9500 &&
+        billPlat9500.data.bill?.manharOfferDiscountInr === 650 &&
+        billPlat9500.data.bill?.membershipBenefitSharePercent === 100 &&
+        billPlat9500.data.bill?.manharMemberDiscountInr === 650 &&
+        billPlat9500.data.bill?.totalSavedInr === 1300 &&
+        billPlat9500.data.bill?.finalPayableAmountInr === 8200,
+      `Live Platinum ₹9,500 category bill mismatch: ${JSON.stringify(billPlat9500)}`
+    )
+
+    // 7g. Immutable snapshot persisted in Neon
     const [historicalBillRow] = await db
       .select()
       .from(storeBills)
-      .where(eq(storeBills.id, billS9999.data.bill.id))
+      .where(eq(storeBills.id, billSilver9500.data.bill.id))
     assert(
-      Number(historicalBillRow?.manharDiscountPercentSnapshot) === 10 &&
-        Number(historicalBillRow?.manharMemberDiscountInr) === 499.95,
-      "Historical bill snapshot must remain unchanged when MANHAR discount changes"
+      Number(historicalBillRow?.regularItemsAmountInr) === 6500 &&
+        Number(historicalBillRow?.offerItemsAmountInr) === 3000 &&
+        Number(historicalBillRow?.manharOfferDiscountInr) === 650 &&
+        Number(historicalBillRow?.manharMemberDiscountInr) === 325 &&
+        Number(historicalBillRow?.discountAmountInr) === 975 &&
+        Number(historicalBillRow?.finalPayableAmountInr) === 8525,
+      "Immutable category bill snapshot mismatch in Neon store_bills"
     )
-
-    // Restore MANHAR discount to 10%
-    await fetch(`${BASE_URL}/api/store/settings`, {
-      method: "PATCH",
-      headers: adminHeaders,
-      body: JSON.stringify({ manharDiscountPercent: 10 }),
-    })
     console.log(
-      "7. [PASS] Live MANHAR discount billing (10% & 15%) & immutable historical snapshots verified"
+      "7. [PASS] Live category billing (Silver/Gold/Platinum), validation guards, & immutable Neon snapshots verified"
     )
 
     // 8. Live Birthday Benefit Billing: Silver excluded, Gold ₹500, Platinum ₹700 (non-negative cap), once/year, mutual exclusion
     const silverBdayAttempt = await postBill({
       customerId: silverCust.id,
-      originalAmountInr: 1500,
-      itemDescription: "Silver Birthday Check",
+      regularItemsAmountInr: 1500,
+      offerItemsAmountInr: 0,
+      manharOfferDiscountInr: 0,
       applyBirthdayBenefit: true,
       bypassDuplicateCooldown: true,
     })
@@ -936,29 +1122,33 @@ async function main() {
       `Silver must not be eligible for birthday benefit, got ${silverBdayAttempt.status}`
     )
 
-    // Gold birthday benefit (₹500) on ₹1,000 bill: MANHAR Gold 8% (₹80) + Birthday ₹500 = ₹580 -> ₹420 payable
+    // Gold birthday benefit (₹500) on ₹1,000 bill with ₹100 manual offer discount:
+    // Offer ₹100 + Gold Member ₹80 + Birthday ₹500 = Total Saved ₹680 -> Final Payable ₹320
     const goldBdayBill = await postBill({
       customerId: goldCust.id,
-      originalAmountInr: 1000,
-      itemDescription: "Gold Birthday Gift Purchase",
+      regularItemsAmountInr: 800,
+      offerItemsAmountInr: 200,
+      manharOfferDiscountInr: 100,
       applyBirthdayBenefit: true,
       bypassDuplicateCooldown: true,
     })
     assert(
       goldBdayBill.status === 201 &&
         goldBdayBill.data.birthdayBenefitRedeemed === true &&
+        goldBdayBill.data.bill?.manharOfferDiscountInr === 100 &&
         goldBdayBill.data.bill?.manharMemberDiscountInr === 80 &&
         goldBdayBill.data.bill?.birthdayBenefitAmountInr === 500 &&
-        goldBdayBill.data.bill?.discountAmountInr === 580 &&
-        goldBdayBill.data.bill?.finalPayableAmountInr === 420,
+        goldBdayBill.data.bill?.totalSavedInr === 680 &&
+        goldBdayBill.data.bill?.finalPayableAmountInr === 320,
       `Gold birthday bill mismatch: ${JSON.stringify(goldBdayBill)}`
     )
 
     // Duplicate same-year Gold birthday redemption -> 409
     const goldBdayDup = await postBill({
       customerId: goldCust.id,
-      originalAmountInr: 1000,
-      itemDescription: "Duplicate Birthday Attempt",
+      regularItemsAmountInr: 1000,
+      offerItemsAmountInr: 0,
+      manharOfferDiscountInr: 0,
       applyBirthdayBenefit: true,
       bypassDuplicateCooldown: true,
     })
@@ -967,28 +1157,28 @@ async function main() {
       `Duplicate birthday redemption must return 409, got ${goldBdayDup.status}`
     )
 
-    // Platinum birthday benefit (₹700) on small ₹200 bill -> capped so payable = ₹0 (never negative!)
+    // Platinum birthday benefit (₹700) on small ₹200 bill -> capped at ₹200 so payable = ₹0 (never negative!)
     const platSmallBday = await postBill({
       customerId: platCust.id,
-      originalAmountInr: 200,
-      itemDescription: "Platinum Small Birthday Accessory",
+      regularItemsAmountInr: 200,
+      offerItemsAmountInr: 0,
+      manharOfferDiscountInr: 0,
       applyBirthdayBenefit: true,
       bypassDuplicateCooldown: true,
     })
     assert(
       platSmallBday.status === 201 &&
         platSmallBday.data.birthdayBenefitRedeemed === true &&
-        platSmallBday.data.bill?.manharMemberDiscountInr === 20 &&
-        platSmallBday.data.bill?.birthdayBenefitAmountInr === 180 &&
+        platSmallBday.data.bill?.birthdayBenefitAmountInr === 200 &&
         platSmallBday.data.bill?.finalPayableAmountInr === 0,
       `Platinum small birthday bill must never go negative: ${JSON.stringify(platSmallBday)}`
     )
 
-    // Mutual exclusion: Birthday Benefit + Voucher together -> 400
+    // Mutual exclusion: Birthday Benefit + Voucher together -> 400; Offer Discount + Voucher together -> 400
     const comboAttempt = await postBill({
       customerId: goldCust.id,
-      originalAmountInr: 2000,
-      itemDescription: "Combo Rejection Test",
+      regularItemsAmountInr: 2000,
+      offerItemsAmountInr: 0,
       applyBirthdayBenefit: true,
       applyVoucherCode: "MANHAR-FAKE-VOUCHER",
       bypassDuplicateCooldown: true,
@@ -997,22 +1187,34 @@ async function main() {
       comboAttempt.status === 400,
       `Combining birthday benefit + voucher must return 400, got ${comboAttempt.status}`
     )
+    const doubleDiscAttempt = await postBill({
+      customerId: goldCust.id,
+      regularItemsAmountInr: 2000,
+      offerItemsAmountInr: 0,
+      manharOfferDiscountInr: 200,
+      applyVoucherCode: "MANHAR-FAKE-VOUCHER",
+      bypassDuplicateCooldown: true,
+    })
+    assert(
+      doubleDiscAttempt.status === 400 &&
+        doubleDiscAttempt.data.code === "CANNOT_COMBINE_OFFER_DISCOUNT_AND_VOUCHER",
+      `Combining manual offer discount + voucher must return 400: ${JSON.stringify(doubleDiscAttempt)}`
+    )
 
-    // Verify customer wallet API exposes manharDiscountPercent, birthdayBenefit, and memberPrivileges
+    // Verify customer wallet API exposes birthdayBenefit and memberPrivileges
     const walletRes = await fetch(`${BASE_URL}/api/customer/wallet`, {
       headers: { Cookie: goldCust.cookie },
     })
     const walletData = await walletRes.json()
     assert(
       walletRes.status === 200 &&
-        walletData.manharDiscountPercent === 10 &&
         walletData.birthdayBenefit?.alreadyRedeemedForYear === true &&
         Array.isArray(walletData.memberPrivileges) &&
         walletData.memberPrivileges.length === 3,
       `Customer wallet enhancements payload mismatch: ${JSON.stringify(walletData)}`
     )
     console.log(
-      "8. [PASS] Birthday benefits (Silver excluded, Gold ₹500, Platinum non-negative cap, once/year 409, mutual exclusion 400) & Wallet payload verified"
+      "8. [PASS] Birthday benefits (Silver excluded, Gold ₹500, Platinum non-negative cap, once/year 409, double-discount & voucher mutual exclusion 400) & Wallet payload verified"
     )
 
     console.log(

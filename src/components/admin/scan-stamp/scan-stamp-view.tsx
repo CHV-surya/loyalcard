@@ -43,7 +43,6 @@ export function ScanStampView() {
   const [eligibleVouchers, setEligibleVouchers] = React.useState<
     EligibleVoucherSummary[]
   >([])
-  const [manharDiscountPercent, setManharDiscountPercent] = React.useState(10)
   const [birthdayBenefit, setBirthdayBenefit] = React.useState<
     BirthdayBenefitEligibility | undefined
   >(undefined)
@@ -87,7 +86,6 @@ export function ScanStampView() {
       setVerifiedCustomerId(res.customer.id)
       setVerifiedCustomerSnapshot(res.customer)
       setEligibleVouchers(res.eligibleVouchers)
-      setManharDiscountPercent(res.manharDiscountPercent)
       setBirthdayBenefit(res.birthdayBenefit)
       setVerificationSource(source)
 
@@ -136,8 +134,10 @@ export function ScanStampView() {
 
   const handleConfirmBill = React.useCallback(
     async (params: {
+      regularItemsAmountInr: number
+      offerItemsAmountInr: number
       originalAmountInr: number
-      itemDescription?: string
+      manharOfferDiscountInr: number
       applyVoucherCode?: string
       applyBirthdayBenefit?: boolean
       idempotencyKey: string
@@ -154,8 +154,10 @@ export function ScanStampView() {
 
       const result = await confirmBill({
         customerId: verifiedCustomer.id,
+        regularItemsAmountInr: params.regularItemsAmountInr,
+        offerItemsAmountInr: params.offerItemsAmountInr,
         originalAmountInr: params.originalAmountInr,
-        itemDescription: params.itemDescription,
+        manharOfferDiscountInr: params.manharOfferDiscountInr,
         applyVoucherCode: params.applyVoucherCode,
         applyBirthdayBenefit: params.applyBirthdayBenefit,
         source: verificationSource === "manual" ? "manual_lookup" : "qr_scan",
@@ -293,7 +295,6 @@ export function ScanStampView() {
             key={verifiedCustomer?.id ?? "standby"}
             customer={verifiedCustomer}
             eligibleVouchers={eligibleVouchers}
-            manharDiscountPercent={manharDiscountPercent}
             birthdayBenefit={birthdayBenefit}
             verificationSource={verificationSource}
             staffName={user.name}

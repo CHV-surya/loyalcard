@@ -493,14 +493,7 @@ export function CustomerProfileView({ customerId }: CustomerProfileViewProps) {
               href={ROUTES.admin.scanStamp}
               className="font-semibold text-[#063D2E] underline-offset-4 hover:underline"
             >
-              Process Bill in Scan &amp; Stamp →
-            </Link>
-            <span className="text-[#D8D0BE]">•</span>
-            <Link
-              href={ROUTES.admin.rewards}
-              className="font-semibold text-[#063D2E] underline-offset-4 hover:underline"
-            >
-              Redeem Voucher in Rewards →
+              Process Bill &amp; Redeem Reward in Scan &amp; Stamp →
             </Link>
           </div>
         </SurfaceCard>

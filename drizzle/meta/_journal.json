@@ -64,6 +64,13 @@
       "when": 1797314752690,
       "tag": "0008_boring_siren",
       "breakpoints": true
+    },
+    {
+      "idx": 9,
+      "version": "7",
+      "when": 1797329677222,
+      "tag": "0009_dry_jamie_braddock",
+      "breakpoints": true
     }
   ]
 }

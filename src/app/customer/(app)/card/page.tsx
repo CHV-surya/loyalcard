@@ -1,16 +1,15 @@
 "use client"
 
 import * as React from "react"
-import Link from "next/link"
-import { Award, ChevronRight, Smartphone, Sparkles } from "lucide-react"
+import { Award, Smartphone, Sparkles } from "lucide-react"
 import { LoyaltyStampCard } from "@/components/customer/loyalty-stamp-card"
 import { MemberQrCode } from "@/components/customer/member-qr-code"
+import { BirthdayBenefitCard } from "@/components/customer/birthday-benefit-card"
 import { SurfaceCard } from "@/components/shared/surface-card"
 import { StatusBadge } from "@/components/shared/status-badge"
 import { VastraModal } from "@/components/shared/vastra-modal"
 import { Button } from "@/components/ui/button"
 import { useCustomerWallet } from "@/hooks/use-customer-wallet"
-import { ROUTES } from "@/constants/routes"
 import {
   DEFAULT_MEMBERSHIP_TIER_CONFIGS,
   getTierBadgeStyle,
@@ -20,7 +19,7 @@ import type { LoyaltyStamp } from "@/types/loyalty"
 import { cn } from "@/lib/utils"
 
 export default function CustomerCardPage() {
-  const { loyaltyCard } = useCustomerWallet()
+  const { loyaltyCard, birthdayBenefit } = useCustomerWallet()
   const [selectedStamp, setSelectedStamp] = React.useState<LoyaltyStamp | null>(null)
   const [fullScreenQr, setFullScreenQr] = React.useState(false)
   const tierConfig =
@@ -113,26 +112,32 @@ export default function CustomerCardPage() {
         onFullScreenOpenChange={setFullScreenQr}
       />
 
-      {/* Rewards Link */}
-      <Link
-        href={ROUTES.customer.rewards}
-        className="flex items-center justify-between gap-3 rounded-2xl border border-[#E5DFCF] bg-white p-4 shadow-vastra-sm transition-all hover:border-[#063D2E]/30 active:scale-[0.99]"
-      >
-        <div className="flex items-center gap-3">
-          <span className="flex size-10 shrink-0 items-center justify-center rounded-xl bg-[#063D2E] text-[#D9AD52]">
-            <Award className="size-4.5" />
-          </span>
-          <div>
-            <p className="text-xs font-semibold text-[#1C2321]">
-              Explore All Loyalty Rewards
-            </p>
-            <p className="text-[11px] text-[#5B6662]">
-              See perks at 4, 5, 6, and 8 stamps
-            </p>
+      {/* Unlocked 8-Badge Reward Info (Shown directly on Card — No Separate Rewards Tab) */}
+      {loyaltyCard.isCompleted && (
+        <SurfaceCard
+          tone="white"
+          padding="sm"
+          className="border-[#D9AD52]/60 bg-[#FDFBF7]"
+        >
+          <div className="flex items-center gap-3">
+            <span className="flex size-10 shrink-0 items-center justify-center rounded-xl bg-[#063D2E] text-[#D9AD52]">
+              <Award className="size-4.5" />
+            </span>
+            <div className="min-w-0 flex-1">
+              <p className="text-xs font-semibold text-[#1C2321]">
+                8-Badge Reward Unlocked: {loyaltyCard.rewardGoalTitle}
+              </p>
+              <p className="text-[11px] text-[#5B6662]">
+                Present your QR code at the MANHAR billing counter to apply your
+                unlocked reward.
+              </p>
+            </div>
           </div>
-        </div>
-        <ChevronRight className="size-4 text-[#063D2E]" />
-      </Link>
+        </SurfaceCard>
+      )}
+
+      {/* Birthday Benefit Eligibility Window */}
+      {birthdayBenefit && <BirthdayBenefitCard benefit={birthdayBenefit} />}
 
       {/* Future Digital Wallet Readiness Note (No Integration Yet) */}
       <SurfaceCard padding="sm" className="border-dashed bg-[#FDFBF7]">

@@ -15,13 +15,12 @@ import { SurfaceCard } from "@/components/shared/surface-card"
 import { FormInput } from "@/components/shared/form-input"
 import { Button } from "@/components/ui/button"
 import {
-  calculateManharDiscount,
+  calculateCategoryBill,
   type BirthdayBenefitMode,
 } from "@/lib/manhar-benefits"
 import { vastraToast } from "@/lib/toast"
 
 export function ManharDiscountPaymentPanel() {
-  const [manharDiscountPercent, setManharDiscountPercent] = React.useState(10)
   const [storeTimezone, setStoreTimezone] = React.useState("Asia/Kolkata")
   const [birthdayBenefitMode, setBirthdayBenefitMode] =
     React.useState<BirthdayBenefitMode>("capped_credit")
@@ -40,7 +39,6 @@ export function ManharDiscountPaymentPanel() {
       .then(async (res) => {
         const data = (await res.json().catch(() => null)) as {
           settings?: {
-            manharDiscountPercent?: number
             storeTimezone?: string
             birthdayBenefitMode?: BirthdayBenefitMode
             phonepeQrImageUrl?: string
@@ -54,7 +52,6 @@ export function ManharDiscountPaymentPanel() {
       .then((s) => {
         if (cancelled) return
         if (s) {
-          setManharDiscountPercent(s.manharDiscountPercent ?? 10)
           setStoreTimezone(s.storeTimezone || "Asia/Kolkata")
           setBirthdayBenefitMode(
             s.birthdayBenefitMode === "discount" ? "discount" : "capped_credit"
@@ -128,7 +125,6 @@ export function ManharDiscountPaymentPanel() {
         headers: { "Content-Type": "application/json" },
         credentials: "include",
         body: JSON.stringify({
-          manharDiscountPercent,
           storeTimezone,
           birthdayBenefitMode,
           phonepeQrImageUrl,
@@ -139,13 +135,14 @@ export function ManharDiscountPaymentPanel() {
         error?: string
       } | null
       if (!res.ok) {
-        const msg = data?.error || "Unable to save MANHAR discount & payment settings."
+        const msg =
+          data?.error || "Unable to save birthday & upgrade payment settings."
         setError(msg)
         vastraToast.error("Save failed", msg)
         return
       }
       vastraToast.success(
-        "MANHAR Discount & Payment Settings Saved",
+        "Billing, Birthday & Payment Settings Saved",
         "Applied to all future bills and upgrade requests without modifying historical records."
       )
     } catch {
@@ -155,20 +152,23 @@ export function ManharDiscountPaymentPanel() {
     }
   }
 
-  const sampleBill = 9999
-  const silverSample = calculateManharDiscount({
-    originalAmountInr: sampleBill,
-    manharDiscountPercent,
+  // Reference example: Regular ₹6,500 + Offer ₹3,000 = ₹9,500, manual MANHAR Offer Discount ₹650
+  const silverSample = calculateCategoryBill({
+    regularItemsAmountInr: 6500,
+    offerItemsAmountInr: 3000,
+    manharOfferDiscountInr: 650,
     tier: "silver",
   })
-  const goldSample = calculateManharDiscount({
-    originalAmountInr: sampleBill,
-    manharDiscountPercent,
+  const goldSample = calculateCategoryBill({
+    regularItemsAmountInr: 6500,
+    offerItemsAmountInr: 3000,
+    manharOfferDiscountInr: 650,
     tier: "gold",
   })
-  const platSample = calculateManharDiscount({
-    originalAmountInr: sampleBill,
-    manharDiscountPercent,
+  const platSample = calculateCategoryBill({
+    regularItemsAmountInr: 6500,
+    offerItemsAmountInr: 3000,
+    manharOfferDiscountInr: 650,
     tier: "platinum",
   })
 
@@ -178,13 +178,13 @@ export function ManharDiscountPaymentPanel() {
         <div className="flex items-center gap-2">
           <Percent className="size-4 text-[#063D2E]" />
           <h2 className="font-serif text-lg font-semibold text-[#1C2321]">
-            MANHAR Discount, Birthday Benefit &amp; PhonePe Upgrade Settings
+            Billing Discount Rules, Birthday Benefits &amp; PhonePe Upgrade Settings
           </h2>
         </div>
         <p className="text-xs text-[#5B6662]">
-          Configure the base MANHAR discount percentage (Silver gets 50% of base,
-          Gold 80%, Platinum 100%), birthday benefit mode, and PhonePe QR /
-          WhatsApp details for membership upgrade payments.
+          Counter staff enter the MANHAR Offer Discount manually per bill (no
+          fixed percentage). Membership discount is automatically calculated as
+          Silver 50%, Gold 80%, or Platinum 100% of that offer discount.
         </p>
       </div>
 
@@ -198,27 +198,12 @@ export function ManharDiscountPaymentPanel() {
       {loading ? (
         <div className="flex items-center justify-center py-8 text-xs text-[#5B6662]">
           <Loader2 className="mr-2 size-4 animate-spin text-[#063D2E]" />
-          <span>Loading MANHAR discount configuration…</span>
+          <span>Loading billing &amp; payment configuration…</span>
         </div>
       ) : (
         <form onSubmit={(e) => void handleSave(e)} className="space-y-5">
-          {/* Discount & Birthday Row */}
-          <div className="grid grid-cols-1 gap-4 md:grid-cols-3">
-            <FormInput
-              label="MANHAR Base Discount (%)"
-              type="number"
-              min={0}
-              max={100}
-              step="0.5"
-              value={manharDiscountPercent}
-              onChange={(e) =>
-                setManharDiscountPercent(
-                  Math.min(100, Math.max(0, Number(e.target.value) || 0))
-                )
-              }
-              required
-            />
-
+          {/* Birthday Mode & Timezone */}
+          <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
             <div className="space-y-1.5">
               <label className="text-xs font-semibold tracking-wide text-[#1C2321]">
                 Birthday Benefit Mode
@@ -242,7 +227,7 @@ export function ManharDiscountPaymentPanel() {
             </div>
 
             <FormInput
-              label="Store Timezone (3-Day Birthday Window)"
+              label="Store Timezone (Calendar-Date Birthday Windows)"
               value={storeTimezone}
               onChange={(e) => setStoreTimezone(e.target.value)}
               placeholder="Asia/Kolkata"
@@ -250,53 +235,56 @@ export function ManharDiscountPaymentPanel() {
             />
           </div>
 
-          {/* Live Calculation Preview on ₹9,999 */}
+          {/* Reference Example on ₹9,500 Bill with ₹650 Manual MANHAR Offer Discount */}
           <div className="rounded-2xl border border-[#E5DFCF] bg-[#FDFBF7] p-4 text-xs">
             <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
               <p className="font-semibold text-[#063D2E]">
-                Live Preview on ₹9,999 Bill ({manharDiscountPercent}% Base = ₹
-                {silverSample.baseDiscountInr.toFixed(2)})
+                Example Counter Bill: ₹9,500 (Regular ₹6,500 + Offer ₹3,000) ·
+                Manual Offer Discount ₹650
               </p>
               <span className="inline-flex items-center gap-1 text-[11px] text-[#5B6662]">
                 <Cake className="size-3.5 text-[#B58A33]" />
-                Birthday Window: Day Before · Birthday · Day After ({storeTimezone})
+                Backward-Looking Birthday Windows ({storeTimezone})
               </span>
             </div>
             <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-3">
               <div className="rounded-xl border border-[#E5DFCF] bg-white p-3">
                 <p className="font-semibold text-[#1C2321]">
-                  Silver (50% of base)
+                  Silver (50% of Offer Discount)
                 </p>
                 <p className="mt-0.5 text-[#063D2E] tabular-nums">
-                  Discount: ₹{silverSample.customerDiscountInr.toFixed(2)} ·
-                  Pay: ₹{silverSample.finalPayableInr.toFixed(2)}
+                  Member: ₹{silverSample.membershipDiscountInr} · Saved: ₹
+                  {silverSample.totalSavedInr} · Pay: ₹
+                  {silverSample.finalPayableInr.toLocaleString("en-IN")}
                 </p>
                 <p className="mt-0.5 text-[10px] text-[#7A847F]">
-                  No birthday benefit
+                  No birthday benefit (window: birthday + prev 2 days)
                 </p>
               </div>
               <div className="rounded-xl border border-[#D9AD52]/50 bg-white p-3">
                 <p className="font-semibold text-[#1C2321]">
-                  Gold (80% of base)
+                  Gold (80% of Offer Discount)
                 </p>
                 <p className="mt-0.5 text-[#063D2E] tabular-nums">
-                  Discount: ₹{goldSample.customerDiscountInr.toFixed(2)} · Pay:
-                  ₹{goldSample.finalPayableInr.toFixed(2)}
+                  Member: ₹{goldSample.membershipDiscountInr} · Saved: ₹
+                  {goldSample.totalSavedInr} · Pay: ₹
+                  {goldSample.finalPayableInr.toLocaleString("en-IN")}
                 </p>
                 <p className="mt-0.5 text-[10px] text-[#8B6418]">
-                  + ₹500 annual birthday benefit
+                  + ₹500 birthday benefit (birthday &amp; prev 6 days)
                 </p>
               </div>
               <div className="rounded-xl border border-[#063D2E]/40 bg-white p-3">
                 <p className="font-semibold text-[#1C2321]">
-                  Platinum (100% of base)
+                  Platinum (100% of Offer Discount)
                 </p>
                 <p className="mt-0.5 text-[#063D2E] tabular-nums">
-                  Discount: ₹{platSample.customerDiscountInr.toFixed(2)} · Pay:
-                  ₹{platSample.finalPayableInr.toFixed(2)}
+                  Member: ₹{platSample.membershipDiscountInr} · Saved: ₹
+                  {platSample.totalSavedInr} · Pay: ₹
+                  {platSample.finalPayableInr.toLocaleString("en-IN")}
                 </p>
                 <p className="mt-0.5 text-[10px] text-[#063D2E]">
-                  + ₹700 annual birthday benefit
+                  + ₹700 birthday benefit (1 month before through birthday)
                 </p>
               </div>
             </div>
@@ -401,7 +389,7 @@ export function ManharDiscountPaymentPanel() {
               ) : (
                 <>
                   <Save className="size-4 text-[#D9AD52]" />
-                  <span>Save MANHAR Discount &amp; Payment Settings</span>
+                  <span>Save Billing &amp; Payment Settings</span>
                 </>
               )}
             </Button>

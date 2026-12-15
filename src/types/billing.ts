@@ -25,6 +25,9 @@ export interface StoreBillRecord {
   membershipTier: MembershipTierLabel
   qualifyingThresholdInr: number
   originalAmountInr: number
+  regularItemsAmountInr: number
+  offerItemsAmountInr: number
+  manharOfferDiscountInr: number
   itemDescription?: string
   appliedVoucherCode?: string
   appliedRewardName?: string
@@ -37,6 +40,7 @@ export interface StoreBillRecord {
   birthdayBenefitAmountInr: number
   voucherDiscountAmountInr: number
   discountAmountInr: number
+  totalSavedInr: number
   finalPayableAmountInr: number
   badgeEarned: boolean
   staffName: string
@@ -48,7 +52,10 @@ export interface StoreBillRecord {
 
 export interface ConfirmBillInput {
   customerId: string
-  originalAmountInr: number
+  regularItemsAmountInr?: number
+  offerItemsAmountInr?: number
+  originalAmountInr?: number
+  manharOfferDiscountInr?: number
   itemDescription?: string
   applyVoucherCode?: string
   applyBirthdayBenefit?: boolean
@@ -79,6 +86,10 @@ export type ConfirmBillResult =
       code:
         | "UNKNOWN_CUSTOMER"
         | "INVALID_AMOUNT"
+        | "AMOUNT_MISMATCH"
+        | "INVALID_DISCOUNT"
+        | "DISCOUNT_EXCEEDS_BILL"
+        | "CANNOT_COMBINE_OFFER_DISCOUNT_AND_VOUCHER"
         | "DUPLICATE_RECENT"
         | "VOUCHER_NOT_FOUND"
         | "VOUCHER_ALREADY_REDEEMED"
