@@ -119,3 +119,70 @@ export const membershipTierAssignments = pgTable(
     index("membership_tier_assignments_membership_idx").on(table.membershipId),
   ]
 )
+
+/**
+ * 25. Membership Upgrade Payment Requests (manual UPI/PhonePe QR + WhatsApp verification)
+ * Only Admin approval transitions status -> "approved" and upgrades customer tier.
+ */
+export const membershipUpgradeRequests = pgTable(
+  "membership_upgrade_requests",
+  {
+    id: uuid("id").defaultRandom().primaryKey(),
+    requestCode: varchar("request_code", { length: 32 }).notNull(),
+    customerId: uuid("customer_id")
+      .notNull()
+      .references(() => customerProfiles.id, { onDelete: "cascade" }),
+    membershipId: uuid("membership_id")
+      .notNull()
+      .references(() => loyaltyMemberships.id, { onDelete: "cascade" }),
+    customerNameSnapshot: varchar("customer_name_snapshot", {
+      length: 120,
+    }).notNull(),
+    membershipCodeSnapshot: varchar("membership_code_snapshot", {
+      length: 32,
+    }).notNull(),
+    customerPhoneSnapshot: varchar("customer_phone_snapshot", {
+      length: 40,
+    }).notNull(),
+    currentTier: membershipTierCodeEnum("current_tier").notNull(),
+    requestedTier: membershipTierCodeEnum("requested_tier").notNull(),
+    amountInr: numeric("amount_inr", { precision: 10, scale: 2 }).notNull(),
+    status: varchar("status", { length: 24 }).notNull().default("pending"), // "pending" | "approved" | "rejected"
+    paymentMethod: varchar("payment_method", { length: 32 })
+      .notNull()
+      .default("phonepe_upi_qr"),
+    customerNote: text("customer_note"),
+    reviewedByUserId: uuid("reviewed_by_user_id").references(() => users.id, {
+      onDelete: "set null",
+    }),
+    reviewedByNameSnapshot: varchar("reviewed_by_name_snapshot", {
+      length: 120,
+    }),
+    reviewNote: text("review_note"),
+    reviewedAt: timestamp("reviewed_at", { withTimezone: true }),
+    createdAt: timestamp("created_at", { withTimezone: true })
+      .defaultNow()
+      .notNull(),
+    updatedAt: timestamp("updated_at", { withTimezone: true })
+      .defaultNow()
+      .notNull(),
+  },
+  (table) => [
+    uniqueIndex("membership_upgrade_requests_code_uidx").on(table.requestCode),
+    uniqueIndex("membership_upgrade_requests_pending_uidx")
+      .on(table.customerId, table.requestedTier)
+      .where(sql`${table.status} = 'pending'`),
+    index("membership_upgrade_requests_customer_idx").on(
+      table.customerId,
+      table.createdAt
+    ),
+    index("membership_upgrade_requests_status_idx").on(
+      table.status,
+      table.createdAt
+    ),
+    check(
+      "membership_upgrade_requests_amount_positive",
+      sql`${table.amountInr} > 0`
+    ),
+  ]
+)

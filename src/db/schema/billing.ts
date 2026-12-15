@@ -3,6 +3,7 @@ import {
   boolean,
   check,
   index,
+  integer,
   numeric,
   pgTable,
   timestamp,
@@ -63,6 +64,51 @@ export const storeBills = pgTable(
     appliedRewardNameSnapshot: varchar("applied_reward_name_snapshot", {
       length: 160,
     }),
+    manharDiscountPercentSnapshot: numeric("manhar_discount_percent_snapshot", {
+      precision: 5,
+      scale: 2,
+    })
+      .notNull()
+      .default("0.00"),
+    membershipBenefitSharePercentSnapshot: numeric(
+      "membership_benefit_share_percent_snapshot",
+      {
+        precision: 5,
+        scale: 2,
+      }
+    )
+      .notNull()
+      .default("0.00"),
+    manharBaseDiscountInr: numeric("manhar_base_discount_inr", {
+      precision: 12,
+      scale: 2,
+    })
+      .notNull()
+      .default("0.00"),
+    manharMemberDiscountInr: numeric("manhar_member_discount_inr", {
+      precision: 12,
+      scale: 2,
+    })
+      .notNull()
+      .default("0.00"),
+    birthdayBenefitApplied: boolean("birthday_benefit_applied")
+      .notNull()
+      .default(false),
+    birthdayBenefitModeSnapshot: varchar("birthday_benefit_mode_snapshot", {
+      length: 32,
+    }),
+    birthdayBenefitAmountInr: numeric("birthday_benefit_amount_inr", {
+      precision: 12,
+      scale: 2,
+    })
+      .notNull()
+      .default("0.00"),
+    voucherDiscountAmountInr: numeric("voucher_discount_amount_inr", {
+      precision: 12,
+      scale: 2,
+    })
+      .notNull()
+      .default("0.00"),
     discountAmountInr: numeric("discount_amount_inr", {
       precision: 12,
       scale: 2,
@@ -103,5 +149,67 @@ export const storeBills = pgTable(
     check("store_bills_original_amount_positive", sql`${table.originalAmountInr} > 0`),
     check("store_bills_discount_non_negative", sql`${table.discountAmountInr} >= 0`),
     check("store_bills_payable_non_negative", sql`${table.finalPayableAmountInr} >= 0`),
+  ]
+)
+
+/**
+ * 26. Birthday Benefit Redemptions (Gold ₹500 / Platinum ₹700 counter bill benefit)
+ * Strictly enforced UNIQUE(customer_id, birthday_year) so a patron can NEVER redeem
+ * their annual birthday benefit more than once per birthday year.
+ */
+export const birthdayBenefitRedemptions = pgTable(
+  "birthday_benefit_redemptions",
+  {
+    id: uuid("id").defaultRandom().primaryKey(),
+    customerId: uuid("customer_id")
+      .notNull()
+      .references(() => customerProfiles.id, { onDelete: "cascade" }),
+    membershipId: uuid("membership_id")
+      .notNull()
+      .references(() => loyaltyMemberships.id, { onDelete: "cascade" }),
+    billId: uuid("bill_id").references(() => storeBills.id, {
+      onDelete: "set null",
+    }),
+    birthdayYear: integer("birthday_year").notNull(),
+    membershipTierSnapshot: varchar("membership_tier_snapshot", {
+      length: 24,
+    }).notNull(),
+    benefitModeSnapshot: varchar("benefit_mode_snapshot", {
+      length: 32,
+    })
+      .notNull()
+      .default("capped_credit"),
+    benefitCapInr: numeric("benefit_cap_inr", {
+      precision: 10,
+      scale: 2,
+    }).notNull(),
+    benefitAppliedInr: numeric("benefit_applied_inr", {
+      precision: 10,
+      scale: 2,
+    }).notNull(),
+    staffUserId: uuid("staff_user_id").references(() => users.id, {
+      onDelete: "set null",
+    }),
+    staffNameSnapshot: varchar("staff_name_snapshot", {
+      length: 120,
+    }).notNull(),
+    redeemedAt: timestamp("redeemed_at", { withTimezone: true })
+      .defaultNow()
+      .notNull(),
+  },
+  (table) => [
+    uniqueIndex("birthday_benefit_redemptions_customer_year_uidx").on(
+      table.customerId,
+      table.birthdayYear
+    ),
+    index("birthday_benefit_redemptions_bill_idx").on(table.billId),
+    check(
+      "birthday_benefit_redemptions_year_sane",
+      sql`${table.birthdayYear} >= 2024 AND ${table.birthdayYear} <= 2100`
+    ),
+    check(
+      "birthday_benefit_redemptions_applied_non_negative",
+      sql`${table.benefitAppliedInr} >= 0`
+    ),
   ]
 )

@@ -55,6 +55,20 @@ export const instagramUpdateFormSchema = z.object({
     )
     .optional()
     .or(z.literal("")),
+  videoPreviewUrl: z
+    .string()
+    .trim()
+    .refine(
+      (val) =>
+        !val || val.startsWith("https://") || val.startsWith("http://"),
+      "Video preview must be an uploaded media URL"
+    )
+    .optional()
+    .or(z.literal("")),
+  videoPreviewObjectKey: z.string().trim().max(255).optional().or(z.literal("")),
+  videoPreviewDurationMs: z.number().int().min(500).max(3600).optional(),
+  videoPreviewMimeType: z.string().trim().max(80).optional().or(z.literal("")),
+  videoPreviewSizeBytes: z.number().int().min(1).max(4 * 1024 * 1024).optional(),
 })
 
 export const createInstagramUpdateApiSchema = instagramUpdateFormSchema.extend({

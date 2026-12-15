@@ -11,6 +11,7 @@ import { useCustomerNotifications } from "@/hooks/use-customer-wallet"
 const PAGE_TITLES: Record<string, string> = {
   [ROUTES.customer.home]: "",
   [ROUTES.customer.card]: "My Loyalty Card",
+  [ROUTES.customer.payment]: "Payment & Upgrades",
   [ROUTES.customer.rewards]: "Rewards",
   [ROUTES.customer.notifications]: "Notifications",
   [ROUTES.customer.profile]: "My Profile",

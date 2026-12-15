@@ -4,6 +4,7 @@ import * as React from "react"
 import { notifyCustomersRefresh } from "@/hooks/use-customers"
 import { notifyRewardsRefresh } from "@/hooks/use-rewards"
 import { notifyStampsRefresh } from "@/hooks/use-stamp-transactions"
+import type { BirthdayBenefitEligibility } from "@/lib/manhar-benefits"
 import type {
   ConfirmBillInput,
   ConfirmBillResult,
@@ -95,6 +96,8 @@ export function useBilling() {
           ok: true
           customer: Customer
           eligibleVouchers: EligibleVoucherSummary[]
+          manharDiscountPercent: number
+          birthdayBenefit?: BirthdayBenefitEligibility
           secondsSinceLastStamp: number | null
         }
       | { ok: false; error: string }
@@ -109,6 +112,8 @@ export function useBilling() {
         const data = (await res.json().catch(() => null)) as {
           customer?: Customer
           eligibleVouchers?: EligibleVoucherSummary[]
+          manharDiscountPercent?: number
+          birthdayBenefit?: BirthdayBenefitEligibility
           secondsSinceLastStamp?: number | null
           error?: string
         } | null
@@ -123,6 +128,8 @@ export function useBilling() {
           ok: true,
           customer: data.customer,
           eligibleVouchers: data.eligibleVouchers ?? [],
+          manharDiscountPercent: data.manharDiscountPercent ?? 10,
+          birthdayBenefit: data.birthdayBenefit,
           secondsSinceLastStamp: data.secondsSinceLastStamp ?? null,
         }
       } catch {
@@ -151,6 +158,7 @@ export function useBilling() {
             originalAmountInr: input.originalAmountInr,
             itemDescription: input.itemDescription,
             applyVoucherCode: input.applyVoucherCode,
+            applyBirthdayBenefit: input.applyBirthdayBenefit,
             source: input.source ?? "qr_scan",
             bypassDuplicateCooldown: input.bypassDuplicateCooldown,
             idempotencyKey,

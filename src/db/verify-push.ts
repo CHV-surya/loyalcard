@@ -394,7 +394,7 @@ async function main() {
       `Multi-device dispatch must send to both devices: ${JSON.stringify(dispatch1)}`
     )
     assert(
-      capturedPayloads[0].payload.title === "MANHAR" &&
+      capturedPayloads[0].payload.title === "MANHAR Shopping Mall" &&
         String(capturedPayloads[0].payload.body).includes(
           "New Collection Just Dropped!"
         ) &&

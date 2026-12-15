@@ -5,6 +5,7 @@ import { requireApiRoles } from "@/lib/server-auth"
 import { checkApiRateLimit } from "@/lib/api-rate-limit"
 
 const updateStoreSettingsSchema = z.object({
+  tagline: z.string().trim().min(2).max(160).optional(),
   storeTitle: z.string().trim().min(2).max(160).optional(),
   location: z.string().trim().min(2).max(255).optional(),
   hours: z.string().trim().min(2).max(160).optional(),
@@ -14,6 +15,25 @@ const updateStoreSettingsSchema = z.object({
   stampsPerCard: z.number().int().min(2).max(20).optional(),
   completionRewardTitle: z.string().trim().min(2).max(160).optional(),
   duplicateStampCooldownSeconds: z.number().int().min(0).max(600).optional(),
+  manharDiscountPercent: z.number().min(0).max(100).optional(),
+  storeTimezone: z.string().trim().min(3).max(64).optional(),
+  birthdayBenefitMode: z.enum(["capped_credit", "discount"]).optional(),
+  phonepeQrImageUrl: z
+    .string()
+    .trim()
+    .refine(
+      (val) =>
+        !val || val.startsWith("https://") || val.startsWith("http://"),
+      "PhonePe QR must be an uploaded media URL"
+    )
+    .optional()
+    .or(z.literal("")),
+  adminWhatsappNumber: z
+    .string()
+    .trim()
+    .min(8, "Enter a valid WhatsApp phone number")
+    .max(32)
+    .optional(),
 })
 
 export async function GET(request: Request) {
@@ -50,6 +70,15 @@ export async function GET(request: Request) {
         birthdayRewardHighlight: settings.birthdayRewardHighlight,
         birthdayGrantBonusStamp: settings.birthdayGrantBonusStamp,
         birthdayLookaheadDays: settings.birthdayLookaheadDays,
+        manharDiscountPercent: Number(settings.manharDiscountPercent ?? 10),
+        storeTimezone: settings.storeTimezone || "Asia/Kolkata",
+        birthdayBenefitMode:
+          settings.birthdayBenefitMode === "discount"
+            ? "discount"
+            : "capped_credit",
+        phonepeQrImageUrl: settings.phonepeQrImageUrl ?? "",
+        adminWhatsappNumber:
+          settings.adminWhatsappNumber || settings.supportPhone,
       },
     })
   } catch (error) {
@@ -85,8 +114,20 @@ export async function PATCH(request: Request) {
       )
     }
 
+    const {
+      manharDiscountPercent,
+      phonepeQrImageUrl,
+      ...rest
+    } = parsed.data
+
     const updated = await storeRepository.upsertSettings({
-      ...parsed.data,
+      ...rest,
+      ...(manharDiscountPercent !== undefined
+        ? { manharDiscountPercent: manharDiscountPercent.toFixed(2) }
+        : {}),
+      ...(phonepeQrImageUrl !== undefined
+        ? { phonepeQrImageUrl: phonepeQrImageUrl || null }
+        : {}),
       storeKey: "vastra_flagship",
       updatedByUserId: guard.context.user.id,
     })
@@ -104,6 +145,15 @@ export async function PATCH(request: Request) {
         stampsPerCard: updated.stampsPerCard,
         completionRewardTitle: updated.completionRewardTitle,
         duplicateStampCooldownSeconds: updated.duplicateStampCooldownSeconds,
+        manharDiscountPercent: Number(updated.manharDiscountPercent ?? 10),
+        storeTimezone: updated.storeTimezone || "Asia/Kolkata",
+        birthdayBenefitMode:
+          updated.birthdayBenefitMode === "discount"
+            ? "discount"
+            : "capped_credit",
+        phonepeQrImageUrl: updated.phonepeQrImageUrl ?? "",
+        adminWhatsappNumber:
+          updated.adminWhatsappNumber || updated.supportPhone,
       },
     })
   } catch (error) {

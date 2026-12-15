@@ -195,6 +195,25 @@ export function BillingHistoryTable({
                             </span>
                           </p>
                         </div>
+                      ) : bill.discountAmountInr > 0 ? (
+                        <div>
+                          <span className="inline-flex items-center gap-1 font-semibold text-[#063D2E]">
+                            <Sparkles className="size-3 text-[#B58A33]" />-
+                            {formatCurrencyInr(bill.discountAmountInr)}
+                          </span>
+                          <p className="truncate text-[10px] text-[#5B6662]">
+                            {bill.manharMemberDiscountInr > 0
+                              ? `MANHAR ${bill.manharDiscountPercent ?? 10}% (${bill.membershipBenefitSharePercent ?? 0}% share)`
+                              : ""}
+                            {bill.manharMemberDiscountInr > 0 &&
+                            bill.birthdayBenefitAmountInr > 0
+                              ? " + "
+                              : ""}
+                            {bill.birthdayBenefitAmountInr > 0
+                              ? `Birthday ₹${bill.birthdayBenefitAmountInr}`
+                              : ""}
+                          </p>
+                        </div>
                       ) : (
                         <span className="text-[#8A928E]">—</span>
                       )}

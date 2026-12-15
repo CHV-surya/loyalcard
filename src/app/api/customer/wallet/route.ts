@@ -2,6 +2,7 @@ import { NextResponse } from "next/server"
 import { desc, eq } from "drizzle-orm"
 import { getDb } from "@/db"
 import {
+  birthdayBenefitRedemptions,
   loyaltyMemberships,
   rewardDefinitions,
   rewardRedemptions,
@@ -11,6 +12,13 @@ import {
 } from "@/db/schema"
 import { requireApiRoles } from "@/lib/server-auth"
 import {
+  buildMemberPrivilegesList,
+  DEFAULT_MANHAR_DISCOUNT_PERCENT,
+  DEFAULT_STORE_TIMEZONE,
+  evaluateBirthdayBenefitWindow,
+  type BirthdayBenefitMode,
+} from "@/lib/manhar-benefits"
+import {
   dbRewardCategoryToUi,
   dbTierToUi,
   mapRedemptionToDto,
@@ -18,7 +26,10 @@ import {
 } from "@/server/mappers"
 import { formatIsoDate } from "@/lib/customer-utils"
 import { normalizeTierCode } from "@/lib/membership-rules"
-import { membershipService } from "@/server/services/membership.service"
+import {
+  ensureMembershipTierDefaults,
+  membershipService,
+} from "@/server/services/membership.service"
 import type {
   CustomerLoyaltyCard,
   CustomerReward,
@@ -46,44 +57,79 @@ export async function GET(request: Request) {
 
   try {
     const db = getDb()
-    const [membershipRows, stamps, activeDefs, vouchers, redemptions, settingsRows] =
-      await Promise.all([
-        db
-          .select()
-          .from(loyaltyMemberships)
-          .where(eq(loyaltyMemberships.customerId, profile.id))
-          .limit(1),
-        db
-          .select()
-          .from(stampTransactions)
-          .where(eq(stampTransactions.customerId, profile.id))
-          .orderBy(desc(stampTransactions.issuedAt)),
-        db
-          .select()
-          .from(rewardDefinitions)
-          .where(eq(rewardDefinitions.status, "active")),
-        db
-          .select()
-          .from(rewardVouchers)
-          .where(eq(rewardVouchers.customerId, profile.id))
-          .orderBy(desc(rewardVouchers.createdAt)),
-        db
-          .select()
-          .from(rewardRedemptions)
-          .where(eq(rewardRedemptions.customerId, profile.id))
-          .orderBy(desc(rewardRedemptions.redeemedAt)),
-        db
-          .select()
-          .from(storeSettings)
-          .where(eq(storeSettings.storeKey, "vastra_flagship"))
-          .limit(1),
-      ])
+    const [
+      membershipRows,
+      stamps,
+      activeDefs,
+      vouchers,
+      redemptions,
+      settingsRows,
+      bdayRedemptions,
+      tierMap,
+    ] = await Promise.all([
+      db
+        .select()
+        .from(loyaltyMemberships)
+        .where(eq(loyaltyMemberships.customerId, profile.id))
+        .limit(1),
+      db
+        .select()
+        .from(stampTransactions)
+        .where(eq(stampTransactions.customerId, profile.id))
+        .orderBy(desc(stampTransactions.issuedAt)),
+      db
+        .select()
+        .from(rewardDefinitions)
+        .where(eq(rewardDefinitions.status, "active")),
+      db
+        .select()
+        .from(rewardVouchers)
+        .where(eq(rewardVouchers.customerId, profile.id))
+        .orderBy(desc(rewardVouchers.createdAt)),
+      db
+        .select()
+        .from(rewardRedemptions)
+        .where(eq(rewardRedemptions.customerId, profile.id))
+        .orderBy(desc(rewardRedemptions.redeemedAt)),
+      db
+        .select()
+        .from(storeSettings)
+        .where(eq(storeSettings.storeKey, "vastra_flagship"))
+        .limit(1),
+      db
+        .select({ birthdayYear: birthdayBenefitRedemptions.birthdayYear })
+        .from(birthdayBenefitRedemptions)
+        .where(eq(birthdayBenefitRedemptions.customerId, profile.id)),
+      ensureMembershipTierDefaults(db),
+    ])
 
     const membership = membershipRows[0]
     const settings = settingsRows[0]
     const tierCode = normalizeTierCode(membership?.tier ?? profile.tier)
-    const tierConfig = await membershipService.getTierConfig(tierCode, db)
-    const storeTitle = settings?.storeTitle ?? "MANHAR Atelier & Flagship"
+    const tierConfig =
+      tierMap.get(tierCode) ?? (await membershipService.getTierConfig(tierCode, db))
+    const storeTitle = settings?.storeTitle ?? "MANHAR Shopping Mall"
+    const manharDiscountPercent = settings
+      ? Number(settings.manharDiscountPercent ?? DEFAULT_MANHAR_DISCOUNT_PERCENT)
+      : DEFAULT_MANHAR_DISCOUNT_PERCENT
+    const storeTimezone = settings?.storeTimezone || DEFAULT_STORE_TIMEZONE
+    const birthdayBenefitMode: BirthdayBenefitMode =
+      settings?.birthdayBenefitMode === "discount"
+        ? "discount"
+        : "capped_credit"
+
+    const birthdayBenefit = evaluateBirthdayBenefitWindow({
+      birthdayIso: profile.birthday,
+      tier: tierCode,
+      timeZone: storeTimezone,
+      benefitMode: birthdayBenefitMode,
+      redeemedYears: bdayRedemptions.map((r) => r.birthdayYear),
+    })
+
+    const memberPrivileges = buildMemberPrivilegesList(
+      Array.from(tierMap.values()),
+      manharDiscountPercent
+    )
     const completionRewardTitle = tierConfig.rewardTitle
 
     const stampsRequired =
@@ -290,6 +336,9 @@ export async function GET(request: Request) {
       rewards: [...availableRewards, ...lockedRewards, ...redeemedRewards],
       visits,
       customerRedemptions: redemptions.map(mapRedemptionToDto),
+      manharDiscountPercent,
+      birthdayBenefit,
+      memberPrivileges,
       storeInfo: {
         storeTitle,
         location:
@@ -297,6 +346,11 @@ export async function GET(request: Request) {
         hours: settings?.hours ?? "10:30 AM – 8:30 PM · Open All Days",
         supportPhone: settings?.supportPhone ?? "+91 80 4128 9400",
         supportEmail: settings?.supportEmail ?? "concierge@manharatelier.in",
+        phonepeQrImageUrl: settings?.phonepeQrImageUrl ?? null,
+        adminWhatsappNumber:
+          settings?.adminWhatsappNumber ||
+          settings?.supportPhone ||
+          "+918041289400",
       },
     })
   } catch (error) {

@@ -5,6 +5,7 @@ import Link from "next/link"
 import {
   AlertTriangle,
   Award,
+  Cake,
   Check,
   CheckCircle2,
   ExternalLink,
@@ -30,6 +31,11 @@ import { VASTRA_STAMP_RULES } from "@/constants/loyalty-rules"
 import { ROUTES } from "@/constants/routes"
 import { formatCurrencyInr, formatIsoDate, getCustomerInitials } from "@/lib/customer-utils"
 import {
+  calculateManharDiscount,
+  roundCurrencyInr,
+  type BirthdayBenefitEligibility,
+} from "@/lib/manhar-benefits"
+import {
   calculateRewardRedemption,
   DEFAULT_MEMBERSHIP_TIER_CONFIGS,
   getTierBadgeStyle,
@@ -48,6 +54,8 @@ type ConfirmedBillSuccess = Extract<ConfirmBillResult, { ok: true }>
 interface CustomerVerificationPanelProps {
   customer: Customer | null
   eligibleVouchers: EligibleVoucherSummary[]
+  manharDiscountPercent?: number
+  birthdayBenefit?: BirthdayBenefitEligibility
   verificationSource: "qr" | "manual" | null
   staffName: string
   staffRole: "admin" | "staff"
@@ -57,6 +65,7 @@ interface CustomerVerificationPanelProps {
     originalAmountInr: number
     itemDescription?: string
     applyVoucherCode?: string
+    applyBirthdayBenefit?: boolean
     idempotencyKey: string
   }) => Promise<ConfirmBillResult>
   onResetForNewBill: () => void
@@ -80,6 +89,8 @@ function formatVoucherBenefit(v: EligibleVoucherSummary): string {
 export function CustomerVerificationPanel({
   customer,
   eligibleVouchers,
+  manharDiscountPercent = 10,
+  birthdayBenefit,
   verificationSource,
   staffName,
   staffRole,
@@ -94,6 +105,7 @@ export function CustomerVerificationPanel({
   const [selectedVoucherCode, setSelectedVoucherCode] = React.useState<
     string | null
   >(null)
+  const [applyBirthdayBenefit, setApplyBirthdayBenefit] = React.useState(false)
   const [amountError, setAmountError] = React.useState<string | null>(null)
   const [confirmOpen, setConfirmOpen] = React.useState(false)
   const [submitting, setSubmitting] = React.useState(false)
@@ -147,19 +159,56 @@ export function CustomerVerificationPanel({
         null
       : null
 
+  const effectiveBirthdayToggle =
+    Boolean(birthdayBenefit?.isEligibleNow) &&
+    applyBirthdayBenefit &&
+    !selectedVoucher
+
+  const manharDiscountPreview = hasValidAmount
+    ? calculateManharDiscount({
+        originalAmountInr: parsedAmount,
+        manharDiscountPercent,
+        tier: tierConfig.tierCode,
+      })
+    : null
+
   const billPreview = hasValidAmount
     ? selectedVoucher
-      ? calculateRewardRedemption({
-          originalPurchaseAmountInr: parsedAmount,
-          rewardType: selectedVoucher.rewardType,
-          rewardPercent: selectedVoucher.rewardPercent ?? null,
-          rewardMaxValueInr: selectedVoucher.rewardMaxValueInr ?? null,
-        })
-      : {
-          originalPurchaseAmountInr: Math.round(parsedAmount * 100) / 100,
-          discountOrRewardValueInr: 0,
-          finalPayableAmountInr: Math.round(parsedAmount * 100) / 100,
-        }
+      ? (() => {
+          const vCalc = calculateRewardRedemption({
+            originalPurchaseAmountInr: parsedAmount,
+            rewardType: selectedVoucher.rewardType,
+            rewardPercent: selectedVoucher.rewardPercent ?? null,
+            rewardMaxValueInr: selectedVoucher.rewardMaxValueInr ?? null,
+          })
+          return {
+            originalPurchaseAmountInr: vCalc.originalPurchaseAmountInr,
+            manharMemberDiscountInr: 0,
+            birthdayBenefitAmountInr: 0,
+            voucherDiscountAmountInr: vCalc.discountOrRewardValueInr,
+            discountOrRewardValueInr: vCalc.discountOrRewardValueInr,
+            finalPayableAmountInr: vCalc.finalPayableAmountInr,
+          }
+        })()
+      : (() => {
+          const orig = roundCurrencyInr(parsedAmount)
+          const manharDisc = manharDiscountPreview?.customerDiscountInr ?? 0
+          const afterManhar = roundCurrencyInr(Math.max(0, orig - manharDisc))
+          const bdayDisc = effectiveBirthdayToggle
+            ? roundCurrencyInr(
+                Math.min(afterManhar, birthdayBenefit?.benefitCapInr ?? 0)
+              )
+            : 0
+          const totalDisc = roundCurrencyInr(Math.min(orig, manharDisc + bdayDisc))
+          return {
+            originalPurchaseAmountInr: orig,
+            manharMemberDiscountInr: manharDisc,
+            birthdayBenefitAmountInr: bdayDisc,
+            voucherDiscountAmountInr: 0,
+            discountOrRewardValueInr: totalDisc,
+            finalPayableAmountInr: roundCurrencyInr(Math.max(0, orig - totalDisc)),
+          }
+        })()
     : null
 
   const qualifiesForBadge =
@@ -193,6 +242,7 @@ export function CustomerVerificationPanel({
         originalAmountInr: parsedAmount,
         itemDescription: itemDescription.trim() || undefined,
         applyVoucherCode: selectedVoucher?.voucherCode,
+        applyBirthdayBenefit: effectiveBirthdayToggle || undefined,
         idempotencyKey: key,
       })
       setConfirmOpen(false)
@@ -200,6 +250,7 @@ export function CustomerVerificationPanel({
         setPurchaseAmount("")
         setItemDescription("")
         setSelectedVoucherCode(null)
+        setApplyBirthdayBenefit(false)
         idempotencyKeyRef.current = ""
       }
     } finally {
@@ -212,6 +263,7 @@ export function CustomerVerificationPanel({
     setPurchaseAmount("")
     setItemDescription("")
     setSelectedVoucherCode(null)
+    setApplyBirthdayBenefit(false)
     setAmountError(null)
     onResetForNewBill()
   }
@@ -328,14 +380,34 @@ export function CustomerVerificationPanel({
                 {formatCurrencyInr(bill.originalAmountInr)}
               </span>
             </div>
-            <div className="flex items-center justify-between py-3">
-              <span className="text-[#5B6662]">Reward Applied</span>
-              <span className="font-semibold text-[#063D2E] tabular-nums">
-                {bill.appliedVoucherCode
-                  ? `${bill.appliedRewardName} (-${formatCurrencyInr(bill.discountAmountInr)})`
-                  : "None (₹0)"}
-              </span>
-            </div>
+            {bill.manharMemberDiscountInr > 0 && (
+              <div className="flex items-center justify-between py-3">
+                <span className="text-[#5B6662]">
+                  MANHAR Discount ({bill.manharDiscountPercent}% ×{" "}
+                  {bill.membershipBenefitSharePercent}%)
+                </span>
+                <span className="font-semibold text-[#063D2E] tabular-nums">
+                  -{formatCurrencyInr(bill.manharMemberDiscountInr)}
+                </span>
+              </div>
+            )}
+            {bill.birthdayBenefitApplied && bill.birthdayBenefitAmountInr > 0 && (
+              <div className="flex items-center justify-between py-3">
+                <span className="text-[#5B6662]">Birthday Benefit</span>
+                <span className="font-semibold text-[#063D2E] tabular-nums">
+                  -{formatCurrencyInr(bill.birthdayBenefitAmountInr)}
+                </span>
+              </div>
+            )}
+            {bill.appliedVoucherCode && (
+              <div className="flex items-center justify-between py-3">
+                <span className="text-[#5B6662]">8-Badge Reward</span>
+                <span className="font-semibold text-[#063D2E] tabular-nums">
+                  {bill.appliedRewardName} (-
+                  {formatCurrencyInr(bill.voucherDiscountAmountInr || bill.discountAmountInr)})
+                </span>
+              </div>
+            )}
             <div className="flex items-center justify-between py-3.5 text-sm">
               <span className="font-semibold text-[#1C2321]">
                 Final Payable Amount
@@ -573,7 +645,66 @@ export function CustomerVerificationPanel({
             </div>
           </div>
 
-          {/* 3. Available Reward Selection (Explicit Staff Opt-In — Never Auto-Redeems) */}
+          {/* 3a. Eligible Birthday Benefit Selection (Gold ₹500 / Platinum ₹700, 3-day window) */}
+          {birthdayBenefit?.isEligibleNow && (
+            <div className="space-y-2 rounded-2xl border-2 border-[#063D2E]/35 bg-[#E7F3EE]/60 p-4">
+              <div className="flex items-center justify-between gap-2">
+                <div className="flex items-center gap-2">
+                  <Cake className="size-4 text-[#063D2E]" />
+                  <p className="text-xs font-bold tracking-wide text-[#063D2E] uppercase">
+                    Birthday Benefit Eligible ({birthdayBenefit.tierLabel} · ₹
+                    {birthdayBenefit.benefitCapInr})
+                  </p>
+                </div>
+                <StatusBadge tone="success">
+                  {birthdayBenefit.windowStartIso} –{" "}
+                  {birthdayBenefit.windowEndIso}
+                </StatusBadge>
+              </div>
+
+              <label className="flex cursor-pointer items-start justify-between gap-3 rounded-xl border border-[#063D2E]/25 bg-white p-3">
+                <div className="flex items-start gap-2.5">
+                  <input
+                    type="checkbox"
+                    checked={effectiveBirthdayToggle}
+                    onChange={(e) => {
+                      idempotencyKeyRef.current = ""
+                      const next = e.target.checked
+                      setApplyBirthdayBenefit(next)
+                      if (next) setSelectedVoucherCode(null)
+                    }}
+                    className="mt-0.5 size-4 rounded border-[#063D2E] accent-[#063D2E]"
+                  />
+                  <div className="space-y-0.5 text-xs">
+                    <p className="font-semibold text-[#1C2321]">
+                      Apply ₹{birthdayBenefit.benefitCapInr}{" "}
+                      {birthdayBenefit.tierLabel} Birthday Benefit
+                    </p>
+                    <p className="text-[11px] text-[#5B6662]">
+                      Applied as{" "}
+                      {birthdayBenefit.benefitMode === "discount"
+                        ? "direct birthday discount"
+                        : "capped bill credit"}{" "}
+                      (once per birthday year; cannot be combined with an
+                      8-badge voucher).
+                    </p>
+                  </div>
+                </div>
+                <span
+                  className={cn(
+                    "shrink-0 rounded-full px-2 py-0.5 text-[10px] font-semibold",
+                    effectiveBirthdayToggle
+                      ? "bg-[#063D2E] text-[#F8F5EC]"
+                      : "bg-[#F8F5EC] text-[#5B6662]"
+                  )}
+                >
+                  {effectiveBirthdayToggle ? "Applied" : "Apply"}
+                </span>
+              </label>
+            </div>
+          )}
+
+          {/* 3b. Available Reward Selection (Explicit Staff Opt-In — Never Auto-Redeems) */}
           {eligibleVouchers.length > 0 && (
             <div className="space-y-2.5 rounded-2xl border-2 border-[#D9AD52]/70 bg-[#F3E8CE]/35 p-4">
               <div className="flex items-center justify-between gap-2">
@@ -605,9 +736,11 @@ export function CustomerVerificationPanel({
                           checked={isSelected}
                           onChange={() => {
                             idempotencyKeyRef.current = ""
-                            setSelectedVoucherCode(
-                              isSelected ? null : voucher.voucherCode
-                            )
+                            const nextCode = isSelected
+                              ? null
+                              : voucher.voucherCode
+                            setSelectedVoucherCode(nextCode)
+                            if (nextCode) setApplyBirthdayBenefit(false)
                           }}
                           className="mt-0.5 size-4 rounded border-[#063D2E] accent-[#063D2E]"
                         />
@@ -737,11 +870,11 @@ export function CustomerVerificationPanel({
             </div>
           </div>
 
-          {/* 5. Live Reward & Final Payable Summary */}
+          {/* 5. Live MANHAR Discount, Birthday & Reward Summary */}
           {billPreview && (
             <div className="rounded-2xl border border-[#063D2E]/20 bg-[#F8F5EC] p-4 text-xs">
               <p className="mb-2.5 text-[10px] font-semibold tracking-[0.14em] text-[#063D2E] uppercase">
-                Bill &amp; Reward Summary
+                Bill &amp; Discount Breakdown
               </p>
               <div className="space-y-1.5">
                 <div className="flex items-center justify-between text-[#5B6662]">
@@ -750,25 +883,46 @@ export function CustomerVerificationPanel({
                     {formatCurrencyInr(billPreview.originalPurchaseAmountInr)}
                   </span>
                 </div>
-                <div className="flex items-center justify-between text-[#5B6662]">
-                  <span>
-                    {selectedVoucher
-                      ? `Reward (${selectedVoucher.rewardName})`
-                      : "Discount / Reward Amount"}
-                  </span>
-                  <span
-                    className={cn(
-                      "font-semibold tabular-nums",
-                      billPreview.discountOrRewardValueInr > 0
-                        ? "text-[#063D2E]"
-                        : "text-[#8A928E]"
-                    )}
-                  >
-                    {billPreview.discountOrRewardValueInr > 0
-                      ? `-${formatCurrencyInr(billPreview.discountOrRewardValueInr)}`
-                      : "₹0"}
-                  </span>
-                </div>
+
+                {!selectedVoucher && manharDiscountPreview && (
+                  <div className="flex items-center justify-between text-[#5B6662]">
+                    <span>
+                      MANHAR Discount ({manharDiscountPreview.manharDiscountPercent}
+                      % × {manharDiscountPreview.membershipSharePercent}%{" "}
+                      {tierConfig.displayName})
+                    </span>
+                    <span className="font-semibold text-[#063D2E] tabular-nums">
+                      -
+                      {formatCurrencyInr(
+                        manharDiscountPreview.customerDiscountInr
+                      )}
+                    </span>
+                  </div>
+                )}
+
+                {effectiveBirthdayToggle &&
+                  billPreview.birthdayBenefitAmountInr > 0 && (
+                    <div className="flex items-center justify-between text-[#5B6662]">
+                      <span>
+                        {birthdayBenefit?.tierLabel} Birthday Benefit (Max ₹
+                        {birthdayBenefit?.benefitCapInr})
+                      </span>
+                      <span className="font-semibold text-[#063D2E] tabular-nums">
+                        -
+                        {formatCurrencyInr(billPreview.birthdayBenefitAmountInr)}
+                      </span>
+                    </div>
+                  )}
+
+                {selectedVoucher && (
+                  <div className="flex items-center justify-between text-[#5B6662]">
+                    <span>8-Badge Reward ({selectedVoucher.rewardName})</span>
+                    <span className="font-semibold text-[#063D2E] tabular-nums">
+                      -{formatCurrencyInr(billPreview.voucherDiscountAmountInr)}
+                    </span>
+                  </div>
+                )}
+
                 <div className="flex items-center justify-between border-t border-[#E5DFCF] pt-2 text-sm">
                   <span className="font-semibold text-[#1C2321]">
                     Final Payable Amount
@@ -865,13 +1019,21 @@ export function CustomerVerificationPanel({
                   </span>
                 </div>
                 <div className="flex items-center justify-between py-2.5">
-                  <span className="text-[#5B6662]">Reward / Discount</span>
+                  <span className="text-[#5B6662]">Total Discount / Benefit</span>
                   <span className="font-semibold text-[#063D2E] tabular-nums">
-                    {selectedVoucher
-                      ? `-${formatCurrencyInr(billPreview.discountOrRewardValueInr)} (${selectedVoucher.voucherCode})`
+                    {billPreview.discountOrRewardValueInr > 0
+                      ? `-${formatCurrencyInr(billPreview.discountOrRewardValueInr)}`
                       : "None (₹0)"}
                   </span>
                 </div>
+                {effectiveBirthdayToggle && (
+                  <div className="flex items-center justify-between py-2.5">
+                    <span className="text-[#5B6662]">Birthday Benefit</span>
+                    <span className="font-semibold text-[#063D2E]">
+                      Included (-{formatCurrencyInr(billPreview.birthdayBenefitAmountInr)})
+                    </span>
+                  </div>
+                )}
                 <div className="flex items-center justify-between py-2.5">
                   <span className="font-semibold text-[#1C2321]">
                     Final Payable

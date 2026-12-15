@@ -4,6 +4,7 @@ import { RequireAdminGuard } from "@/components/auth/server-route-guards"
 import { PageHeader } from "@/components/shared/page-header"
 import { StatusBadge } from "@/components/shared/status-badge"
 import { StoreSettingsPanel } from "@/components/admin/settings/store-settings-panel"
+import { ManharDiscountPaymentPanel } from "@/components/admin/settings/manhar-discount-payment-panel"
 import { MembershipTiersPanel } from "@/components/admin/settings/membership-tiers-panel"
 import { StaffManagementPanel } from "@/components/admin/settings/staff-management-panel"
 import { HomeContentPanel } from "@/components/admin/settings/home-content-panel"
@@ -28,6 +29,9 @@ export default function AdminSettingsPage() {
             </StatusBadge>
           }
         />
+
+        {/* MANHAR Base Discount, Birthday Benefit Mode, PhonePe QR & WhatsApp */}
+        <ManharDiscountPaymentPanel />
 
         {/* Silver, Gold & Platinum Membership Configuration */}
         <MembershipTiersPanel />

@@ -338,8 +338,9 @@ async function main() {
         s999.data.badgeEarned === false &&
         s999.data.currentStamps === 0 &&
         s999.data.bill?.originalAmountInr === 999 &&
-        s999.data.bill?.finalPayableAmountInr === 999,
-      `Silver ₹999 must record bill with no badge: ${JSON.stringify(s999)}`
+        s999.data.bill?.manharMemberDiscountInr === 49.95 &&
+        s999.data.bill?.finalPayableAmountInr === 949.05,
+      `Silver ₹999 must record bill with no badge and 5% MANHAR Silver discount: ${JSON.stringify(s999)}`
     )
 
     const s1000 = await postBill({

@@ -4,6 +4,7 @@ import crypto from "node:crypto"
 import { and, desc, eq, gte, sql } from "drizzle-orm"
 import { getDb } from "@/db"
 import {
+  birthdayBenefitRedemptions,
   customerNotifications,
   customerProfiles,
   loyaltyMemberships,
@@ -14,6 +15,14 @@ import {
   storeBills,
   storeSettings,
 } from "@/db/schema"
+import {
+  calculateManharDiscount,
+  DEFAULT_MANHAR_DISCOUNT_PERCENT,
+  DEFAULT_STORE_TIMEZONE,
+  evaluateBirthdayBenefitWindow,
+  roundCurrencyInr,
+  type BirthdayBenefitMode,
+} from "@/lib/manhar-benefits"
 import {
   calculateRewardRedemption,
   isQualifyingPurchase,
@@ -52,7 +61,10 @@ export class BillingServiceError extends Error {
       | "VOUCHER_NOT_FOUND"
       | "VOUCHER_ALREADY_REDEEMED"
       | "VOUCHER_EXPIRED"
-      | "VOUCHER_CUSTOMER_MISMATCH",
+      | "VOUCHER_CUSTOMER_MISMATCH"
+      | "BIRTHDAY_NOT_ELIGIBLE"
+      | "BIRTHDAY_ALREADY_REDEEMED"
+      | "CANNOT_COMBINE_BIRTHDAY_AND_VOUCHER",
     message: string
   ) {
     super(message)
@@ -103,6 +115,7 @@ export const billingService = {
     originalAmountInr: number
     itemDescription?: string
     applyVoucherCode?: string
+    applyBirthdayBenefit?: boolean
     staffUserId?: string
     staffName: string
     staffRole: "admin" | "staff"
@@ -110,11 +123,21 @@ export const billingService = {
     idempotencyKey?: string
     bypassDuplicateCooldown?: boolean
   }) {
-    const originalAmount = Math.round(params.originalAmountInr * 100) / 100
+    const originalAmount = roundCurrencyInr(params.originalAmountInr)
     if (!Number.isFinite(originalAmount) || originalAmount <= 0) {
       throw new BillingServiceError(
         "INVALID_AMOUNT",
         "Enter a valid purchase amount greater than ₹0."
+      )
+    }
+
+    const normalizedVoucherCodeInput = params.applyVoucherCode
+      ?.trim()
+      .toUpperCase()
+    if (normalizedVoucherCodeInput && params.applyBirthdayBenefit) {
+      throw new BillingServiceError(
+        "CANNOT_COMBINE_BIRTHDAY_AND_VOUCHER",
+        "Birthday benefit and 8-badge completion voucher cannot be combined on the same bill. Select one benefit per bill."
       )
     }
 
@@ -152,6 +175,7 @@ export const billingService = {
             badgeEarned: existingBill.badgeEarned,
             statusMessage: "Duplicate submission prevented — returning confirmed bill.",
             rewardRedeemed: Boolean(existingBill.rewardRedemptionId),
+            birthdayBenefitRedeemed: Boolean(existingBill.birthdayBenefitApplied),
             cycleResetApplied: Boolean(existingBill.rewardRedemptionId),
             rewardJustCompleted: false,
             mintedVoucherCodes: [] as string[],
@@ -163,13 +187,21 @@ export const billingService = {
         }
       }
 
-      // 2. Load store cooldown setting
+      // 2. Load store cooldown, MANHAR discount, timezone, & birthday mode settings
       const [settings] = await tx
         .select()
         .from(storeSettings)
         .where(eq(storeSettings.storeKey, "vastra_flagship"))
         .limit(1)
       const cooldownSeconds = settings?.duplicateStampCooldownSeconds ?? 45
+      const manharDiscountPercent = settings
+        ? Number(settings.manharDiscountPercent ?? DEFAULT_MANHAR_DISCOUNT_PERCENT)
+        : DEFAULT_MANHAR_DISCOUNT_PERCENT
+      const storeTimezone = settings?.storeTimezone || DEFAULT_STORE_TIMEZONE
+      const birthdayBenefitMode: BirthdayBenefitMode =
+        settings?.birthdayBenefitMode === "discount"
+          ? "discount"
+          : "capped_credit"
 
       // 3. Locate & row-lock membership + customer profile
       const trimmedId = params.customerOrMembershipId.trim()
@@ -390,6 +422,14 @@ export const billingService = {
             appliedVoucherId: voucher.id,
             appliedVoucherCodeSnapshot: voucher.voucherCode,
             appliedRewardNameSnapshot: voucher.rewardNameSnapshot,
+            manharDiscountPercentSnapshot: "0.00",
+            membershipBenefitSharePercentSnapshot: "0.00",
+            manharBaseDiscountInr: "0.00",
+            manharMemberDiscountInr: "0.00",
+            birthdayBenefitApplied: false,
+            birthdayBenefitModeSnapshot: null,
+            birthdayBenefitAmountInr: "0.00",
+            voucherDiscountAmountInr: calc.discountOrRewardValueInr.toFixed(2),
             discountAmountInr: calc.discountOrRewardValueInr.toFixed(2),
             finalPayableAmountInr: calc.finalPayableAmountInr.toFixed(2),
             badgeEarned: false,
@@ -451,6 +491,7 @@ export const billingService = {
             ? `Bill confirmed with ${voucher.rewardNameSnapshot} (saved ₹${calc.discountOrRewardValueInr.toLocaleString("en-IN")}). Badge progress reset to 0/${nextStampsPerCard} for the next cycle.`
             : `Bill confirmed with ${voucher.rewardNameSnapshot} (saved ₹${calc.discountOrRewardValueInr.toLocaleString("en-IN")}).`,
           rewardRedeemed: true,
+          birthdayBenefitRedeemed: false,
           cycleResetApplied: shouldResetCycle,
           rewardJustCompleted: false,
           mintedVoucherCodes: [] as string[],
@@ -462,8 +503,68 @@ export const billingService = {
       }
 
       // =========================================================================
-      // BRANCH B: Standard Bill (no reward applied — preserve any existing voucher)
+      // BRANCH B: Standard Bill (MANHAR Discount + Optional Birthday Benefit)
+      // Preserves any existing 8-badge voucher untouched.
       // =========================================================================
+      const manharCalc = calculateManharDiscount({
+        originalAmountInr: originalAmount,
+        manharDiscountPercent,
+        tier: tierCode,
+      })
+
+      // Evaluate birthday benefit status under row lock
+      const existingBirthdayRedemptions = await tx
+        .select({ birthdayYear: birthdayBenefitRedemptions.birthdayYear })
+        .from(birthdayBenefitRedemptions)
+        .where(eq(birthdayBenefitRedemptions.customerId, customer.id))
+
+      const redeemedYears = existingBirthdayRedemptions.map(
+        (r) => r.birthdayYear
+      )
+      const birthdayEligibility = evaluateBirthdayBenefitWindow({
+        birthdayIso: customer.birthday,
+        tier: tierCode,
+        timeZone: storeTimezone,
+        benefitMode: birthdayBenefitMode,
+        now,
+        redeemedYears,
+      })
+
+      let birthdayBenefitApplied = false
+      let birthdayBenefitAmountInr = 0
+
+      if (params.applyBirthdayBenefit) {
+        if (birthdayEligibility.alreadyRedeemedForYear) {
+          throw new BillingServiceError(
+            "BIRTHDAY_ALREADY_REDEEMED",
+            `Birthday benefit for ${birthdayEligibility.birthdayYear} was already redeemed for ${customer.fullName}.`
+          )
+        }
+        if (!birthdayEligibility.isEligibleNow) {
+          throw new BillingServiceError(
+            "BIRTHDAY_NOT_ELIGIBLE",
+            birthdayEligibility.statusMessage
+          )
+        }
+        const remainingAfterManhar = roundCurrencyInr(
+          Math.max(0, originalAmount - manharCalc.customerDiscountInr)
+        )
+        birthdayBenefitAmountInr = roundCurrencyInr(
+          Math.min(remainingAfterManhar, birthdayEligibility.benefitCapInr)
+        )
+        birthdayBenefitApplied = true
+      }
+
+      const totalDiscountInr = roundCurrencyInr(
+        Math.min(
+          originalAmount,
+          manharCalc.customerDiscountInr + birthdayBenefitAmountInr
+        )
+      )
+      const finalPayableInr = roundCurrencyInr(
+        Math.max(0, originalAmount - totalDiscountInr)
+      )
+
       const qualifiesForBadge = isQualifyingPurchase(
         originalAmount,
         tierConfig.minQualifyingPurchaseInr
@@ -613,8 +714,20 @@ export const billingService = {
           appliedVoucherId: null,
           appliedVoucherCodeSnapshot: null,
           appliedRewardNameSnapshot: null,
-          discountAmountInr: "0.00",
-          finalPayableAmountInr: originalAmount.toFixed(2),
+          manharDiscountPercentSnapshot:
+            manharCalc.manharDiscountPercent.toFixed(2),
+          membershipBenefitSharePercentSnapshot:
+            manharCalc.membershipSharePercent.toFixed(2),
+          manharBaseDiscountInr: manharCalc.baseDiscountInr.toFixed(2),
+          manharMemberDiscountInr: manharCalc.customerDiscountInr.toFixed(2),
+          birthdayBenefitApplied,
+          birthdayBenefitModeSnapshot: birthdayBenefitApplied
+            ? birthdayBenefitMode
+            : null,
+          birthdayBenefitAmountInr: birthdayBenefitAmountInr.toFixed(2),
+          voucherDiscountAmountInr: "0.00",
+          discountAmountInr: totalDiscountInr.toFixed(2),
+          finalPayableAmountInr: finalPayableInr.toFixed(2),
           badgeEarned,
           stampTransactionId,
           rewardRedemptionId: null,
@@ -625,6 +738,55 @@ export const billingService = {
           billedAt: now,
         })
         .returning()
+
+      if (birthdayBenefitApplied) {
+        await tx.insert(birthdayBenefitRedemptions).values({
+          customerId: customer.id,
+          membershipId: membership.id,
+          billId: billRow.id,
+          birthdayYear: birthdayEligibility.birthdayYear,
+          membershipTierSnapshot: tierCode,
+          benefitModeSnapshot: birthdayBenefitMode,
+          benefitCapInr: birthdayEligibility.benefitCapInr.toFixed(2),
+          benefitAppliedInr: birthdayBenefitAmountInr.toFixed(2),
+          staffUserId: params.staffUserId ?? null,
+          staffNameSnapshot: params.staffName,
+          redeemedAt: now,
+        })
+
+        if (prefs?.birthdayGifts !== false) {
+          const insertedBdayNotif = await tx
+            .insert(customerNotifications)
+            .values({
+              customerId: customer.id,
+              category: "birthday_gifts",
+              categoryLabel: "Birthday Benefit",
+              title: `Birthday Benefit Applied on ${billCode}!`,
+              preview: `Happy Birthday! ₹${birthdayBenefitAmountInr.toLocaleString("en-IN")} ${tierConfig.displayName} birthday benefit was applied to your bill.`,
+              details: `Your annual ₹${birthdayEligibility.benefitCapInr.toLocaleString("en-IN")} ${tierConfig.displayName} birthday benefit (${birthdayBenefitMode === "discount" ? "Discount" : "Capped Bill Credit"}) saved ₹${birthdayBenefitAmountInr.toLocaleString("en-IN")} on bill ${billCode}. Final payable: ₹${finalPayableInr.toLocaleString("en-IN")}.`,
+              actionLabel: "View Rewards",
+              actionHref: "/customer/rewards",
+              isRead: false,
+              dedupeKey: `bday-benefit:${birthdayEligibility.birthdayYear}:${customer.id}`,
+            })
+            .onConflictDoNothing({ target: customerNotifications.dedupeKey })
+            .returning({ id: customerNotifications.id })
+          if (insertedBdayNotif[0]?.id) {
+            createdNotificationIds.push(insertedBdayNotif[0].id)
+          }
+        }
+      }
+
+      const updatedBirthdayEligibility = evaluateBirthdayBenefitWindow({
+        birthdayIso: customer.birthday,
+        tier: tierCode,
+        timeZone: storeTimezone,
+        benefitMode: birthdayBenefitMode,
+        now,
+        redeemedYears: birthdayBenefitApplied
+          ? [...redeemedYears, birthdayEligibility.birthdayYear]
+          : redeemedYears,
+      })
 
       const currentVouchers = await tx
         .select()
@@ -640,14 +802,18 @@ export const billingService = {
       return {
         bill: mapStoreBillToDto(billRow),
         badgeEarned,
-        statusMessage,
+        statusMessage: birthdayBenefitApplied
+          ? `${statusMessage} Birthday benefit (₹${birthdayBenefitAmountInr.toLocaleString("en-IN")}) applied.`
+          : statusMessage,
         rewardRedeemed: false,
+        birthdayBenefitRedeemed: birthdayBenefitApplied,
         cycleResetApplied: false,
         rewardJustCompleted: cardCompleted,
         mintedVoucherCodes: mintedVouchers.map((v) => v.voucherCode),
         currentStamps: newStamps,
         stampsPerCard: effectiveBadgesRequired,
         eligibleVouchers: currentVouchers.map(mapEligibleVoucherSummary),
+        birthdayBenefit: updatedBirthdayEligibility,
         idempotentReplay: false,
       }
     })

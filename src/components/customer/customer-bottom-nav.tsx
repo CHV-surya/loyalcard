@@ -14,7 +14,7 @@ export function CustomerBottomNav() {
       aria-label="Customer Navigation"
       className="pb-safe sticky bottom-0 z-30 mt-auto border-t border-[#E5DFCF] bg-white/95 px-2 pt-2 backdrop-blur-md"
     >
-      <ul className="grid grid-cols-4 gap-1">
+      <ul className="grid grid-cols-5 gap-0.5">
         {CUSTOMER_BOTTOM_NAV_ITEMS.map((item) => {
           const Icon = item.icon
           const isActive = pathname === item.href || pathname.startsWith(`${item.href}/`)

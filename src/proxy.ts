@@ -10,6 +10,7 @@ import {
 const PROTECTED_CUSTOMER_PATHS = [
   "/customer/home",
   "/customer/card",
+  "/customer/payment",
   "/customer/rewards",
   "/customer/notifications",
   "/customer/profile",
@@ -93,6 +94,7 @@ export const config = {
     "/admin/:path*",
     "/customer/home/:path*",
     "/customer/card/:path*",
+    "/customer/payment/:path*",
     "/customer/rewards/:path*",
     "/customer/notifications/:path*",
     "/customer/profile/:path*",

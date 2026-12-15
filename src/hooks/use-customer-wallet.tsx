@@ -3,6 +3,10 @@
 import * as React from "react"
 import { useCustomerAuth } from "@/hooks/use-customer-auth"
 import type {
+  BirthdayBenefitEligibility,
+  MemberPrivilegeCardData,
+} from "@/lib/manhar-benefits"
+import type {
   CustomerLoyaltyCard,
   CustomerNotification,
   CustomerReward,
@@ -419,6 +423,9 @@ export function useCustomerWallet() {
     rewards: CustomerReward[]
     visits: CustomerVisit[]
     customerRedemptions: RewardRedemption[]
+    manharDiscountPercent: number
+    birthdayBenefit?: BirthdayBenefitEligibility
+    memberPrivileges: MemberPrivilegeCardData[]
     storeInfo?: WalletStoreInfo
   } | null>(null)
   const [isLoading, setIsLoading] = React.useState(true)
@@ -435,6 +442,9 @@ export function useCustomerWallet() {
         rewards?: CustomerReward[]
         visits?: CustomerVisit[]
         customerRedemptions?: RewardRedemption[]
+        manharDiscountPercent?: number
+        birthdayBenefit?: BirthdayBenefitEligibility
+        memberPrivileges?: MemberPrivilegeCardData[]
         storeInfo?: WalletStoreInfo
         error?: string
       } | null
@@ -450,6 +460,9 @@ export function useCustomerWallet() {
           rewards: data.rewards ?? [],
           visits: data.visits ?? [],
           customerRedemptions: data.customerRedemptions ?? [],
+          manharDiscountPercent: data.manharDiscountPercent ?? 10,
+          birthdayBenefit: data.birthdayBenefit,
+          memberPrivileges: data.memberPrivileges ?? [],
           storeInfo: data.storeInfo,
         },
         err: null,
@@ -504,7 +517,7 @@ export function useCustomerWallet() {
     () => ({
       membershipId: customer.memberCode,
       qrPayload: `vastra:member:${customer.memberCode}`,
-      programName: "MANHAR Atelier Circle",
+      programName: "MANHAR Shopping Mall",
       customerName: customer.name,
       tier: customer.tier,
       stampsCollected: 0,
@@ -528,6 +541,9 @@ export function useCustomerWallet() {
     rewards: walletData?.rewards ?? [],
     visits: walletData?.visits ?? [],
     customerRedemptions: walletData?.customerRedemptions ?? [],
+    manharDiscountPercent: walletData?.manharDiscountPercent ?? 10,
+    birthdayBenefit: walletData?.birthdayBenefit,
+    memberPrivileges: walletData?.memberPrivileges ?? [],
     storeInfo: walletData?.storeInfo,
     isLoading,
     error,

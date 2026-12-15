@@ -21,6 +21,7 @@ import {
   instagramUpdateFormSchema,
   type InstagramUpdateFormValues,
 } from "@/lib/validations/instagram"
+import { generateReelPreviewClip } from "@/lib/client-video-trimmer"
 import { vastraToast } from "@/lib/toast"
 import type { InstagramUpdate } from "@/types/instagram"
 import { cn } from "@/lib/utils"
@@ -54,7 +55,10 @@ export function InstagramUpdateFormModal({
   >(null)
   const [uploadingImage, setUploadingImage] = React.useState(false)
   const [uploadError, setUploadError] = React.useState<string | null>(null)
+  const [processingVideo, setProcessingVideo] = React.useState(false)
+  const [videoError, setVideoError] = React.useState<string | null>(null)
   const fileInputRef = React.useRef<HTMLInputElement>(null)
+  const videoInputRef = React.useRef<HTMLInputElement>(null)
 
   const {
     register,
@@ -71,6 +75,11 @@ export function InstagramUpdateFormModal({
       instagramUrl: "",
       contentType: "reel",
       thumbnailUrl: "",
+      videoPreviewUrl: "",
+      videoPreviewObjectKey: "",
+      videoPreviewDurationMs: undefined,
+      videoPreviewMimeType: "",
+      videoPreviewSizeBytes: undefined,
     },
   })
 
@@ -85,6 +94,11 @@ export function InstagramUpdateFormModal({
         instagramUrl: editingUpdate.instagramUrl,
         contentType: editingUpdate.contentType,
         thumbnailUrl: editingUpdate.thumbnailUrl ?? "",
+        videoPreviewUrl: editingUpdate.videoPreviewUrl ?? "",
+        videoPreviewObjectKey: editingUpdate.videoPreviewObjectKey ?? "",
+        videoPreviewDurationMs: editingUpdate.videoPreviewDurationMs,
+        videoPreviewMimeType: editingUpdate.videoPreviewMimeType ?? "",
+        videoPreviewSizeBytes: editingUpdate.videoPreviewSizeBytes,
       })
     } else {
       reset({
@@ -93,6 +107,11 @@ export function InstagramUpdateFormModal({
         instagramUrl: "",
         contentType: "reel",
         thumbnailUrl: "",
+        videoPreviewUrl: "",
+        videoPreviewObjectKey: "",
+        videoPreviewDurationMs: undefined,
+        videoPreviewMimeType: "",
+        videoPreviewSizeBytes: undefined,
       })
     }
   }, [open, editingUpdate, reset])
@@ -148,6 +167,101 @@ export function InstagramUpdateFormModal({
       setUploadingImage(false)
       if (fileInputRef.current) {
         fileInputRef.current.value = ""
+      }
+    }
+  }
+
+  const handleUploadReelVideo = async (
+    event: React.ChangeEvent<HTMLInputElement>
+  ) => {
+    const file = event.target.files?.[0]
+    if (!file) return
+    setVideoError(null)
+    setProcessingVideo(true)
+
+    try {
+      const generated = await generateReelPreviewClip(file)
+
+      const formData = new FormData()
+      const ext = generated.videoMimeType === "video/mp4" ? "mp4" : "webm"
+      const previewFile = new File(
+        [generated.videoBlob],
+        `reel-preview-${Date.now()}.${ext}`,
+        { type: generated.videoMimeType }
+      )
+      formData.append("file", previewFile)
+      formData.append("durationMs", String(generated.durationMs))
+
+      const res = await fetch("/api/media/video-preview", {
+        method: "POST",
+        credentials: "include",
+        body: formData,
+      })
+      const data = (await res.json().catch(() => null)) as {
+        asset?: {
+          url: string
+          objectKey: string
+          durationMs: number
+          mimeType: string
+          sizeBytes: number
+        }
+        error?: string
+      } | null
+
+      if (!res.ok || !data?.asset?.url) {
+        const msg =
+          data?.error ||
+          "Could not store Reel preview. Original video was NOT saved."
+        setVideoError(msg)
+        vastraToast.error("Reel preview upload failed", msg)
+        return
+      }
+
+      setValue("videoPreviewUrl", data.asset.url, { shouldValidate: true })
+      setValue("videoPreviewObjectKey", data.asset.objectKey)
+      setValue("videoPreviewDurationMs", data.asset.durationMs)
+      setValue("videoPreviewMimeType", data.asset.mimeType)
+      setValue("videoPreviewSizeBytes", data.asset.sizeBytes)
+
+      if (generated.posterBlob && !watched.thumbnailUrl) {
+        const posterData = new FormData()
+        posterData.append(
+          "file",
+          new File([generated.posterBlob], `reel-poster-${Date.now()}.jpg`, {
+            type: "image/jpeg",
+          })
+        )
+        posterData.append("entityType", "instagram")
+        const posterRes = await fetch("/api/media/upload", {
+          method: "POST",
+          credentials: "include",
+          body: posterData,
+        })
+        const posterJson = (await posterRes.json().catch(() => null)) as {
+          asset?: { url: string }
+        } | null
+        if (posterRes.ok && posterJson?.asset?.url) {
+          setValue("thumbnailUrl", posterJson.asset.url, {
+            shouldValidate: true,
+          })
+        }
+      }
+
+      vastraToast.success(
+        "2.5s Reel preview ready",
+        `Stored ${(data.asset.sizeBytes / 1024).toFixed(0)} KB preview clip. Original video discarded.`
+      )
+    } catch (err) {
+      const msg =
+        err instanceof Error
+          ? err.message
+          : "Failed to trim video into a 2–3 second preview. Original video was NOT uploaded."
+      setVideoError(msg)
+      vastraToast.error("Video preview generation failed", msg)
+    } finally {
+      setProcessingVideo(false)
+      if (videoInputRef.current) {
+        videoInputRef.current.value = ""
       }
     }
   }
@@ -208,7 +322,7 @@ export function InstagramUpdateFormModal({
               <Button
                 type="button"
                 onClick={runSubmit("draft")}
-                disabled={Boolean(submittingMode) || uploadingImage}
+                disabled={Boolean(submittingMode) || uploadingImage || processingVideo}
               >
                 {submittingMode === "draft" ? (
                   <>
@@ -225,7 +339,7 @@ export function InstagramUpdateFormModal({
                   type="button"
                   variant="outline"
                   onClick={runSubmit("draft")}
-                  disabled={Boolean(submittingMode) || uploadingImage}
+                  disabled={Boolean(submittingMode) || uploadingImage || processingVideo}
                 >
                   {submittingMode === "draft" ? (
                     <>
@@ -239,7 +353,7 @@ export function InstagramUpdateFormModal({
                 <Button
                   type="button"
                   onClick={runSubmit("publish")}
-                  disabled={Boolean(submittingMode) || uploadingImage}
+                  disabled={Boolean(submittingMode) || uploadingImage || processingVideo}
                 >
                   {submittingMode === "publish" ? (
                     <>
@@ -372,6 +486,92 @@ export function InstagramUpdateFormModal({
               {...register("instagramUrl")}
             />
 
+            {/* Reel Video Upload (2–3s Preview Only) */}
+            {watched.contentType === "reel" && (
+              <div className="space-y-2 rounded-xl border border-[#D9AD52]/50 bg-[#FDFBF7] p-3.5">
+                <div className="flex items-center justify-between gap-2">
+                  <label className="text-xs font-semibold tracking-wide text-[#1C2321]">
+                    Reel Video Upload{" "}
+                    <span className="font-normal text-[#5B6662]">
+                      (Auto-trimmed to 2.5s preview)
+                    </span>
+                  </label>
+                  {watched.videoPreviewUrl && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setValue("videoPreviewUrl", "")
+                        setValue("videoPreviewObjectKey", "")
+                        setValue("videoPreviewDurationMs", undefined)
+                        setValue("videoPreviewMimeType", "")
+                        setValue("videoPreviewSizeBytes", undefined)
+                      }}
+                      className="inline-flex cursor-pointer items-center gap-1 text-[11px] font-medium text-destructive hover:underline"
+                    >
+                      <Trash2 className="size-3" />
+                      Remove preview
+                    </button>
+                  )}
+                </div>
+
+                <input
+                  ref={videoInputRef}
+                  type="file"
+                  accept="video/mp4,video/webm,video/quicktime"
+                  onChange={handleUploadReelVideo}
+                  className="hidden"
+                />
+
+                <div className="flex flex-wrap items-center gap-3">
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    disabled={processingVideo}
+                    onClick={() => videoInputRef.current?.click()}
+                  >
+                    {processingVideo ? (
+                      <>
+                        <Loader2 className="size-3.5 animate-spin" />
+                        <span>Trimming 2.5s preview…</span>
+                      </>
+                    ) : (
+                      <>
+                        <Film className="size-3.5 text-[#063D2E]" />
+                        <span>
+                          {watched.videoPreviewUrl
+                            ? "Replace Reel Video"
+                            : "Upload Reel Video"}
+                        </span>
+                      </>
+                    )}
+                  </Button>
+                  <span className="text-[11px] text-[#5B6662]">
+                    MP4/WebM/MOV · Only 2–3s muted preview is stored (original
+                    discarded)
+                  </span>
+                </div>
+
+                {watched.videoPreviewUrl && (
+                  <p className="text-[11px] font-medium text-[#063D2E]">
+                    Preview stored:{" "}
+                    {watched.videoPreviewDurationMs
+                      ? `${(watched.videoPreviewDurationMs / 1000).toFixed(1)}s`
+                      : "2.5s"}
+                    {watched.videoPreviewSizeBytes
+                      ? ` · ${(watched.videoPreviewSizeBytes / 1024).toFixed(0)} KB`
+                      : ""}
+                  </p>
+                )}
+
+                {videoError && (
+                  <p className="text-xs font-medium text-destructive">
+                    {videoError}
+                  </p>
+                )}
+              </div>
+            )}
+
             {/* Optional Thumbnail Upload */}
             <div className="space-y-2">
               <div className="flex items-center justify-between">
@@ -464,7 +664,19 @@ export function InstagramUpdateFormModal({
                   </div>
                 </div>
 
-                {watched.thumbnailUrl && (
+                {watched.videoPreviewUrl && watched.contentType === "reel" ? (
+                  <div className="mt-3 overflow-hidden rounded-xl border border-[#E5DFCF] bg-black">
+                    <video
+                      src={watched.videoPreviewUrl}
+                      poster={watched.thumbnailUrl || undefined}
+                      controls
+                      muted
+                      loop
+                      playsInline
+                      className="max-h-44 w-full object-cover"
+                    />
+                  </div>
+                ) : watched.thumbnailUrl ? (
                   <div className="mt-3 overflow-hidden rounded-xl border border-[#E5DFCF]">
                     {/* eslint-disable-next-line @next/next/no-img-element */}
                     <img
@@ -473,7 +685,7 @@ export function InstagramUpdateFormModal({
                       className="h-32 w-full object-cover"
                     />
                   </div>
-                )}
+                ) : null}
 
                 <div className="mt-3 flex items-center justify-between border-t border-[#EFEADE] pt-3">
                   <span className="text-[10px] text-[#7A847F]">Just now</span>

@@ -20,11 +20,11 @@ const plusJakartaSans = Plus_Jakarta_Sans({
 
 export const metadata: Metadata = {
   title: {
-    default: `${BRAND.name} — ${BRAND.tagline}`,
-    template: `%s | ${BRAND.name}`,
+    default: `${BRAND.tagline}`,
+    template: `%s | ${BRAND.tagline}`,
   },
   description:
-    "MANHAR Digital Loyalty & Customer Retention Platform. Digital loyalty cards, stamps, exclusive rewards, and personalized retail experiences.",
+    "MANHAR Shopping Mall — Digital loyalty cards, member privileges, badges, exclusive rewards, and Reels.",
   manifest: "/manifest.webmanifest",
   appleWebApp: {
     capable: true,

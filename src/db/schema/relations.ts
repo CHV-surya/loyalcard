@@ -22,8 +22,9 @@ import { instagramUpdates } from "./instagram"
 import {
   membershipTierAssignments,
   membershipTierConfigs,
+  membershipUpgradeRequests,
 } from "./membership"
-import { storeBills } from "./billing"
+import { birthdayBenefitRedemptions, storeBills } from "./billing"
 import { pushDeliveryLogs, pushSubscriptions } from "./push"
 import { homeContentItems, storeSettings } from "./store"
 
@@ -398,6 +399,46 @@ export const pushDeliveryLogsRelations = relations(
     customer: one(customerProfiles, {
       fields: [pushDeliveryLogs.customerId],
       references: [customerProfiles.id],
+    }),
+  })
+)
+
+export const membershipUpgradeRequestsRelations = relations(
+  membershipUpgradeRequests,
+  ({ one }) => ({
+    customer: one(customerProfiles, {
+      fields: [membershipUpgradeRequests.customerId],
+      references: [customerProfiles.id],
+    }),
+    membership: one(loyaltyMemberships, {
+      fields: [membershipUpgradeRequests.membershipId],
+      references: [loyaltyMemberships.id],
+    }),
+    reviewedBy: one(users, {
+      fields: [membershipUpgradeRequests.reviewedByUserId],
+      references: [users.id],
+    }),
+  })
+)
+
+export const birthdayBenefitRedemptionsRelations = relations(
+  birthdayBenefitRedemptions,
+  ({ one }) => ({
+    customer: one(customerProfiles, {
+      fields: [birthdayBenefitRedemptions.customerId],
+      references: [customerProfiles.id],
+    }),
+    membership: one(loyaltyMemberships, {
+      fields: [birthdayBenefitRedemptions.membershipId],
+      references: [loyaltyMemberships.id],
+    }),
+    bill: one(storeBills, {
+      fields: [birthdayBenefitRedemptions.billId],
+      references: [storeBills.id],
+    }),
+    staffUser: one(users, {
+      fields: [birthdayBenefitRedemptions.staffUserId],
+      references: [users.id],
     }),
   })
 )

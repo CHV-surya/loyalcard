@@ -200,7 +200,7 @@ function buildPushPayload(
   }
 
   return {
-    title: "MANHAR",
+    title: "MANHAR Shopping Mall",
     body,
     icon: "/icons/icon-192.png",
     badge: "/icons/badge-72.png",
@@ -719,8 +719,8 @@ export const pushNotificationService = {
 
     const testKey = `test-${Date.now()}`
     const payloadJson = JSON.stringify({
-      title: "MANHAR",
-      body: "Device notifications are active! You will receive MANHAR updates, rewards, and new drops here.",
+      title: "MANHAR Shopping Mall",
+      body: "Device notifications are active! You will receive MANHAR Shopping Mall updates, rewards, and new drops here.",
       icon: "/icons/icon-192.png",
       badge: "/icons/badge-72.png",
       tag: testKey,

@@ -245,6 +245,21 @@ export function mapStoreBillToDto(
     itemDescription: row.itemDescription ?? undefined,
     appliedVoucherCode: row.appliedVoucherCodeSnapshot ?? undefined,
     appliedRewardName: row.appliedRewardNameSnapshot ?? undefined,
+    manharDiscountPercent: Number(row.manharDiscountPercentSnapshot ?? 0),
+    membershipBenefitSharePercent: Number(
+      row.membershipBenefitSharePercentSnapshot ?? 0
+    ),
+    manharBaseDiscountInr: Number(row.manharBaseDiscountInr ?? 0),
+    manharMemberDiscountInr: Number(row.manharMemberDiscountInr ?? 0),
+    birthdayBenefitApplied: Boolean(row.birthdayBenefitApplied),
+    birthdayBenefitMode:
+      row.birthdayBenefitModeSnapshot === "discount"
+        ? "discount"
+        : row.birthdayBenefitModeSnapshot === "capped_credit"
+          ? "capped_credit"
+          : undefined,
+    birthdayBenefitAmountInr: Number(row.birthdayBenefitAmountInr ?? 0),
+    voucherDiscountAmountInr: Number(row.voucherDiscountAmountInr ?? 0),
     discountAmountInr: Number(row.discountAmountInr),
     finalPayableAmountInr: Number(row.finalPayableAmountInr),
     badgeEarned: row.badgeEarned,

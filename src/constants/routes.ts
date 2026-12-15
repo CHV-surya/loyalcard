@@ -23,6 +23,7 @@ export const ROUTES = {
     signup: "/customer/signup",
     home: "/customer/home",
     card: "/customer/card",
+    payment: "/customer/payment",
     rewards: "/customer/rewards",
     notifications: "/customer/notifications",
     profile: "/customer/profile",

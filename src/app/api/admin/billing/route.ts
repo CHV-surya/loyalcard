@@ -15,6 +15,7 @@ const confirmBillSchema = z.object({
     .max(5_000_000, "Purchase amount exceeds limit"),
   itemDescription: z.string().trim().max(255).optional(),
   applyVoucherCode: z.string().trim().max(48).optional(),
+  applyBirthdayBenefit: z.boolean().optional(),
   source: z.enum(["qr_scan", "manual_lookup"]).optional(),
   idempotencyKey: z.string().trim().max(128).optional(),
   bypassDuplicateCooldown: z.boolean().optional(),
@@ -69,6 +70,7 @@ export async function POST(request: Request) {
       originalAmountInr: parsed.data.originalAmountInr,
       itemDescription: parsed.data.itemDescription,
       applyVoucherCode: parsed.data.applyVoucherCode || undefined,
+      applyBirthdayBenefit: Boolean(parsed.data.applyBirthdayBenefit),
       staffUserId: guard.context.user.id,
       staffName: guard.context.user.name,
       staffRole,
@@ -91,6 +93,9 @@ export async function POST(request: Request) {
         VOUCHER_ALREADY_REDEEMED: 409,
         VOUCHER_EXPIRED: 409,
         VOUCHER_CUSTOMER_MISMATCH: 403,
+        BIRTHDAY_NOT_ELIGIBLE: 400,
+        BIRTHDAY_ALREADY_REDEEMED: 409,
+        CANNOT_COMBINE_BIRTHDAY_AND_VOUCHER: 400,
       }
       return NextResponse.json(
         { ok: false, code: error.code, error: error.message },

@@ -25,8 +25,8 @@ self.addEventListener("activate", (event) => {
 
 self.addEventListener("push", (event) => {
   let payload = {
-    title: "MANHAR",
-    body: "You have a new update from MANHAR.",
+    title: "MANHAR Shopping Mall",
+    body: "You have a new update from MANHAR Shopping Mall.",
     icon: "/icons/icon-192.png",
     badge: "/icons/badge-72.png",
     image: undefined,
@@ -77,7 +77,7 @@ self.addEventListener("push", (event) => {
   // Always call showNotification immediately inside waitUntil (critical for iOS 16.4+ Web Push)
   event.waitUntil(
     Promise.all([
-      self.registration.showNotification(payload.title || "MANHAR", options),
+      self.registration.showNotification(payload.title || "MANHAR Shopping Mall", options),
       self.clients
         .matchAll({ type: "window", includeUncontrolled: true })
         .then((clientList) => {

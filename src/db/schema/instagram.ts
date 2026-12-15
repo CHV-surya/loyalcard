@@ -29,6 +29,11 @@ export const instagramUpdates = pgTable(
       .notNull()
       .default("reel"),
     thumbnailUrl: text("thumbnail_url"),
+    videoPreviewUrl: text("video_preview_url"),
+    videoPreviewObjectKey: varchar("video_preview_object_key", { length: 255 }),
+    videoPreviewDurationMs: integer("video_preview_duration_ms"),
+    videoPreviewMimeType: varchar("video_preview_mime_type", { length: 80 }),
+    videoPreviewSizeBytes: integer("video_preview_size_bytes"),
     status: instagramUpdateStatusEnum("status").notNull().default("draft"),
     publishedAt: timestamp("published_at", { withTimezone: true }),
     publishedByUserId: uuid("published_by_user_id").references(() => users.id, {

@@ -1,3 +1,4 @@
+import type { BirthdayBenefitEligibility } from "@/lib/manhar-benefits"
 import type {
   MembershipRewardType,
   MembershipTierLabel,
@@ -27,6 +28,14 @@ export interface StoreBillRecord {
   itemDescription?: string
   appliedVoucherCode?: string
   appliedRewardName?: string
+  manharDiscountPercent: number
+  membershipBenefitSharePercent: number
+  manharBaseDiscountInr: number
+  manharMemberDiscountInr: number
+  birthdayBenefitApplied: boolean
+  birthdayBenefitMode?: "capped_credit" | "discount"
+  birthdayBenefitAmountInr: number
+  voucherDiscountAmountInr: number
   discountAmountInr: number
   finalPayableAmountInr: number
   badgeEarned: boolean
@@ -42,6 +51,7 @@ export interface ConfirmBillInput {
   originalAmountInr: number
   itemDescription?: string
   applyVoucherCode?: string
+  applyBirthdayBenefit?: boolean
   source?: "qr_scan" | "manual_lookup"
   idempotencyKey?: string
   bypassDuplicateCooldown?: boolean
@@ -54,12 +64,14 @@ export type ConfirmBillResult =
       badgeEarned: boolean
       statusMessage: string
       rewardRedeemed: boolean
+      birthdayBenefitRedeemed: boolean
       cycleResetApplied: boolean
       rewardJustCompleted: boolean
       mintedVoucherCodes: string[]
       currentStamps: number
       stampsPerCard: number
       eligibleVouchers: EligibleVoucherSummary[]
+      birthdayBenefit?: BirthdayBenefitEligibility
       idempotentReplay: boolean
     }
   | {
@@ -72,5 +84,8 @@ export type ConfirmBillResult =
         | "VOUCHER_ALREADY_REDEEMED"
         | "VOUCHER_EXPIRED"
         | "VOUCHER_CUSTOMER_MISMATCH"
+        | "BIRTHDAY_NOT_ELIGIBLE"
+        | "BIRTHDAY_ALREADY_REDEEMED"
+        | "CANNOT_COMBINE_BIRTHDAY_AND_VOUCHER"
       error: string
     }

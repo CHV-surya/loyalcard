@@ -9,6 +9,11 @@ export interface InstagramUpdate {
   instagramUrl: string
   contentType: InstagramContentType
   thumbnailUrl?: string
+  videoPreviewUrl?: string
+  videoPreviewObjectKey?: string
+  videoPreviewDurationMs?: number
+  videoPreviewMimeType?: string
+  videoPreviewSizeBytes?: number
   status: InstagramUpdateStatus
   publishedAt?: string
   publishedBy?: string

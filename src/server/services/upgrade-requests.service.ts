@@ -1,0 +1,494 @@
+import "server-only"
+
+import crypto from "node:crypto"
+import { and, desc, eq } from "drizzle-orm"
+import { getDb } from "@/db"
+import {
+  customerNotifications,
+  customerProfiles,
+  loyaltyMemberships,
+  membershipTierAssignments,
+  membershipUpgradeRequests,
+  notificationPreferences,
+  storeSettings,
+} from "@/db/schema"
+import {
+  buildMemberPrivilegesList,
+  buildUpgradeWhatsAppUrl,
+  DEFAULT_MANHAR_DISCOUNT_PERCENT,
+  getAvailableUpgradeTiers,
+  isValidUpgradeTransition,
+} from "@/lib/manhar-benefits"
+import {
+  DEFAULT_MEMBERSHIP_TIER_CONFIGS,
+  normalizeTierCode,
+  tierCodeToLabel,
+} from "@/lib/membership-rules"
+import { ensureMembershipTierDefaults } from "@/server/services/membership.service"
+import { pushNotificationService } from "@/server/services/push-notification.service"
+import type { MembershipTierCode } from "@/types/membership"
+import type { MembershipUpgradeRequestDto } from "@/types/upgrade"
+
+function buildUpgradeRequestCode(): string {
+  const year = new Date().getUTCFullYear()
+  const num = crypto.randomInt(1000, 9999)
+  const hex = crypto.randomBytes(1).toString("hex").toUpperCase()
+  return `UPG-${year}-${num}${hex}`
+}
+
+function formatPaymentDateIst(date: Date): string {
+  return date.toLocaleString("en-IN", {
+    timeZone: "Asia/Kolkata",
+    day: "2-digit",
+    month: "short",
+    year: "numeric",
+    hour: "2-digit",
+    minute: "2-digit",
+  })
+}
+
+function mapUpgradeRequestRow(
+  row: typeof membershipUpgradeRequests.$inferSelect,
+  adminWhatsappNumber: string
+): MembershipUpgradeRequestDto {
+  const currentTier = normalizeTierCode(row.currentTier)
+  const requestedTier = normalizeTierCode(row.requestedTier)
+  const amountInr = Number(row.amountInr)
+  return {
+    id: row.id,
+    requestCode: row.requestCode,
+    customerId: row.customerId,
+    membershipId: row.membershipId,
+    customerName: row.customerNameSnapshot,
+    membershipCode: row.membershipCodeSnapshot,
+    customerPhone: row.customerPhoneSnapshot,
+    currentTier,
+    currentTierLabel: tierCodeToLabel(currentTier),
+    requestedTier,
+    requestedTierLabel: tierCodeToLabel(requestedTier),
+    amountInr,
+    status: row.status as "pending" | "approved" | "rejected",
+    paymentMethod: row.paymentMethod,
+    customerNote: row.customerNote ?? undefined,
+    reviewedByName: row.reviewedByNameSnapshot ?? undefined,
+    reviewNote: row.reviewNote ?? undefined,
+    reviewedAt: row.reviewedAt ? row.reviewedAt.toISOString() : undefined,
+    createdAt: row.createdAt.toISOString(),
+    whatsappUrl: buildUpgradeWhatsAppUrl({
+      adminWhatsappNumber,
+      customerName: row.customerNameSnapshot,
+      membershipId: row.membershipCodeSnapshot,
+      currentTier,
+      requestedTier,
+      amountInr,
+      paymentDateFormatted: formatPaymentDateIst(row.createdAt),
+      requestCode: row.requestCode,
+    }),
+  }
+}
+
+export class UpgradeRequestError extends Error {
+  constructor(
+    public readonly code:
+      | "CUSTOMER_NOT_FOUND"
+      | "INVALID_UPGRADE_TIER"
+      | "DUPLICATE_PENDING_REQUEST"
+      | "REQUEST_NOT_FOUND"
+      | "ALREADY_REVIEWED",
+    message: string
+  ) {
+    super(message)
+  }
+}
+
+export const upgradeRequestsService = {
+  async getCustomerUpgradeContext(customerId: string) {
+    const db = getDb()
+    const [profile, membershipRows, tierMap, settingsRows, requestRows] =
+      await Promise.all([
+        db.query.customerProfiles.findFirst({
+          where: eq(customerProfiles.id, customerId),
+        }),
+        db
+          .select()
+          .from(loyaltyMemberships)
+          .where(eq(loyaltyMemberships.customerId, customerId))
+          .limit(1),
+        ensureMembershipTierDefaults(db),
+        db
+          .select()
+          .from(storeSettings)
+          .where(eq(storeSettings.storeKey, "vastra_flagship"))
+          .limit(1),
+        db
+          .select()
+          .from(membershipUpgradeRequests)
+          .where(eq(membershipUpgradeRequests.customerId, customerId))
+          .orderBy(desc(membershipUpgradeRequests.createdAt))
+          .limit(30),
+      ])
+
+    if (!profile || profile.isArchived || !membershipRows[0]) {
+      throw new UpgradeRequestError(
+        "CUSTOMER_NOT_FOUND",
+        "Active customer membership not found."
+      )
+    }
+
+    const membership = membershipRows[0]
+    const settings = settingsRows[0]
+    const currentTier = normalizeTierCode(membership.tier)
+    const manharDiscountPercent = settings
+      ? Number(settings.manharDiscountPercent)
+      : DEFAULT_MANHAR_DISCOUNT_PERCENT
+    const adminWhatsappNumber =
+      settings?.adminWhatsappNumber || settings?.supportPhone || "+918041289400"
+    const phonepeQrImageUrl = settings?.phonepeQrImageUrl ?? null
+
+    const tierConfigs = Array.from(tierMap.values())
+    const allPrivileges = buildMemberPrivilegesList(
+      tierConfigs,
+      manharDiscountPercent
+    )
+    const availableUpgradeCodes = getAvailableUpgradeTiers(currentTier)
+    const availableUpgrades = allPrivileges.filter((p) =>
+      availableUpgradeCodes.includes(p.tierCode)
+    )
+
+    return {
+      customerName: profile.fullName,
+      membershipCode: membership.membershipCode,
+      currentTier,
+      currentTierLabel: tierCodeToLabel(currentTier),
+      manharDiscountPercent,
+      phonepeQrImageUrl,
+      adminWhatsappNumber,
+      allPrivileges,
+      availableUpgrades,
+      requests: requestRows.map((r) =>
+        mapUpgradeRequestRow(r, adminWhatsappNumber)
+      ),
+    }
+  },
+
+  async createUpgradeRequest(params: {
+    customerId: string
+    requestedTier: MembershipTierCode
+    customerNote?: string
+  }): Promise<MembershipUpgradeRequestDto> {
+    const db = getDb()
+
+    return db.transaction(async (tx) => {
+      const [membership] = await tx
+        .select()
+        .from(loyaltyMemberships)
+        .where(eq(loyaltyMemberships.customerId, params.customerId))
+        .for("update")
+
+      if (!membership) {
+        throw new UpgradeRequestError(
+          "CUSTOMER_NOT_FOUND",
+          "Customer membership not found."
+        )
+      }
+
+      const [customer] = await tx
+        .select()
+        .from(customerProfiles)
+        .where(eq(customerProfiles.id, params.customerId))
+        .limit(1)
+
+      if (!customer || customer.isArchived) {
+        throw new UpgradeRequestError(
+          "CUSTOMER_NOT_FOUND",
+          "Customer account is not active."
+        )
+      }
+
+      const currentTier = normalizeTierCode(membership.tier)
+      const requestedTier = normalizeTierCode(params.requestedTier)
+
+      if (!isValidUpgradeTransition(currentTier, requestedTier)) {
+        throw new UpgradeRequestError(
+          "INVALID_UPGRADE_TIER",
+          `Cannot upgrade from ${tierCodeToLabel(currentTier)} to ${tierCodeToLabel(requestedTier)}. Only upgrades to a higher membership tier are permitted.`
+        )
+      }
+
+      // Check duplicate pending request for this customer (any pending request for same or higher plan)
+      const existingPending = await tx
+        .select()
+        .from(membershipUpgradeRequests)
+        .where(
+          and(
+            eq(membershipUpgradeRequests.customerId, customer.id),
+            eq(membershipUpgradeRequests.status, "pending")
+          )
+        )
+        .limit(1)
+
+      if (existingPending.length > 0) {
+        throw new UpgradeRequestError(
+          "DUPLICATE_PENDING_REQUEST",
+          `You already have a pending upgrade request (${existingPending[0].requestCode} for ${tierCodeToLabel(existingPending[0].requestedTier)}). Please wait for MANHAR Admin verification.`
+        )
+      }
+
+      const tierMap = await ensureMembershipTierDefaults(tx)
+      const targetConfig =
+        tierMap.get(requestedTier) ??
+        DEFAULT_MEMBERSHIP_TIER_CONFIGS[requestedTier]
+
+      const [settings] = await tx
+        .select()
+        .from(storeSettings)
+        .where(eq(storeSettings.storeKey, "vastra_flagship"))
+        .limit(1)
+
+      const adminWhatsappNumber =
+        settings?.adminWhatsappNumber || settings?.supportPhone || "+918041289400"
+
+      const [created] = await tx
+        .insert(membershipUpgradeRequests)
+        .values({
+          requestCode: buildUpgradeRequestCode(),
+          customerId: customer.id,
+          membershipId: membership.id,
+          customerNameSnapshot: customer.fullName,
+          membershipCodeSnapshot: membership.membershipCode,
+          customerPhoneSnapshot: customer.phone,
+          currentTier,
+          requestedTier,
+          amountInr: targetConfig.membershipFeeInr.toFixed(2),
+          status: "pending",
+          paymentMethod: "phonepe_upi_qr",
+          customerNote: params.customerNote?.trim() || null,
+        })
+        .returning()
+
+      return mapUpgradeRequestRow(created, adminWhatsappNumber)
+    })
+  },
+
+  async listAdminUpgradeRequests() {
+    const db = getDb()
+    const [rows, settingsRows] = await Promise.all([
+      db
+        .select()
+        .from(membershipUpgradeRequests)
+        .orderBy(desc(membershipUpgradeRequests.createdAt))
+        .limit(200),
+      db
+        .select()
+        .from(storeSettings)
+        .where(eq(storeSettings.storeKey, "vastra_flagship"))
+        .limit(1),
+    ])
+
+    const adminWhatsappNumber =
+      settingsRows[0]?.adminWhatsappNumber ||
+      settingsRows[0]?.supportPhone ||
+      "+918041289400"
+
+    const requests = rows.map((r) =>
+      mapUpgradeRequestRow(r, adminWhatsappNumber)
+    )
+    const pendingCount = requests.filter((r) => r.status === "pending").length
+
+    return { requests, pendingCount }
+  },
+
+  async reviewUpgradeRequestAtomic(params: {
+    requestId: string
+    decision: "approve" | "reject"
+    adminUserId: string
+    adminName: string
+    reviewNote?: string
+  }): Promise<MembershipUpgradeRequestDto> {
+    const db = getDb()
+    const createdNotificationIds: string[] = []
+
+    const resultDto = await db.transaction(async (tx) => {
+      const [reqRow] = await tx
+        .select()
+        .from(membershipUpgradeRequests)
+        .where(eq(membershipUpgradeRequests.id, params.requestId))
+        .for("update")
+
+      if (!reqRow) {
+        throw new UpgradeRequestError(
+          "REQUEST_NOT_FOUND",
+          "Membership upgrade request not found."
+        )
+      }
+
+      if (reqRow.status !== "pending") {
+        throw new UpgradeRequestError(
+          "ALREADY_REVIEWED",
+          `Upgrade request ${reqRow.requestCode} was already ${reqRow.status} by ${reqRow.reviewedByNameSnapshot || "Admin"} and cannot be processed twice.`
+        )
+      }
+
+      const [settings] = await tx
+        .select()
+        .from(storeSettings)
+        .where(eq(storeSettings.storeKey, "vastra_flagship"))
+        .limit(1)
+      const adminWhatsappNumber =
+        settings?.adminWhatsappNumber || settings?.supportPhone || "+918041289400"
+
+      const now = new Date()
+      const requestedTier = normalizeTierCode(reqRow.requestedTier)
+      const requestedLabel = tierCodeToLabel(requestedTier)
+
+      const [prefs] = await tx
+        .select()
+        .from(notificationPreferences)
+        .where(eq(notificationPreferences.customerId, reqRow.customerId))
+        .limit(1)
+      const allowNotif = prefs?.loyaltyUpdates !== false
+
+      if (params.decision === "approve") {
+        const [membership] = await tx
+          .select()
+          .from(loyaltyMemberships)
+          .where(eq(loyaltyMemberships.id, reqRow.membershipId))
+          .for("update")
+
+        if (!membership) {
+          throw new UpgradeRequestError(
+            "CUSTOMER_NOT_FOUND",
+            "Customer loyalty membership not found."
+          )
+        }
+
+        const currentTier = normalizeTierCode(membership.tier)
+        if (!isValidUpgradeTransition(currentTier, requestedTier)) {
+          throw new UpgradeRequestError(
+            "INVALID_UPGRADE_TIER",
+            `Customer is already on ${tierCodeToLabel(currentTier)} and cannot be downgraded or re-upgraded to ${requestedLabel}.`
+          )
+        }
+
+        const tierMap = await ensureMembershipTierDefaults(tx)
+        const targetConfig =
+          tierMap.get(requestedTier) ??
+          DEFAULT_MEMBERSHIP_TIER_CONFIGS[requestedTier]
+
+        await tx
+          .update(loyaltyMemberships)
+          .set({
+            tier: requestedTier,
+            membershipFeeInr: targetConfig.membershipFeeInr.toFixed(2),
+            stampsPerCard: targetConfig.badgesRequired,
+            tierAssignedAt: now,
+            tierAssignedByUserId: params.adminUserId,
+            updatedAt: now,
+          })
+          .where(eq(loyaltyMemberships.id, membership.id))
+
+        await tx.insert(membershipTierAssignments).values({
+          customerId: reqRow.customerId,
+          membershipId: membership.id,
+          previousTier: currentTier,
+          newTier: requestedTier,
+          membershipFeeSnapshotInr: targetConfig.membershipFeeInr.toFixed(2),
+          minQualifyingPurchaseSnapshotInr:
+            targetConfig.minQualifyingPurchaseInr.toFixed(2),
+          assignedByUserId: params.adminUserId,
+          assignedByNameSnapshot: params.adminName,
+          notes:
+            params.reviewNote?.trim() ||
+            `Approved PhonePe UPI upgrade request ${reqRow.requestCode} (₹${Number(reqRow.amountInr).toLocaleString("en-IN")})`,
+          assignedAt: now,
+        })
+
+        const [updatedReq] = await tx
+          .update(membershipUpgradeRequests)
+          .set({
+            status: "approved",
+            reviewedByUserId: params.adminUserId,
+            reviewedByNameSnapshot: params.adminName,
+            reviewNote: params.reviewNote?.trim() || null,
+            reviewedAt: now,
+            updatedAt: now,
+          })
+          .where(eq(membershipUpgradeRequests.id, reqRow.id))
+          .returning()
+
+        if (allowNotif) {
+          const inserted = await tx
+            .insert(customerNotifications)
+            .values({
+              customerId: reqRow.customerId,
+              category: "loyalty_updates",
+              categoryLabel: "Membership Upgraded",
+              title: `Welcome to ${requestedLabel} Membership!`,
+              preview: `Your upgrade request ${reqRow.requestCode} was verified and approved. Your ${requestedLabel} privileges are now active.`,
+              details: `MANHAR Shopping Mall Admin verified your ₹${Number(reqRow.amountInr).toLocaleString("en-IN")} payment (${reqRow.requestCode}) and upgraded your membership from ${tierCodeToLabel(currentTier)} to ${requestedLabel}. Open your loyalty card to view your updated benefits.`,
+              actionLabel: "Open Loyalty Card",
+              actionHref: "/customer/card",
+              isRead: false,
+              dedupeKey: `upgrade-approved:${reqRow.id}`,
+            })
+            .onConflictDoNothing({ target: customerNotifications.dedupeKey })
+            .returning({ id: customerNotifications.id })
+          if (inserted[0]?.id) {
+            createdNotificationIds.push(inserted[0].id)
+          }
+        }
+
+        return mapUpgradeRequestRow(updatedReq, adminWhatsappNumber)
+      }
+
+      // Reject flow — customer's tier remains strictly unchanged
+      const [rejectedReq] = await tx
+        .update(membershipUpgradeRequests)
+        .set({
+          status: "rejected",
+          reviewedByUserId: params.adminUserId,
+          reviewedByNameSnapshot: params.adminName,
+          reviewNote: params.reviewNote?.trim() || null,
+          reviewedAt: now,
+          updatedAt: now,
+        })
+        .where(eq(membershipUpgradeRequests.id, reqRow.id))
+        .returning()
+
+      if (allowNotif) {
+        const reason = params.reviewNote?.trim()
+          ? ` Note: ${params.reviewNote.trim()}`
+          : ""
+        const inserted = await tx
+          .insert(customerNotifications)
+          .values({
+            customerId: reqRow.customerId,
+            category: "loyalty_updates",
+            categoryLabel: "Upgrade Update",
+            title: `Upgrade Request ${reqRow.requestCode} Not Approved`,
+            preview: `Your ${requestedLabel} upgrade request could not be verified.${reason}`,
+            details: `Your payment verification for ${requestedLabel} membership (${reqRow.requestCode}) was not approved by MANHAR Shopping Mall Admin.${reason} Please contact our store WhatsApp support or retry from the Payment tab.`,
+            actionLabel: "Open Payment Tab",
+            actionHref: "/customer/payment",
+            isRead: false,
+            dedupeKey: `upgrade-rejected:${reqRow.id}`,
+          })
+          .onConflictDoNothing({ target: customerNotifications.dedupeKey })
+          .returning({ id: customerNotifications.id })
+        if (inserted[0]?.id) {
+          createdNotificationIds.push(inserted[0].id)
+        }
+      }
+
+      return mapUpgradeRequestRow(rejectedReq, adminWhatsappNumber)
+    })
+
+    if (createdNotificationIds.length > 0) {
+      await pushNotificationService.dispatchForNotificationIds(
+        createdNotificationIds
+      )
+    }
+
+    return resultDto
+  },
+}

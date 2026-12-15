@@ -14,7 +14,9 @@ import {
 } from "@/components/admin/customers/customer-table"
 import { CustomerFormModal } from "@/components/admin/customers/customer-form-modal"
 import { DeleteCustomerModal } from "@/components/admin/customers/delete-customer-modal"
+import { UpgradeRequestsPanel } from "@/components/admin/customers/upgrade-requests-panel"
 import { useCustomers } from "@/hooks/use-customers"
+import { useStoreAuth } from "@/hooks/use-auth"
 import {
   matchesCustomerSegment,
   matchesRegistrationFilter,
@@ -29,6 +31,7 @@ import type {
 } from "@/types/customer"
 
 export function CustomersManagementView() {
+  const { user } = useStoreAuth()
   const {
     customers,
     isLoading,
@@ -206,6 +209,9 @@ export function CustomersManagementView() {
 
       {/* Section 1: Summary KPI Cards */}
       <CustomerSummaryCards customers={customers} />
+
+      {/* Admin-Only Membership Upgrade Payment Requests (PhonePe UPI + WhatsApp) */}
+      {user.role === "admin" && <UpgradeRequestsPanel />}
 
       {/* Section 7: Customer Segmentation */}
       <CustomerSegmentPills

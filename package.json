@@ -19,7 +19,8 @@
     "instagram:verify": "tsx src/db/verify-instagram.ts",
     "membership:verify": "tsx src/db/verify-membership.ts",
     "billing:verify": "tsx src/db/verify-billing.ts",
-    "push:verify": "tsx --conditions=react-server src/db/verify-push.ts"
+    "push:verify": "tsx --conditions=react-server src/db/verify-push.ts",
+    "enhancements:verify": "tsx src/db/verify-enhancements.ts"
   },
   "dependencies": {
     "@aws-sdk/client-s3": "^3.1189.0",

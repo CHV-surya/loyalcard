@@ -6,6 +6,7 @@ import { Award, Check, CheckCircle2, Copy, Lock, QrCode, Ticket } from "lucide-r
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
 import { Button, buttonVariants } from "@/components/ui/button"
 import { RewardCard } from "@/components/customer/reward-card"
+import { BirthdayBenefitCard } from "@/components/customer/birthday-benefit-card"
 import { VastraModal } from "@/components/shared/vastra-modal"
 import { EmptyState } from "@/components/shared/empty-state"
 import { StatusBadge } from "@/components/shared/status-badge"
@@ -16,7 +17,7 @@ import type { CustomerReward } from "@/types/loyalty"
 import { cn } from "@/lib/utils"
 
 export default function CustomerRewardsPage() {
-  const { loyaltyCard, rewards } = useCustomerWallet()
+  const { loyaltyCard, rewards, birthdayBenefit } = useCustomerWallet()
   const [selectedReward, setSelectedReward] =
     React.useState<CustomerReward | null>(null)
   const [copiedCode, setCopiedCode] = React.useState(false)
@@ -80,6 +81,9 @@ export default function CustomerRewardsPage() {
         </p>
       </div>
 
+      {/* Birthday Benefit Status */}
+      {birthdayBenefit && <BirthdayBenefitCard benefit={birthdayBenefit} />}
+
       {/* Rewards Tabs */}
       <Tabs defaultValue="available" className="space-y-4">
         <TabsList className="grid h-10.5 w-full grid-cols-3 rounded-xl bg-[#EDE8DC] p-1">
@@ -138,7 +142,7 @@ export default function CustomerRewardsPage() {
               compact
               icon={<Lock className="size-5" />}
               title="All active rewards unlocked"
-              description="Every active privilege in MANHAR Atelier Circle is currently unlocked for you."
+              description="Every active privilege in MANHAR Shopping Mall is currently unlocked for you."
             />
           )}
         </TabsContent>

@@ -1,8 +1,8 @@
 {
   "id": "/customer/home",
-  "name": "MANHAR — Digital Loyalty & Rewards",
+  "name": "MANHAR Shopping Mall",
   "short_name": "MANHAR",
-  "description": "MANHAR Digital Loyalty Card, Badges, Rewards, and Boutique Updates.",
+  "description": "MANHAR Shopping Mall — Digital Loyalty Card, Member Privileges, Rewards, and Reels.",
   "start_url": "/customer/home",
   "scope": "/",
   "display": "standalone",

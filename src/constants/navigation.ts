@@ -12,6 +12,7 @@ import {
   CreditCard,
   Award,
   User,
+  Wallet,
 } from "lucide-react"
 import { ROUTES } from "./routes"
 import type { BottomNavItem, NavItem } from "@/types/navigation"
@@ -88,6 +89,11 @@ export const CUSTOMER_BOTTOM_NAV_ITEMS: BottomNavItem[] = [
     title: "My Card",
     href: ROUTES.customer.card,
     icon: CreditCard,
+  },
+  {
+    title: "Payment",
+    href: ROUTES.customer.payment,
+    icon: Wallet,
   },
   {
     title: "Rewards",

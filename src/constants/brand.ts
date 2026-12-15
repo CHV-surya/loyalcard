@@ -1,7 +1,7 @@
 export const BRAND = {
   name: "MANHAR",
-  tagline: "Style. Loyalty. Rewards.",
-  storeTitle: "MANHAR Atelier & Flagship",
+  tagline: "MANHAR Shopping Mall",
+  storeTitle: "MANHAR Shopping Mall",
   storeLocation: "Flagship Boutique, Indiranagar, Bengaluru",
   storeHours: "10:30 AM – 8:30 PM · Open All Days",
   supportPhone: "+91 80 4128 9400",

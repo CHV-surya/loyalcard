@@ -20,6 +20,7 @@ import {
 import { BRAND } from "@/constants/brand"
 import { ROUTES } from "@/constants/routes"
 import { vastraToast } from "@/lib/toast"
+import type { BirthdayBenefitEligibility } from "@/lib/manhar-benefits"
 import type {
   ConfirmBillResult,
   EligibleVoucherSummary,
@@ -42,6 +43,10 @@ export function ScanStampView() {
   const [eligibleVouchers, setEligibleVouchers] = React.useState<
     EligibleVoucherSummary[]
   >([])
+  const [manharDiscountPercent, setManharDiscountPercent] = React.useState(10)
+  const [birthdayBenefit, setBirthdayBenefit] = React.useState<
+    BirthdayBenefitEligibility | undefined
+  >(undefined)
   const [verificationSource, setVerificationSource] = React.useState<
     "qr" | "manual" | null
   >(null)
@@ -82,6 +87,8 @@ export function ScanStampView() {
       setVerifiedCustomerId(res.customer.id)
       setVerifiedCustomerSnapshot(res.customer)
       setEligibleVouchers(res.eligibleVouchers)
+      setManharDiscountPercent(res.manharDiscountPercent)
+      setBirthdayBenefit(res.birthdayBenefit)
       setVerificationSource(source)
 
       vastraToast.success(
@@ -132,6 +139,7 @@ export function ScanStampView() {
       originalAmountInr: number
       itemDescription?: string
       applyVoucherCode?: string
+      applyBirthdayBenefit?: boolean
       idempotencyKey: string
     }): Promise<ConfirmBillResult> => {
       if (!verifiedCustomer) {
@@ -149,6 +157,7 @@ export function ScanStampView() {
         originalAmountInr: params.originalAmountInr,
         itemDescription: params.itemDescription,
         applyVoucherCode: params.applyVoucherCode,
+        applyBirthdayBenefit: params.applyBirthdayBenefit,
         source: verificationSource === "manual" ? "manual_lookup" : "qr_scan",
         idempotencyKey: params.idempotencyKey,
       })
@@ -162,6 +171,9 @@ export function ScanStampView() {
       setBillError(null)
       setLastBillResult(result)
       setEligibleVouchers(result.eligibleVouchers)
+      if (result.birthdayBenefit) {
+        setBirthdayBenefit(result.birthdayBenefit)
+      }
       setVerifiedCustomerSnapshot((prev) =>
         prev
           ? {
@@ -209,6 +221,7 @@ export function ScanStampView() {
     setVerifiedCustomerId(null)
     setVerifiedCustomerSnapshot(null)
     setEligibleVouchers([])
+    setBirthdayBenefit(undefined)
     setVerificationSource(null)
     setBillError(null)
     setLastBillResult(null)
@@ -280,6 +293,8 @@ export function ScanStampView() {
             key={verifiedCustomer?.id ?? "standby"}
             customer={verifiedCustomer}
             eligibleVouchers={eligibleVouchers}
+            manharDiscountPercent={manharDiscountPercent}
+            birthdayBenefit={birthdayBenefit}
             verificationSource={verificationSource}
             staffName={user.name}
             staffRole={user.role}

@@ -4,6 +4,7 @@ import {
   check,
   index,
   integer,
+  numeric,
   pgTable,
   text,
   timestamp,
@@ -28,10 +29,10 @@ export const storeSettings = pgTable(
       .default("MANHAR"),
     tagline: varchar("tagline", { length: 160 })
       .notNull()
-      .default("Style. Loyalty. Rewards."),
+      .default("MANHAR Shopping Mall"),
     storeTitle: varchar("store_title", { length: 160 })
       .notNull()
-      .default("MANHAR Atelier & Flagship"),
+      .default("MANHAR Shopping Mall"),
     location: varchar("location", { length: 255 })
       .notNull()
       .default("Flagship Boutique, Indiranagar, Bengaluru"),
@@ -74,6 +75,22 @@ export const storeSettings = pgTable(
     birthdayLookaheadDays: integer("birthday_lookahead_days")
       .notNull()
       .default(35),
+    manharDiscountPercent: numeric("manhar_discount_percent", {
+      precision: 5,
+      scale: 2,
+    })
+      .notNull()
+      .default("10.00"),
+    storeTimezone: varchar("store_timezone", { length: 64 })
+      .notNull()
+      .default("Asia/Kolkata"),
+    birthdayBenefitMode: varchar("birthday_benefit_mode", { length: 32 })
+      .notNull()
+      .default("capped_credit"), // "capped_credit" | "discount"
+    phonepeQrImageUrl: text("phonepe_qr_image_url"),
+    adminWhatsappNumber: varchar("admin_whatsapp_number", { length: 32 })
+      .notNull()
+      .default("+918041289400"),
     updatedByUserId: uuid("updated_by_user_id").references(() => users.id, {
       onDelete: "set null",
     }),
@@ -97,6 +114,10 @@ export const storeSettings = pgTable(
     check(
       "store_settings_cooldown_non_negative",
       sql`${table.duplicateStampCooldownSeconds} >= 0`
+    ),
+    check(
+      "store_settings_manhar_discount_range",
+      sql`${table.manharDiscountPercent} >= 0 AND ${table.manharDiscountPercent} <= 100`
     ),
   ]
 )

@@ -3,13 +3,21 @@ import { desc, eq } from "drizzle-orm"
 import { z } from "zod"
 import { getDb } from "@/db"
 import {
+  birthdayBenefitRedemptions,
   loyaltyMemberships,
   rewardRedemptions,
   rewardVouchers,
   stampTransactions,
   storeBills,
+  storeSettings,
 } from "@/db/schema"
 import { requireApiRoles } from "@/lib/server-auth"
+import {
+  DEFAULT_MANHAR_DISCOUNT_PERCENT,
+  DEFAULT_STORE_TIMEZONE,
+  evaluateBirthdayBenefitWindow,
+  type BirthdayBenefitMode,
+} from "@/lib/manhar-benefits"
 import { parseVastraQrPayload } from "@/lib/qr-utils"
 import { mapCustomerToDto, mapEligibleVoucherSummary } from "@/server/mappers"
 import { membershipService } from "@/server/services/membership.service"
@@ -61,7 +69,15 @@ export async function POST(request: Request) {
       )
     }
 
-    const [tierConfig, stamps, vouchers, redemptions, bills] = await Promise.all([
+    const [
+      tierConfig,
+      stamps,
+      vouchers,
+      redemptions,
+      bills,
+      settingsRows,
+      bdayRedemptions,
+    ] = await Promise.all([
       membershipService.getTierConfig(membership.tier),
       db
         .select()
@@ -84,7 +100,34 @@ export async function POST(request: Request) {
         .where(eq(storeBills.customerId, membership.customer.id))
         .orderBy(desc(storeBills.billedAt))
         .limit(50),
+      db
+        .select()
+        .from(storeSettings)
+        .where(eq(storeSettings.storeKey, "vastra_flagship"))
+        .limit(1),
+      db
+        .select({ birthdayYear: birthdayBenefitRedemptions.birthdayYear })
+        .from(birthdayBenefitRedemptions)
+        .where(eq(birthdayBenefitRedemptions.customerId, membership.customer.id)),
     ])
+
+    const settings = settingsRows[0]
+    const manharDiscountPercent = settings
+      ? Number(settings.manharDiscountPercent ?? DEFAULT_MANHAR_DISCOUNT_PERCENT)
+      : DEFAULT_MANHAR_DISCOUNT_PERCENT
+    const storeTimezone = settings?.storeTimezone || DEFAULT_STORE_TIMEZONE
+    const birthdayBenefitMode: BirthdayBenefitMode =
+      settings?.birthdayBenefitMode === "discount"
+        ? "discount"
+        : "capped_credit"
+
+    const birthdayBenefit = evaluateBirthdayBenefitWindow({
+      birthdayIso: membership.customer.birthday,
+      tier: membership.tier,
+      timeZone: storeTimezone,
+      benefitMode: birthdayBenefitMode,
+      redeemedYears: bdayRedemptions.map((r) => r.birthdayYear),
+    })
 
     const todayIso = new Date().toISOString().slice(0, 10)
     const eligibleVouchers = vouchers
@@ -110,6 +153,8 @@ export async function POST(request: Request) {
         tierConfig,
       }),
       tierConfig,
+      manharDiscountPercent,
+      birthdayBenefit,
       eligibleVouchers,
       secondsSinceLastStamp,
     })

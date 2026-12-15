@@ -24,6 +24,11 @@ function mapInstagramUpdateRow(
     instagramUrl: row.instagramUrl,
     contentType: row.contentType,
     thumbnailUrl: row.thumbnailUrl ?? undefined,
+    videoPreviewUrl: row.videoPreviewUrl ?? undefined,
+    videoPreviewObjectKey: row.videoPreviewObjectKey ?? undefined,
+    videoPreviewDurationMs: row.videoPreviewDurationMs ?? undefined,
+    videoPreviewMimeType: row.videoPreviewMimeType ?? undefined,
+    videoPreviewSizeBytes: row.videoPreviewSizeBytes ?? undefined,
     status: row.status,
     publishedAt: row.publishedAt ? row.publishedAt.toISOString() : undefined,
     publishedBy: row.publishedByNameSnapshot ?? undefined,
@@ -104,6 +109,11 @@ export const instagramService = {
     instagramUrl: string
     contentType: InstagramContentType
     thumbnailUrl?: string
+    videoPreviewUrl?: string
+    videoPreviewObjectKey?: string
+    videoPreviewDurationMs?: number
+    videoPreviewMimeType?: string
+    videoPreviewSizeBytes?: number
     action: "draft" | "publish"
     adminUserId: string
     adminName: string
@@ -114,6 +124,22 @@ export const instagramService = {
   }> {
     const db = getDb()
     const cleanThumbnail = params.thumbnailUrl?.trim() || null
+    const cleanVideoUrl =
+      params.contentType === "reel" ? params.videoPreviewUrl?.trim() || null : null
+    const cleanVideoKey =
+      params.contentType === "reel"
+        ? params.videoPreviewObjectKey?.trim() || null
+        : null
+    const cleanVideoDuration =
+      params.contentType === "reel"
+        ? (params.videoPreviewDurationMs ?? null)
+        : null
+    const cleanVideoMime =
+      params.contentType === "reel"
+        ? params.videoPreviewMimeType?.trim() || null
+        : null
+    const cleanVideoSize =
+      params.contentType === "reel" ? (params.videoPreviewSizeBytes ?? null) : null
 
     if (params.action === "draft") {
       const [created] = await db
@@ -124,6 +150,11 @@ export const instagramService = {
           instagramUrl: params.instagramUrl.trim(),
           contentType: params.contentType,
           thumbnailUrl: cleanThumbnail,
+          videoPreviewUrl: cleanVideoUrl,
+          videoPreviewObjectKey: cleanVideoKey,
+          videoPreviewDurationMs: cleanVideoDuration,
+          videoPreviewMimeType: cleanVideoMime,
+          videoPreviewSizeBytes: cleanVideoSize,
           status: "draft",
           notifiedCustomersCount: 0,
           createdByUserId: params.adminUserId,
@@ -149,6 +180,11 @@ export const instagramService = {
           instagramUrl: params.instagramUrl.trim(),
           contentType: params.contentType,
           thumbnailUrl: cleanThumbnail,
+          videoPreviewUrl: cleanVideoUrl,
+          videoPreviewObjectKey: cleanVideoKey,
+          videoPreviewDurationMs: cleanVideoDuration,
+          videoPreviewMimeType: cleanVideoMime,
+          videoPreviewSizeBytes: cleanVideoSize,
           status: "published",
           publishedAt: now,
           publishedByUserId: params.adminUserId,
@@ -366,9 +402,30 @@ export const instagramService = {
     instagramUrl: string
     contentType: InstagramContentType
     thumbnailUrl?: string
+    videoPreviewUrl?: string
+    videoPreviewObjectKey?: string
+    videoPreviewDurationMs?: number
+    videoPreviewMimeType?: string
+    videoPreviewSizeBytes?: number
   }): Promise<InstagramUpdate> {
     const db = getDb()
     const cleanThumbnail = params.thumbnailUrl?.trim() || null
+    const cleanVideoUrl =
+      params.contentType === "reel" ? params.videoPreviewUrl?.trim() || null : null
+    const cleanVideoKey =
+      params.contentType === "reel"
+        ? params.videoPreviewObjectKey?.trim() || null
+        : null
+    const cleanVideoDuration =
+      params.contentType === "reel"
+        ? (params.videoPreviewDurationMs ?? null)
+        : null
+    const cleanVideoMime =
+      params.contentType === "reel"
+        ? params.videoPreviewMimeType?.trim() || null
+        : null
+    const cleanVideoSize =
+      params.contentType === "reel" ? (params.videoPreviewSizeBytes ?? null) : null
 
     const [updated] = await db
       .update(instagramUpdates)
@@ -378,6 +435,11 @@ export const instagramService = {
         instagramUrl: params.instagramUrl.trim(),
         contentType: params.contentType,
         thumbnailUrl: cleanThumbnail,
+        videoPreviewUrl: cleanVideoUrl,
+        videoPreviewObjectKey: cleanVideoKey,
+        videoPreviewDurationMs: cleanVideoDuration,
+        videoPreviewMimeType: cleanVideoMime,
+        videoPreviewSizeBytes: cleanVideoSize,
         updatedAt: new Date(),
       })
       .where(eq(instagramUpdates.id, params.id))

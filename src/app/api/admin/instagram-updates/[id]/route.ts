@@ -83,6 +83,11 @@ export async function PATCH(
       instagramUrl: parsed.data.instagramUrl,
       contentType: parsed.data.contentType,
       thumbnailUrl: parsed.data.thumbnailUrl || undefined,
+      videoPreviewUrl: parsed.data.videoPreviewUrl || undefined,
+      videoPreviewObjectKey: parsed.data.videoPreviewObjectKey || undefined,
+      videoPreviewDurationMs: parsed.data.videoPreviewDurationMs,
+      videoPreviewMimeType: parsed.data.videoPreviewMimeType || undefined,
+      videoPreviewSizeBytes: parsed.data.videoPreviewSizeBytes,
     })
 
     return NextResponse.json({
