@@ -1,5 +1,6 @@
 import "server-only"
 
+import crypto from "node:crypto"
 import * as webpush from "web-push"
 import { and, desc, eq, inArray, sql } from "drizzle-orm"
 import { getDb } from "@/db"
@@ -30,27 +31,107 @@ export type PushTransportFn = (
 
 let vapidConfiguredKey = ""
 
-function getVapidConfig() {
-  const publicKey = (process.env.NEXT_PUBLIC_VAPID_PUBLIC_KEY || "").trim()
-  const privateKey = (process.env.VAPID_PRIVATE_KEY || "").trim()
-  const subject = (
-    process.env.VAPID_SUBJECT || "mailto:concierge@manharatelier.in"
-  ).trim()
-
-  const configured = Boolean(publicKey && privateKey && subject)
-  return { configured, publicKey, privateKey, subject }
+function decodeBase64UrlBytes(value: string): Buffer | null {
+  try {
+    if (!/^[A-Za-z0-9_-]+={0,2}$/.test(value)) return null
+    return Buffer.from(value, "base64url")
+  } catch {
+    return null
+  }
 }
 
-function ensureWebPushConfigured(): boolean {
-  const { configured, publicKey, privateKey, subject } = getVapidConfig()
-  if (!configured) return false
+export function hashPushEndpoint(endpoint: string): string {
+  return crypto.createHash("sha256").update(endpoint.trim()).digest("hex")
+}
+
+function getVapidConfig() {
+  const publicKey = (process.env.NEXT_PUBLIC_VAPID_PUBLIC_KEY || "")
+    .trim()
+    .replace(/^["']|["']$/g, "")
+  const privateKey = (process.env.VAPID_PRIVATE_KEY || "")
+    .trim()
+    .replace(/^["']|["']$/g, "")
+  const subject = (
+    process.env.VAPID_SUBJECT || "mailto:concierge@manharatelier.in"
+  )
+    .trim()
+    .replace(/^["']|["']$/g, "")
+
+  if (!publicKey || !privateKey || !subject) {
+    return {
+      configured: false,
+      configError: "VAPID environment variables are missing on the server.",
+      publicKey,
+      privateKey,
+      subject,
+    }
+  }
+
+  const pubBytes = decodeBase64UrlBytes(publicKey)
+  if (!pubBytes || pubBytes.length !== 65 || pubBytes[0] !== 0x04) {
+    return {
+      configured: false,
+      configError:
+        "NEXT_PUBLIC_VAPID_PUBLIC_KEY is invalid (must be a 65-byte base64url ECDSA P-256 public key generated via `npx web-push generate-vapid-keys`).",
+      publicKey,
+      privateKey,
+      subject,
+    }
+  }
+
+  const privBytes = decodeBase64UrlBytes(privateKey)
+  if (!privBytes || privBytes.length !== 32) {
+    return {
+      configured: false,
+      configError:
+        "VAPID_PRIVATE_KEY is invalid (must be a 32-byte base64url ECDSA P-256 private key).",
+      publicKey,
+      privateKey,
+      subject,
+    }
+  }
+
+  if (!subject.startsWith("mailto:") && !subject.startsWith("https://")) {
+    return {
+      configured: false,
+      configError: "VAPID_SUBJECT must start with mailto: or https://.",
+      publicKey,
+      privateKey,
+      subject,
+    }
+  }
+
+  return {
+    configured: true,
+    configError: null,
+    publicKey,
+    privateKey,
+    subject,
+  }
+}
+
+function ensureWebPushConfigured(): { ok: boolean; error: string | null } {
+  const { configured, configError, publicKey, privateKey, subject } =
+    getVapidConfig()
+  if (!configured) {
+    return { ok: false, error: configError }
+  }
 
   const signature = `${publicKey}:${subject}`
   if (vapidConfiguredKey !== signature) {
-    webpush.setVapidDetails(subject, publicKey, privateKey)
-    vapidConfiguredKey = signature
+    try {
+      webpush.setVapidDetails(subject, publicKey, privateKey)
+      vapidConfiguredKey = signature
+    } catch (err) {
+      const msg =
+        err instanceof Error
+          ? err.message
+          : "Unable to initialize VAPID credentials."
+      console.error("[WebPush] VAPID initialization failed:", msg)
+      return { ok: false, error: msg }
+    }
   }
-  return true
+  return { ok: true, error: null }
 }
 
 const defaultWebPushTransport: PushTransportFn = async (
@@ -188,9 +269,10 @@ function mapSubscriptionDto(
 
 export const pushNotificationService = {
   getPublicConfig() {
-    const { configured, publicKey } = getVapidConfig()
+    const { configured, configError, publicKey } = getVapidConfig()
     return {
       configured,
+      configError,
       vapidPublicKey: configured ? publicKey : null,
     }
   },
@@ -215,14 +297,17 @@ export const pushNotificationService = {
         .orderBy(desc(pushSubscriptions.updatedAt)),
     ])
 
-    const { configured, vapidPublicKey } = this.getPublicConfig()
+    const { configured, configError, vapidPublicKey } = this.getPublicConfig()
     const devices = subRows.map(mapSubscriptionDto)
+    const endpointHashes = subRows.map((row) => hashPushEndpoint(row.endpoint))
 
     return {
       configured,
+      configError,
       vapidPublicKey,
       pushEnabled: prefsRows[0]?.pushEnabled !== false,
       activeDeviceCount: devices.length,
+      endpointHashes,
       devices,
     }
   },
@@ -391,8 +476,17 @@ export const pushNotificationService = {
     }
 
     const useCustomTransport = Boolean(options?.transport)
-    const isReady = useCustomTransport || ensureWebPushConfigured()
+    const vapidInit = useCustomTransport
+      ? { ok: true, error: null }
+      : ensureWebPushConfigured()
+    const isReady = vapidInit.ok
     summary.configured = isReady
+    if (!isReady) {
+      console.warn(
+        "[WebPush] Skipping external push dispatch:",
+        vapidInit.error || "VAPID keys not configured."
+      )
+    }
 
     const db = getDb()
 
@@ -472,7 +566,7 @@ export const pushNotificationService = {
               httpStatus: null,
               errorMessage: isReady
                 ? null
-                : "VAPID keys not configured on server.",
+                : vapidInit.error || "VAPID keys not configured on server.",
             })
             .onConflictDoNothing({ target: pushDeliveryLogs.dedupeKey })
             .returning({ id: pushDeliveryLogs.id })
@@ -530,6 +624,9 @@ export const pushNotificationService = {
                 : "Push provider request failed"
 
             if (statusCode === 404 || statusCode === 410) {
+              console.warn(
+                `[WebPush] Removing expired subscription (${statusCode}) for customer ${notif.customerId}`
+              )
               // Permanent subscription expiration — log and remove stale subscription
               await db
                 .update(pushDeliveryLogs)
@@ -547,6 +644,9 @@ export const pushNotificationService = {
 
               summary.expiredRemoved += 1
             } else {
+              console.error(
+                `[WebPush] Push delivery failed (HTTP ${statusCode ?? "ERR"}) for customer ${notif.customerId}: ${message}`
+              )
               await Promise.all([
                 db
                   .update(pushDeliveryLogs)
@@ -597,7 +697,10 @@ export const pushNotificationService = {
     }
 
     const useCustomTransport = Boolean(options?.transport)
-    const isReady = useCustomTransport || ensureWebPushConfigured()
+    const vapidInit = useCustomTransport
+      ? { ok: true, error: null }
+      : ensureWebPushConfigured()
+    const isReady = vapidInit.ok
     summary.configured = isReady
     if (!isReady) return summary
 

@@ -128,8 +128,9 @@ export function PushSettingsCard() {
             <div className="flex items-start gap-2 rounded-xl border border-[#E5DFCF] bg-[#FDFBF7] p-3 text-[11px] text-[#5B6662]">
               <AlertTriangle className="mt-0.5 size-3.5 shrink-0 text-[#B58A33]" />
               <span>
-                Web Push VAPID keys are not configured on this server yet. In-app
-                notifications continue working normally.
+                {status?.configError ||
+                  "Web Push VAPID keys are not configured on this server yet."}{" "}
+                In-app notifications continue working normally.
               </span>
             </div>
           ) : needsIosInstall ? (

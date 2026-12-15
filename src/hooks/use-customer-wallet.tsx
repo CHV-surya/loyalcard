@@ -13,6 +13,8 @@ import type { RewardRedemption } from "@/types/reward"
 
 const WALLET_SYNC_EVENT = "vastra:api-wallet-refresh"
 const NOTIF_SYNC_EVENT = "vastra:api-customer-notifs-refresh"
+const NOTIFICATION_POLL_INTERVAL_MS = 15_000
+const NOTIFICATION_MIN_GAP_MS = 1_500
 
 export function notifyCustomerWalletRefresh() {
   if (typeof window !== "undefined") {
@@ -30,13 +32,35 @@ const DEFAULT_PREFS: NotificationPreferences = {
   proximity_offers: false,
 }
 
-export function useCustomerNotifications() {
+interface CustomerNotificationsContextValue {
+  notifications: CustomerNotification[]
+  customerNotifications: CustomerNotification[]
+  unreadCount: number
+  isLoading: boolean
+  error: string | null
+  lastSyncedAt: number | null
+  refresh: () => Promise<void>
+  markAsRead: (id: string) => Promise<void>
+  markAllAsRead: () => Promise<void>
+}
+
+const CustomerNotificationsContext =
+  React.createContext<CustomerNotificationsContextValue | null>(null)
+
+function useCustomerNotificationsState(
+  enabled = true
+): CustomerNotificationsContextValue {
   const { isAuthenticated } = useCustomerAuth()
+  const activeAuth = enabled && isAuthenticated
   const [customerNotifications, setCustomerNotifications] = React.useState<
     CustomerNotification[]
   >([])
   const [isLoading, setIsLoading] = React.useState(true)
   const [error, setError] = React.useState<string | null>(null)
+  const [lastSyncedAt, setLastSyncedAt] = React.useState<number | null>(null)
+
+  const inFlightRef = React.useRef(false)
+  const lastFetchAtRef = React.useRef(0)
 
   const fetchNotifs = React.useCallback(async () => {
     try {
@@ -60,48 +84,121 @@ export function useCustomerNotifications() {
     }
   }, [])
 
-  const refresh = React.useCallback(async () => {
-    setIsLoading(true)
-    setError(null)
-    const { list, err } = await fetchNotifs()
-    if (err) setError(err)
-    else if (list) setCustomerNotifications(list)
-    setIsLoading(false)
-  }, [fetchNotifs])
-
-  React.useEffect(() => {
-    if (!isAuthenticated) {
-      return
-    }
-    let cancelled = false
-    fetchNotifs().then(({ list, err }) => {
-      if (cancelled) return
-      if (err) setError(err)
-      else if (list) setCustomerNotifications(list)
-      setIsLoading(false)
-    })
-
-    const onSync = () => {
-      fetchNotifs().then(({ list, err }) => {
-        if (cancelled) return
-        if (err) setError(err)
-        else if (list) {
+  const syncSilent = React.useCallback(
+    async (options?: { force?: boolean }) => {
+      if (!activeAuth) return
+      if (inFlightRef.current) return
+      const now = Date.now()
+      if (
+        !options?.force &&
+        now - lastFetchAtRef.current < NOTIFICATION_MIN_GAP_MS
+      ) {
+        return
+      }
+      inFlightRef.current = true
+      lastFetchAtRef.current = now
+      try {
+        const { list, err } = await fetchNotifs()
+        if (err) {
+          setError(err)
+        } else if (list) {
           setError(null)
           setCustomerNotifications(list)
+          setLastSyncedAt(Date.now())
         }
-      })
+      } finally {
+        inFlightRef.current = false
+        setIsLoading(false)
+      }
+    },
+    [activeAuth, fetchNotifs]
+  )
+
+  const refresh = React.useCallback(async () => {
+    if (!activeAuth) return
+    setIsLoading(true)
+    setError(null)
+    await syncSilent({ force: true })
+  }, [activeAuth, syncSilent])
+
+  React.useEffect(() => {
+    if (!activeAuth) {
+      return
     }
 
-    window.addEventListener(NOTIF_SYNC_EVENT, onSync)
+    let cancelled = false
+
+    const runSync = (force = false) => {
+      if (cancelled) return
+      void syncSilent({ force })
+    }
+
+    // 1. Immediate load on login / mount
+    runSync(true)
+
+    // 2. Poll every 15 seconds while logged in and app is visible
+    const intervalId = window.setInterval(() => {
+      if (document.visibilityState === "visible") {
+        runSync(false)
+      }
+    }, NOTIFICATION_POLL_INTERVAL_MS)
+
+    // 3. Refresh immediately when app becomes visible again (e.g. returning from lock screen)
+    const handleVisibilityChange = () => {
+      if (document.visibilityState === "visible") {
+        runSync(false)
+      }
+    }
+
+    // 4. Refresh when browser window regains focus or reconnects
+    const handleFocus = () => {
+      runSync(false)
+    }
+
+    // 5. Refresh immediately when same-tab actions or Service Worker push events fire
+    const handleLocalSync = () => {
+      runSync(true)
+    }
+
+    const handleSwMessage = (event: MessageEvent) => {
+      const msgType = (event.data as { type?: string } | null)?.type
+      if (
+        msgType === "MANHAR_PUSH_RECEIVED" ||
+        msgType === "MANHAR_NOTIFICATIONS_REFRESH"
+      ) {
+        runSync(true)
+      }
+    }
+
+    document.addEventListener("visibilitychange", handleVisibilityChange)
+    window.addEventListener("focus", handleFocus)
+    window.addEventListener("online", handleFocus)
+    window.addEventListener(NOTIF_SYNC_EVENT, handleLocalSync)
+    const swContainer =
+      typeof navigator !== "undefined" && "serviceWorker" in navigator
+        ? navigator.serviceWorker
+        : null
+    swContainer?.addEventListener("message", handleSwMessage)
+
     return () => {
       cancelled = true
-      window.removeEventListener(NOTIF_SYNC_EVENT, onSync)
+      window.clearInterval(intervalId)
+      document.removeEventListener("visibilitychange", handleVisibilityChange)
+      window.removeEventListener("focus", handleFocus)
+      window.removeEventListener("online", handleFocus)
+      window.removeEventListener(NOTIF_SYNC_EVENT, handleLocalSync)
+      swContainer?.removeEventListener("message", handleSwMessage)
     }
-  }, [isAuthenticated, fetchNotifs])
+  }, [activeAuth, syncSilent])
+
+  const activeNotifications = React.useMemo(
+    () => (activeAuth ? customerNotifications : []),
+    [activeAuth, customerNotifications]
+  )
 
   const unreadCount = React.useMemo(
-    () => customerNotifications.filter((n) => !n.read).length,
-    [customerNotifications]
+    () => activeNotifications.filter((n) => !n.read).length,
+    [activeNotifications]
   )
 
   const markAsRead = React.useCallback(async (id: string) => {
@@ -117,7 +214,6 @@ export function useCustomerNotifications() {
       })
       window.dispatchEvent(new Event(NOTIF_SYNC_EVENT))
     } catch {
-      // Refresh on failure
       window.dispatchEvent(new Event(NOTIF_SYNC_EVENT))
     }
   }, [])
@@ -140,15 +236,35 @@ export function useCustomerNotifications() {
   }, [])
 
   return {
-    notifications: customerNotifications,
-    customerNotifications,
+    notifications: activeNotifications,
+    customerNotifications: activeNotifications,
     unreadCount,
-    isLoading,
-    error,
+    isLoading: activeAuth ? isLoading : false,
+    error: activeAuth ? error : null,
+    lastSyncedAt: activeAuth ? lastSyncedAt : null,
     refresh,
     markAsRead,
     markAllAsRead,
   }
+}
+
+export function CustomerNotificationsProvider({
+  children,
+}: {
+  children: React.ReactNode
+}) {
+  const value = useCustomerNotificationsState(true)
+  return (
+    <CustomerNotificationsContext.Provider value={value}>
+      {children}
+    </CustomerNotificationsContext.Provider>
+  )
+}
+
+export function useCustomerNotifications(): CustomerNotificationsContextValue {
+  const ctx = React.useContext(CustomerNotificationsContext)
+  const fallback = useCustomerNotificationsState(!ctx)
+  return ctx ?? fallback
 }
 
 /**

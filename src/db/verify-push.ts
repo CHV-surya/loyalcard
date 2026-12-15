@@ -133,8 +133,11 @@ async function main() {
         (swRes.headers.get("cache-control") || "").includes("no-cache") &&
         swText.includes('addEventListener("push"') &&
         swText.includes('addEventListener("notificationclick"') &&
+        swText.includes('addEventListener("pushsubscriptionchange"') &&
+        swText.includes("MANHAR_PUSH_RECEIVED") &&
+        swText.includes("showNotification") &&
         !swText.includes('addEventListener("fetch"'),
-      "Service worker must serve with no-cache, handle push/notificationclick, and never cache authenticated APIs"
+      "Service worker must serve with no-cache, handle push/notificationclick/pushsubscriptionchange, broadcast refresh, and never cache authenticated APIs"
     )
 
     const icon192Res = await fetch(`${BASE_URL}/icons/icon-192.png`)
@@ -307,8 +310,11 @@ async function main() {
     })
     const sub2Data = await sub2Res.json()
     assert(
-      sub2Res.status === 201 && sub2Data.activeDeviceCount === 2,
-      "Customer A must support 2 concurrent subscribed devices"
+      sub2Res.status === 201 &&
+        sub2Data.activeDeviceCount === 2 &&
+        Array.isArray(sub2Data.endpointHashes) &&
+        sub2Data.endpointHashes.length === 2,
+      "Customer A must support 2 concurrent subscribed devices with SHA-256 endpointHashes"
     )
 
     // Verify private VAPID key & subscription encryption keys are NEVER exposed
@@ -608,7 +614,97 @@ async function main() {
       `8. [PASS] Admin Instagram publish triggered BOTH in-app notification & external push attempt (provider status: ${igPushLogs[0].status}, HTTP ${igPushLogs[0].httpStatus ?? "err"})`
     )
 
-    console.log("\nALL 8 WEB PUSH & PWA VERIFICATION CHECKS PASSED!")
+    // 9. Placeholder / Malformed VAPID Keys Must Fail Safely (Never Crash Business APIs)
+    const origPub = process.env.NEXT_PUBLIC_VAPID_PUBLIC_KEY
+    try {
+      process.env.NEXT_PUBLIC_VAPID_PUBLIC_KEY = "replace-with-vapid-public-key"
+      const badCfg = pushNotificationService.getPublicConfig()
+      assert(
+        badCfg.configured === false &&
+          badCfg.vapidPublicKey === null &&
+          Boolean(badCfg.configError),
+        `Placeholder VAPID public key must be rejected: ${JSON.stringify(badCfg)}`
+      )
+    } finally {
+      process.env.NEXT_PUBLIC_VAPID_PUBLIC_KEY = origPub
+    }
+    console.log(
+      "9. [PASS] Malformed/placeholder VAPID keys safely rejected without crashing APIs"
+    )
+
+    // 10. Automatic In-App Notification Synchronization Verification
+    const fs = await import("node:fs")
+    const walletHookSrc = fs.readFileSync(
+      "src/hooks/use-customer-wallet.tsx",
+      "utf8"
+    )
+    assert(
+      walletHookSrc.includes("NOTIFICATION_POLL_INTERVAL_MS = 15_000") &&
+        walletHookSrc.includes('document.addEventListener("visibilitychange"') &&
+        walletHookSrc.includes('window.addEventListener("focus"') &&
+        walletHookSrc.includes("MANHAR_PUSH_RECEIVED") &&
+        walletHookSrc.includes("CustomerNotificationsProvider"),
+      "Customer notification hook must provide 15s polling, visibilitychange, focus, and SW message sync"
+    )
+
+    // Live cross-session sync: Customer A polls before & after Admin creates a notification
+    const beforePollRes = await fetch(`${BASE_URL}/api/customer/notifications`, {
+      headers: { Cookie: custA.headers.Cookie },
+    })
+    const beforePoll = await beforePollRes.json()
+    const unreadBefore = Number(beforePoll.unreadCount ?? 0)
+
+    const igRes2 = await fetch(`${BASE_URL}/api/admin/instagram-updates`, {
+      method: "POST",
+      headers: adminHeaders,
+      body: JSON.stringify({
+        title: `Live Sync Test ${suffix}`,
+        caption: "Automatic in-app notification sync check without manual reload.",
+        instagramUrl: "https://www.instagram.com/p/CxManharSyncTest456/",
+        contentType: "post",
+        action: "publish",
+      }),
+    })
+    const igData2 = await igRes2.json()
+    assert(igRes2.status === 201 && igData2.update?.id, "Second Instagram publish must succeed")
+    createdInstagramIds.push(igData2.update.id)
+
+    const afterPollRes = await fetch(`${BASE_URL}/api/customer/notifications`, {
+      headers: { Cookie: custA.headers.Cookie },
+    })
+    const afterPoll = await afterPollRes.json()
+    const newSyncNotif = (afterPoll.notifications ?? []).find(
+      (n: { title: string }) => n.title === `Live Sync Test ${suffix}`
+    )
+    assert(
+      afterPollRes.status === 200 &&
+        Boolean(newSyncNotif) &&
+        newSyncNotif.read === false &&
+        Number(afterPoll.unreadCount) === unreadBefore + 1,
+      `Polling endpoint must immediately surface new notification & increment unreadCount (${unreadBefore} -> ${afterPoll.unreadCount})`
+    )
+
+    // Marking read decrements unreadCount immediately on next sync
+    const readRes = await fetch(`${BASE_URL}/api/customer/notifications`, {
+      method: "PATCH",
+      headers: custA.headers,
+      body: JSON.stringify({ notificationId: newSyncNotif.id }),
+    })
+    assert(readRes.status === 200, "Mark read must succeed")
+    const afterReadPoll = await (
+      await fetch(`${BASE_URL}/api/customer/notifications`, {
+        headers: { Cookie: custA.headers.Cookie },
+      })
+    ).json()
+    assert(
+      Number(afterReadPoll.unreadCount) === unreadBefore,
+      "Unread count must synchronize back after marking read"
+    )
+    console.log(
+      "10. [PASS] Automatic 15s/focus/visibility notification sync & cross-session unread synchronization verified"
+    )
+
+    console.log("\nALL 10 WEB PUSH, PWA & AUTO-SYNC VERIFICATION CHECKS PASSED!")
   } finally {
     await cleanup()
   }

@@ -11,9 +11,11 @@ export interface PushSubscriptionDeviceDto {
 
 export interface PushStatusResponse {
   configured: boolean
+  configError?: string | null
   vapidPublicKey: string | null
   pushEnabled: boolean
   activeDeviceCount: number
+  endpointHashes: string[]
   devices: PushSubscriptionDeviceDto[]
 }
 
