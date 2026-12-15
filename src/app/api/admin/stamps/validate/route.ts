@@ -11,6 +11,7 @@ import {
 import { requireApiRoles } from "@/lib/server-auth"
 import { parseVastraQrPayload } from "@/lib/qr-utils"
 import { mapCustomerToDto } from "@/server/mappers"
+import { membershipService } from "@/server/services/membership.service"
 
 const validateQrSchema = z.object({
   payload: z.string().trim().min(1, "Enter or scan a MANHAR membership ID"),
@@ -59,7 +60,8 @@ export async function POST(request: Request) {
       )
     }
 
-    const [stamps, vouchers, redemptions] = await Promise.all([
+    const [tierConfig, stamps, vouchers, redemptions] = await Promise.all([
+      membershipService.getTierConfig(membership.tier),
       db
         .select()
         .from(stampTransactions)
@@ -91,7 +93,9 @@ export async function POST(request: Request) {
         stamps,
         vouchers,
         redemptions,
+        tierConfig,
       }),
+      tierConfig,
       secondsSinceLastStamp,
     })
   } catch (error) {

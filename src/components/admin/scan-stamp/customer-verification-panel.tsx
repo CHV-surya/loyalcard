@@ -28,6 +28,12 @@ import { VastraModal } from "@/components/shared/vastra-modal"
 import { VASTRA_STAMP_RULES } from "@/constants/loyalty-rules"
 import { ROUTES } from "@/constants/routes"
 import { formatCurrencyInr, getCustomerInitials } from "@/lib/customer-utils"
+import {
+  DEFAULT_MEMBERSHIP_TIER_CONFIGS,
+  getTierBadgeStyle,
+  isQualifyingPurchase,
+  normalizeTierCode,
+} from "@/lib/membership-rules"
 import type { Customer } from "@/types/customer"
 import type { IssueStampResult, StampTransactionRecord } from "@/types/stamp"
 import { cn } from "@/lib/utils"
@@ -75,25 +81,45 @@ export function CustomerVerificationPanel({
     )
   }
 
+  const tierConfig =
+    customer.membershipTier ??
+    DEFAULT_MEMBERSHIP_TIER_CONFIGS[normalizeTierCode(customer.tier)]
+  const tierStyle = getTierBadgeStyle(tierConfig.tierCode)
   const threshold =
-    customer.stampsPerCard || VASTRA_STAMP_RULES.defaultStampsThreshold
+    customer.stampsPerCard ||
+    tierConfig.badgesRequired ||
+    VASTRA_STAMP_RULES.defaultStampsThreshold
   const collected = Math.min(threshold, customer.currentStamps)
   const remaining = Math.max(0, threshold - collected)
   const progressPct = Math.round((collected / threshold) * 100)
   const isCardFull = collected >= threshold
   const willCompleteCard = collected + 1 >= threshold
+  const minQualifyingPurchase = tierConfig.minQualifyingPurchaseInr
 
   const parsedAmount =
     purchaseAmount.trim() === ""
       ? undefined
       : Number.parseFloat(purchaseAmount.trim())
+  const amountQualifies =
+    typeof parsedAmount === "number" &&
+    isQualifyingPurchase(parsedAmount, minQualifyingPurchase)
 
   const handleOpenConfirm = () => {
     if (
-      purchaseAmount.trim() !== "" &&
-      (Number.isNaN(parsedAmount) || (parsedAmount ?? 0) < 0)
+      purchaseAmount.trim() === "" ||
+      typeof parsedAmount !== "number" ||
+      Number.isNaN(parsedAmount) ||
+      parsedAmount <= 0
     ) {
-      setAmountError("Enter a valid positive purchase amount in ₹.")
+      setAmountError(
+        `Enter the customer's purchase amount (must be strictly above ₹${minQualifyingPurchase.toLocaleString("en-IN")} for ${tierConfig.displayName}).`
+      )
+      return
+    }
+    if (!isQualifyingPurchase(parsedAmount, minQualifyingPurchase)) {
+      setAmountError(
+        `₹${parsedAmount.toLocaleString("en-IN")} does not qualify for ${tierConfig.displayName}. Purchase must be strictly above ₹${minQualifyingPurchase.toLocaleString("en-IN")}.`
+      )
       return
     }
     setAmountError(null)
@@ -161,9 +187,20 @@ export function CustomerVerificationPanel({
                   </AvatarFallback>
                 </Avatar>
                 <div className="min-w-0">
-                  <h3 className="truncate font-serif text-lg font-semibold text-[#F8F5EC]">
-                    {customer.fullName}
-                  </h3>
+                  <div className="flex flex-wrap items-center gap-2">
+                    <h3 className="truncate font-serif text-lg font-semibold text-[#F8F5EC]">
+                      {customer.fullName}
+                    </h3>
+                    <span
+                      className={cn(
+                        "inline-flex items-center gap-1 rounded-full border px-2.5 py-0.5 text-[10px] font-semibold uppercase",
+                        tierStyle.badgeClass
+                      )}
+                    >
+                      <Award className="size-3" />
+                      {tierConfig.displayName}
+                    </span>
+                  </div>
                   <div className="mt-0.5 flex flex-wrap items-center gap-x-3 gap-y-0.5 text-xs text-[#F8F5EC]/80">
                     <span className="font-mono font-semibold text-[#D9AD52]">
                       {customer.customerId}
@@ -173,6 +210,14 @@ export function CustomerVerificationPanel({
                       {customer.phone}
                     </span>
                   </div>
+                  <p className="mt-1 text-[11px] text-[#F8F5EC]/80">
+                    Fee: ₹{tierConfig.membershipFeeInr.toLocaleString("en-IN")} ·
+                    Qualifying Purchase:{" "}
+                    <strong className="text-[#D9AD52]">
+                      Above ₹
+                      {minQualifyingPurchase.toLocaleString("en-IN")}
+                    </strong>
+                  </p>
                 </div>
               </div>
 
@@ -236,8 +281,9 @@ export function CustomerVerificationPanel({
                   Current Loyalty Progress
                 </p>
                 <p className="text-[11px] text-[#5B6662]">
-                  Rule: 1 qualifying purchase = 1 stamp · {threshold} stamps ={" "}
-                  {VASTRA_STAMP_RULES.completionRewardTitle}
+                  {tierConfig.displayName} Rule: Purchase above ₹
+                  {minQualifyingPurchase.toLocaleString("en-IN")} = 1 badge ·{" "}
+                  {threshold} badges = {tierConfig.rewardTitle}
                 </p>
               </div>
               <span className="font-serif text-lg font-semibold text-[#063D2E] tabular-nums">
@@ -303,10 +349,10 @@ export function CustomerVerificationPanel({
                 <Award className="size-4 shrink-0 text-[#D9AD52]" />
                 <span className="font-medium text-[#1C2321]">
                   {isCardFull
-                    ? `Eligible for ${VASTRA_STAMP_RULES.completionRewardTitle}`
+                    ? `Eligible for ${tierConfig.rewardTitle}`
                     : `${customer.availableRewards} active perk${
                         customer.availableRewards === 1 ? "" : "s"
-                      } · ${remaining} stamp${remaining === 1 ? "" : "s"} to Free Shirt`}
+                      } · ${remaining} badge${remaining === 1 ? "" : "s"} to ${tierConfig.rewardTitle}`}
                 </span>
               </div>
               <StatusBadge tone={isCardFull ? "gold" : "forest"}>
@@ -315,59 +361,84 @@ export function CustomerVerificationPanel({
             </div>
           </div>
 
-          {/* Optional Purchase Context Inputs */}
+          {/* Qualifying Purchase Inputs */}
           {!isCardFull ? (
-            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-              <div className="space-y-1.5">
-                <Label
-                  htmlFor="stamp-purchase-amount"
-                  className="text-xs font-medium text-[#1C2321]"
-                >
-                  Purchase Amount (₹){" "}
-                  <span className="font-normal text-[#7A847F]">(Optional)</span>
-                </Label>
-                <div className="relative">
-                  <IndianRupee className="pointer-events-none absolute top-1/2 left-3 size-3.5 -translate-y-1/2 text-[#5B6662]" />
-                  <Input
-                    id="stamp-purchase-amount"
-                    type="number"
-                    min="0"
-                    step="1"
-                    value={purchaseAmount}
-                    onChange={(e) => {
-                      setPurchaseAmount(e.target.value)
-                      if (amountError) setAmountError(null)
-                    }}
-                    placeholder="e.g. 8500"
-                    className="pl-8.5 text-sm"
-                  />
+            <div className="space-y-3">
+              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                <div className="space-y-1.5">
+                  <Label
+                    htmlFor="stamp-purchase-amount"
+                    className="text-xs font-medium text-[#1C2321]"
+                  >
+                    Purchase Amount (₹){" "}
+                    <span className="font-semibold text-destructive">*</span>
+                  </Label>
+                  <div className="relative">
+                    <IndianRupee className="pointer-events-none absolute top-1/2 left-3 size-3.5 -translate-y-1/2 text-[#5B6662]" />
+                    <Input
+                      id="stamp-purchase-amount"
+                      type="number"
+                      min="1"
+                      step="1"
+                      required
+                      value={purchaseAmount}
+                      onChange={(e) => {
+                        setPurchaseAmount(e.target.value)
+                        if (amountError) setAmountError(null)
+                      }}
+                      placeholder={`Above ₹${minQualifyingPurchase.toLocaleString("en-IN")}`}
+                      className="pl-8.5 text-sm"
+                    />
+                  </div>
+                  {amountError ? (
+                    <p className="text-[11px] font-medium text-destructive">
+                      {amountError}
+                    </p>
+                  ) : typeof parsedAmount === "number" &&
+                    !Number.isNaN(parsedAmount) &&
+                    parsedAmount > 0 ? (
+                    amountQualifies ? (
+                      <p className="text-[11px] font-semibold text-[#063D2E]">
+                        Qualifies for 1 {tierConfig.displayName} badge (above ₹
+                        {minQualifyingPurchase.toLocaleString("en-IN")}).
+                      </p>
+                    ) : (
+                      <p className="text-[11px] font-medium text-destructive">
+                        Does not qualify — must be strictly above ₹
+                        {minQualifyingPurchase.toLocaleString("en-IN")} (₹
+                        {minQualifyingPurchase.toLocaleString("en-IN")} does not
+                        qualify).
+                      </p>
+                    )
+                  ) : (
+                    <p className="text-[11px] text-[#7A847F]">
+                      Required: strictly above ₹
+                      {minQualifyingPurchase.toLocaleString("en-IN")} for{" "}
+                      {tierConfig.displayName}
+                    </p>
+                  )}
                 </div>
-                {amountError && (
-                  <p className="text-[11px] font-medium text-destructive">
-                    {amountError}
-                  </p>
-                )}
-              </div>
 
-              <div className="space-y-1.5">
-                <Label
-                  htmlFor="stamp-purchase-note"
-                  className="text-xs font-medium text-[#1C2321]"
-                >
-                  Garment / Note{" "}
-                  <span className="font-normal text-[#7A847F]">(Optional)</span>
-                </Label>
-                <div className="relative">
-                  <ReceiptText className="pointer-events-none absolute top-1/2 left-3 size-3.5 -translate-y-1/2 text-[#5B6662]" />
-                  <Input
-                    id="stamp-purchase-note"
-                    type="text"
-                    maxLength={100}
-                    value={purchaseNote}
-                    onChange={(e) => setPurchaseNote(e.target.value)}
-                    placeholder="e.g. Handwoven Linen Kurta"
-                    className="pl-8.5 text-sm"
-                  />
+                <div className="space-y-1.5">
+                  <Label
+                    htmlFor="stamp-purchase-note"
+                    className="text-xs font-medium text-[#1C2321]"
+                  >
+                    Garment / Note{" "}
+                    <span className="font-normal text-[#7A847F]">(Optional)</span>
+                  </Label>
+                  <div className="relative">
+                    <ReceiptText className="pointer-events-none absolute top-1/2 left-3 size-3.5 -translate-y-1/2 text-[#5B6662]" />
+                    <Input
+                      id="stamp-purchase-note"
+                      type="text"
+                      maxLength={100}
+                      value={purchaseNote}
+                      onChange={(e) => setPurchaseNote(e.target.value)}
+                      placeholder="e.g. Handwoven Linen Kurta"
+                      className="pl-8.5 text-sm"
+                    />
+                  </div>
                 </div>
               </div>
             </div>
@@ -375,16 +446,16 @@ export function CustomerVerificationPanel({
             <div className="flex items-start gap-2.5 rounded-xl border border-[#D9AD52]/60 bg-[#F3E8CE]/45 p-3.5 text-xs text-[#022B20]">
               <Gift className="mt-0.5 size-4 shrink-0 text-[#B58A33]" />
               <p className="leading-relaxed">
-                <strong>Maximum stamps reached ({threshold}/{threshold}).</strong>{" "}
+                <strong>Maximum badges reached ({threshold}/{threshold}).</strong>{" "}
                 {customer.fullName} has unlocked{" "}
-                <strong>{VASTRA_STAMP_RULES.completionRewardTitle}</strong>.{" "}
+                <strong>{tierConfig.rewardTitle}</strong>.{" "}
                 <Link
                   href={ROUTES.admin.rewards}
                   className="font-semibold text-[#063D2E] underline underline-offset-4"
                 >
                   Redeem their voucher on the Rewards page
                 </Link>{" "}
-                to start a fresh {threshold}-stamp cycle.
+                to start a fresh {threshold}-badge cycle.
               </p>
             </div>
           )}
@@ -486,8 +557,9 @@ export function CustomerVerificationPanel({
             <div className="flex items-center gap-2 rounded-xl border border-[#D9AD52]/50 bg-[#F3E8CE]/60 p-3 text-[#022B20]">
               <Gift className="size-4 shrink-0 text-[#B58A33]" />
               <span>
-                This stamp completes the 8-stamp card and unlocks{" "}
-                <strong>{VASTRA_STAMP_RULES.completionRewardTitle}</strong>!
+                This badge completes the {threshold}-badge{" "}
+                {tierConfig.displayName} card and unlocks{" "}
+                <strong>{tierConfig.rewardTitle}</strong>!
               </span>
             </div>
           )}

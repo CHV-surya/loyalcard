@@ -10,6 +10,7 @@ import {
 
 const redeemVoucherBodySchema = z.object({
   voucherCode: z.string().trim().min(3, "Voucher code is required").max(48),
+  originalPurchaseAmountInr: z.number().min(0).max(5_000_000).optional(),
   notes: z.string().trim().max(300).optional(),
 })
 
@@ -45,6 +46,7 @@ export async function POST(request: Request) {
       staffUserId: guard.context.user.id,
       staffName: guard.context.user.name,
       staffRole,
+      originalPurchaseAmountInr: parsed.data.originalPurchaseAmountInr,
       notes: parsed.data.notes,
     })
 
@@ -58,6 +60,7 @@ export async function POST(request: Request) {
         redemption: result.redemption,
       }),
       cycleResetApplied: result.cycleResetApplied,
+      calculation: result.calculation,
     })
   } catch (error) {
     if (error instanceof LoyaltyServiceError) {
@@ -72,6 +75,10 @@ export async function POST(request: Request) {
         },
         VOUCHER_EXPIRED: { status: 409, clientCode: "EXPIRED" },
         CUSTOMER_NOT_FOUND: { status: 404, clientCode: "CUSTOMER_NOT_FOUND" },
+        INVALID_PURCHASE_AMOUNT: {
+          status: 400,
+          clientCode: "INVALID_PURCHASE_AMOUNT",
+        },
       }
       const mapped = codeMap[error.code] ?? {
         status: 400,

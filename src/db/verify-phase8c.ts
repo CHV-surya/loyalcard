@@ -57,6 +57,7 @@ async function main() {
     customerProfiles,
     loyaltyMemberships,
     mediaAssets,
+    membershipTierAssignments,
     notificationPreferences,
     rewardDefinitions,
     rewardRedemptions,
@@ -105,6 +106,9 @@ async function main() {
       await db
         .delete(notificationPreferences)
         .where(inArray(notificationPreferences.customerId, createdCustomerIds))
+      await db
+        .delete(membershipTierAssignments)
+        .where(inArray(membershipTierAssignments.customerId, createdCustomerIds))
       await db
         .delete(loyaltyMemberships)
         .where(inArray(loyaltyMemberships.customerId, createdCustomerIds))

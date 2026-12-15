@@ -25,6 +25,7 @@ import {
 } from "@/hooks/use-customer-wallet"
 import { BRAND } from "@/constants/brand"
 import { ROUTES } from "@/constants/routes"
+import { getTierBadgeStyle } from "@/lib/membership-rules"
 import { cn } from "@/lib/utils"
 
 interface HomeContentItem {
@@ -102,10 +103,15 @@ export default function CustomerHomePage() {
             {firstName}
           </h1>
         </div>
-        <StatusBadge tone="gold" className="shrink-0">
+        <span
+          className={cn(
+            "inline-flex shrink-0 items-center gap-1 rounded-full border px-2.5 py-1 text-[11px] font-semibold",
+            getTierBadgeStyle(loyaltyCard.tier).badgeClass
+          )}
+        >
           <Sparkles className="size-3" />
-          <span>{customer.tier} Circle</span>
-        </StatusBadge>
+          <span>{loyaltyCard.tier} Member</span>
+        </span>
       </section>
 
       {/* Digital Loyalty Card Preview + Prominent CTA */}

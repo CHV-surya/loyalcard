@@ -8,6 +8,7 @@ export const GENDER_OPTIONS = [
 ] as const
 
 export const STATUS_OPTIONS = ["active", "vip", "inactive"] as const
+export const TIER_OPTIONS = ["Silver", "Gold", "Platinum"] as const
 
 export function normalizePhone(phone: string): string {
   const digits = phone.replace(/\D/g, "")
@@ -53,6 +54,7 @@ export const customerFormSchema = z.object({
     .max(240, "Address cannot exceed 240 characters")
     .optional(),
   status: z.enum(STATUS_OPTIONS),
+  tier: z.enum(TIER_OPTIONS).optional(),
 })
 
 export type CustomerFormValues = z.infer<typeof customerFormSchema>

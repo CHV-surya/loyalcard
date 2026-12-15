@@ -4,6 +4,11 @@ import * as React from "react"
 import { QRCodeSVG } from "qrcode.react"
 import { Check, Gift, Maximize2, Shirt, Sparkles } from "lucide-react"
 import { VastraLogo } from "@/components/shared/vastra-logo"
+import {
+  DEFAULT_MEMBERSHIP_TIER_CONFIGS,
+  getTierBadgeStyle,
+  normalizeTierCode,
+} from "@/lib/membership-rules"
 import type { CustomerLoyaltyCard, LoyaltyStamp } from "@/types/loyalty"
 import { cn } from "@/lib/utils"
 
@@ -20,8 +25,18 @@ export function LoyaltyStampCard({
   onSelectStamp,
   onOpenFullScreenQr,
 }: LoyaltyStampCardProps) {
+  const tierConfig =
+    card.membershipTier ??
+    DEFAULT_MEMBERSHIP_TIER_CONFIGS[normalizeTierCode(card.tier)]
+  const tierStyle = getTierBadgeStyle(tierConfig.tierCode)
+
   return (
-    <div className="relative overflow-hidden rounded-[24px] border border-[#D9AD52]/45 bg-[#063D2E] p-4 text-[#F8F5EC] shadow-vastra-lg sm:p-5">
+    <div
+      className={cn(
+        "relative overflow-hidden rounded-[24px] border p-4 shadow-vastra-lg sm:p-5",
+        tierStyle.cardBg
+      )}
+    >
       {/* Architectural gold hairline inner frame */}
       <div
         className="pointer-events-none absolute inset-2.5 rounded-[18px] border border-[#D9AD52]/22"
@@ -67,24 +82,43 @@ export function LoyaltyStampCard({
               </span>
             </button>
           ) : (
-            <span className="inline-flex shrink-0 items-center gap-1 rounded-full border border-[#D9AD52]/40 bg-[#022B20] px-2.5 py-1 text-[10px] font-semibold tracking-wide text-[#D9AD52] uppercase">
+            <span
+              className={cn(
+                "inline-flex shrink-0 items-center gap-1 rounded-full border px-2.5 py-1 text-[10px] font-semibold tracking-wide uppercase",
+                tierStyle.pillBg
+              )}
+            >
               <Sparkles className="size-3" />
-              <span>{card.tier}</span>
+              <span>{tierConfig.displayName}</span>
             </span>
           )}
         </div>
 
         {/* Reward Headline Banner */}
-        <div className="flex items-center justify-between gap-2 rounded-xl border border-[#D9AD52]/25 bg-[#022B20]/80 px-3 py-2">
-          <div className="flex min-w-0 items-center gap-2">
-            <Shirt className="size-4 shrink-0 text-[#D9AD52]" />
-            <span className="truncate text-xs font-medium text-[#F8F5EC]">
-              {card.rewardGoalSummary}
+        <div className="space-y-1.5 rounded-xl border border-[#D9AD52]/25 bg-[#022B20]/80 px-3 py-2.5">
+          <div className="flex items-center justify-between gap-2">
+            <div className="flex min-w-0 items-center gap-2">
+              <Shirt className="size-4 shrink-0 text-[#D9AD52]" />
+              <span className="truncate text-xs font-medium text-[#F8F5EC]">
+                {card.rewardGoalTitle}
+              </span>
+            </div>
+            <span className="shrink-0 font-mono text-xs font-bold text-[#D9AD52] tabular-nums">
+              {card.stampsCollected}/{card.stampsRequired}
             </span>
           </div>
-          <span className="shrink-0 font-mono text-xs font-bold text-[#D9AD52] tabular-nums">
-            {card.stampsCollected}/{card.stampsRequired}
-          </span>
+          <div className="flex flex-wrap items-center justify-between gap-2 text-[10px] text-[#F8F5EC]/75">
+            <span>
+              Fee: ₹{tierConfig.membershipFeeInr.toLocaleString("en-IN")}
+            </span>
+            <span>
+              Qualifying purchase:{" "}
+              <strong className="text-[#D9AD52]">
+                Above ₹
+                {tierConfig.minQualifyingPurchaseInr.toLocaleString("en-IN")}
+              </strong>
+            </span>
+          </div>
         </div>
 
         {/* Full 8-Stamp Grid vs Compact Preview Bar */}
@@ -129,7 +163,7 @@ export function LoyaltyStampCard({
                       <>
                         <Gift className="size-5 text-[#D9AD52]" />
                         <span className="mt-1 text-[8px] font-semibold tracking-wider text-[#D9AD52] uppercase">
-                          Free Shirt
+                          Reward
                         </span>
                       </>
                     ) : (
@@ -138,7 +172,7 @@ export function LoyaltyStampCard({
                           {stamp.position}
                         </span>
                         <span className="mt-0.5 text-[8px] tracking-wider uppercase">
-                          Stamp
+                          Badge
                         </span>
                       </>
                     )}
@@ -192,9 +226,9 @@ export function LoyaltyStampCard({
                   <>
                     <strong className="font-semibold text-[#D9AD52]">
                       {card.remainingStamps} more{" "}
-                      {card.remainingStamps === 1 ? "purchase" : "purchases"}
+                      {card.remainingStamps === 1 ? "badge" : "badges"}
                     </strong>{" "}
-                    for 1 Free Shirt
+                    for {card.rewardGoalTitle}
                   </>
                 )}
               </span>

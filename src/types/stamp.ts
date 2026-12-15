@@ -46,5 +46,6 @@ export type IssueStampResult =
         | "CARD_ALREADY_FULL"
         | "DUPLICATE_RECENT"
         | "INVALID_AMOUNT"
+        | "NON_QUALIFYING_PURCHASE"
       error: string
     }

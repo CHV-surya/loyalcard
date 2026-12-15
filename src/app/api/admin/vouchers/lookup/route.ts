@@ -13,6 +13,7 @@ import {
   mapRewardDefinitionToDto,
   mapVoucherToDto,
 } from "@/server/mappers"
+import { membershipService } from "@/server/services/membership.service"
 
 const lookupSchema = z.object({
   voucherCode: z.string().trim().min(1, "Enter a voucher code"),
@@ -60,7 +61,8 @@ export async function POST(request: Request) {
 
     let customerDto = null
     if (found.customer) {
-      const [stamps, vouchers, redemptions] = await Promise.all([
+      const [tierConfig, stamps, vouchers, redemptions] = await Promise.all([
+        membershipService.getTierConfig(found.membership?.tier),
         db
           .select()
           .from(stampTransactions)
@@ -83,6 +85,7 @@ export async function POST(request: Request) {
         stamps,
         vouchers,
         redemptions,
+        tierConfig,
       })
     }
 

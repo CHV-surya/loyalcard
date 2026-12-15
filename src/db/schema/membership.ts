@@ -1,0 +1,121 @@
+import { sql } from "drizzle-orm"
+import {
+  check,
+  index,
+  integer,
+  numeric,
+  pgTable,
+  text,
+  timestamp,
+  uniqueIndex,
+  uuid,
+  varchar,
+} from "drizzle-orm/pg-core"
+import { users } from "./auth"
+import { customerProfiles, loyaltyMemberships } from "./customers"
+import { membershipRewardTypeEnum, membershipTierCodeEnum } from "./enums"
+
+/**
+ * 20. Membership Tier Configurations (Admin-managed Silver, Gold, Platinum rules)
+ * Changes apply to future badge qualifications and newly issued rewards only;
+ * historical transactions and existing vouchers retain immutable snapshots.
+ */
+export const membershipTierConfigs = pgTable(
+  "membership_tier_configs",
+  {
+    id: uuid("id").defaultRandom().primaryKey(),
+    tierCode: membershipTierCodeEnum("tier_code").notNull(),
+    displayName: varchar("display_name", { length: 60 }).notNull(),
+    membershipFeeInr: numeric("membership_fee_inr", {
+      precision: 10,
+      scale: 2,
+    }).notNull(),
+    minQualifyingPurchaseInr: numeric("min_qualifying_purchase_inr", {
+      precision: 10,
+      scale: 2,
+    }).notNull(),
+    badgesRequired: integer("badges_required").notNull().default(8),
+    rewardType: membershipRewardTypeEnum("reward_type").notNull(),
+    rewardPercent: numeric("reward_percent", { precision: 5, scale: 2 }),
+    rewardMaxValueInr: numeric("reward_max_value_inr", {
+      precision: 10,
+      scale: 2,
+    }),
+    rewardTitle: varchar("reward_title", { length: 160 }).notNull(),
+    rewardValidityDays: integer("reward_validity_days").notNull().default(90),
+    updatedByUserId: uuid("updated_by_user_id").references(() => users.id, {
+      onDelete: "set null",
+    }),
+    createdAt: timestamp("created_at", { withTimezone: true })
+      .defaultNow()
+      .notNull(),
+    updatedAt: timestamp("updated_at", { withTimezone: true })
+      .defaultNow()
+      .notNull(),
+  },
+  (table) => [
+    uniqueIndex("membership_tier_configs_tier_code_uidx").on(table.tierCode),
+    check(
+      "membership_tier_configs_fee_non_negative",
+      sql`${table.membershipFeeInr} >= 0`
+    ),
+    check(
+      "membership_tier_configs_threshold_non_negative",
+      sql`${table.minQualifyingPurchaseInr} >= 0`
+    ),
+    check(
+      "membership_tier_configs_badges_positive",
+      sql`${table.badgesRequired} >= 1`
+    ),
+    check(
+      "membership_tier_configs_validity_positive",
+      sql`${table.rewardValidityDays} >= 1`
+    ),
+  ]
+)
+
+/**
+ * 21. Membership Tier Assignment Audit Log (append-only record of Admin tier assignments & changes)
+ */
+export const membershipTierAssignments = pgTable(
+  "membership_tier_assignments",
+  {
+    id: uuid("id").defaultRandom().primaryKey(),
+    customerId: uuid("customer_id")
+      .notNull()
+      .references(() => customerProfiles.id, { onDelete: "restrict" }),
+    membershipId: uuid("membership_id")
+      .notNull()
+      .references(() => loyaltyMemberships.id, { onDelete: "restrict" }),
+    previousTier: membershipTierCodeEnum("previous_tier"),
+    newTier: membershipTierCodeEnum("new_tier").notNull(),
+    membershipFeeSnapshotInr: numeric("membership_fee_snapshot_inr", {
+      precision: 10,
+      scale: 2,
+    }).notNull(),
+    minQualifyingPurchaseSnapshotInr: numeric(
+      "min_qualifying_purchase_snapshot_inr",
+      {
+        precision: 10,
+        scale: 2,
+      }
+    ).notNull(),
+    assignedByUserId: uuid("assigned_by_user_id").references(() => users.id, {
+      onDelete: "set null",
+    }),
+    assignedByNameSnapshot: varchar("assigned_by_name_snapshot", {
+      length: 120,
+    }).notNull(),
+    notes: text("notes"),
+    assignedAt: timestamp("assigned_at", { withTimezone: true })
+      .defaultNow()
+      .notNull(),
+  },
+  (table) => [
+    index("membership_tier_assignments_customer_idx").on(
+      table.customerId,
+      table.assignedAt
+    ),
+    index("membership_tier_assignments_membership_idx").on(table.membershipId),
+  ]
+)

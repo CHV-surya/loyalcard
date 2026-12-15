@@ -18,7 +18,19 @@ export const customerStatusEnum = pgEnum("customer_status", [
 export const customerTierEnum = pgEnum("customer_tier", [
   "silver",
   "gold",
+  "platinum",
   "royal",
+])
+
+export const membershipTierCodeEnum = pgEnum("membership_tier_code", [
+  "silver",
+  "gold",
+  "platinum",
+])
+
+export const membershipRewardTypeEnum = pgEnum("membership_reward_type", [
+  "percentage_discount",
+  "free_purchase_cap",
 ])
 
 export const customerGenderEnum = pgEnum("customer_gender", [

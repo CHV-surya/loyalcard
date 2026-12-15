@@ -1,3 +1,8 @@
+import type {
+  MembershipRewardType,
+  MembershipTierLabel,
+} from "@/types/membership"
+
 export type RewardStatus = "active" | "inactive"
 
 export type RewardAvailability = "always" | "limited" | "seasonal"
@@ -26,6 +31,7 @@ export interface RewardDefinition {
   validityDays: number
   availability: RewardAvailability
   resetsLoyaltyCycle: boolean
+  membershipTierCode?: "silver" | "gold" | "platinum"
   status: RewardStatus
   imagePreset: RewardImagePreset
   customImageDataUrl?: string
@@ -42,6 +48,10 @@ export interface RewardVoucher {
   rewardCategory: RewardCategory
   requiredStamps: number
   resetsLoyaltyCycle: boolean
+  membershipTierSnapshot?: MembershipTierLabel
+  rewardTypeSnapshot?: MembershipRewardType | "catalogue"
+  rewardPercentSnapshot?: number
+  rewardMaxValueSnapshotInr?: number
   customerId: string
   membershipId: string
   customerName: string
@@ -66,6 +76,11 @@ export interface RewardRedemption {
   customerName: string
   stampsUsed: number
   cycleResetApplied: boolean
+  membershipTierSnapshot?: MembershipTierLabel
+  rewardTypeSnapshot?: MembershipRewardType | "catalogue"
+  originalPurchaseAmountInr?: number
+  discountOrRewardValueInr?: number
+  finalPayableAmountInr?: number
   redeemedDate: string // YYYY-MM-DD
   redeemedTime: string
   timestampIso: string
@@ -83,6 +98,7 @@ export interface CreateRewardInput {
   validityDays: number
   availability: RewardAvailability
   resetsLoyaltyCycle: boolean
+  membershipTierCode?: "silver" | "gold" | "platinum"
   status: RewardStatus
   imagePreset: RewardImagePreset
   customImageDataUrl?: string
@@ -103,6 +119,7 @@ export type RedeemVoucherResult =
         | "ALREADY_REDEEMED"
         | "EXPIRED"
         | "CUSTOMER_NOT_FOUND"
+        | "INVALID_PURCHASE_AMOUNT"
       error: string
       voucher?: RewardVoucher
     }

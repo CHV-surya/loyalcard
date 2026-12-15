@@ -48,7 +48,7 @@ export interface VerifiedSessionContext {
     registrationDate: string
     membershipCode: string
     qrPayload: string
-    tier: "silver" | "gold" | "royal"
+    tier: "silver" | "gold" | "platinum" | "royal"
     currentStamps: number
     stampsPerCard: number
   } | null

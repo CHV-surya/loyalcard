@@ -1,3 +1,5 @@
+import type { MembershipTierConfig, MembershipTierLabel } from "@/types/membership"
+
 export interface LoyaltyStamp {
   position: number
   earned: boolean
@@ -11,7 +13,8 @@ export interface CustomerLoyaltyCard {
   qrPayload: string
   programName: string
   customerName: string
-  tier: "Silver" | "Gold" | "Royal"
+  tier: MembershipTierLabel
+  membershipTier?: MembershipTierConfig
   stampsCollected: number
   stampsRequired: number
   remainingStamps: number
@@ -37,6 +40,9 @@ export interface CustomerReward {
   unlockGuide: string
   voucherCode?: string
   redeemedDate?: string
+  originalPurchaseAmountInr?: number
+  discountOrRewardValueInr?: number
+  finalPayableAmountInr?: number
   terms: string[]
 }
 

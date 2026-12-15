@@ -1,3 +1,9 @@
+import type {
+  MembershipTierAssignmentRecord,
+  MembershipTierConfig,
+  MembershipTierLabel,
+} from "@/types/membership"
+
 export type CustomerStatus = "active" | "vip" | "inactive"
 
 export type CustomerGender =
@@ -6,7 +12,7 @@ export type CustomerGender =
   | "Non-binary"
   | "Prefer not to say"
 
-export type CustomerTier = "Silver" | "Gold" | "Royal"
+export type CustomerTier = MembershipTierLabel
 
 export type CustomerSegment =
   | "all"
@@ -43,6 +49,10 @@ export interface RewardRedemption {
   stampsUsed: number
   staffName?: string
   status: "redeemed" | "expired"
+  membershipTier?: MembershipTierLabel
+  originalPurchaseAmountInr?: number
+  discountOrRewardValueInr?: number
+  finalPayableAmountInr?: number
 }
 
 export type CustomerActivityType =
@@ -73,6 +83,8 @@ export interface Customer {
   registrationDate: string // YYYY-MM-DD
   status: CustomerStatus
   tier: CustomerTier
+  membershipTier?: MembershipTierConfig
+  tierAssignments?: MembershipTierAssignmentRecord[]
   totalVisits: number
   currentStamps: number
   stampsPerCard: number
@@ -94,6 +106,7 @@ export interface CreateCustomerInput {
   gender?: CustomerGender | ""
   address?: string
   registrationDate: string
+  tier?: CustomerTier
 }
 
 export interface UpdateCustomerInput {
@@ -104,4 +117,5 @@ export interface UpdateCustomerInput {
   gender?: CustomerGender | ""
   address?: string
   status: CustomerStatus
+  tier?: CustomerTier
 }

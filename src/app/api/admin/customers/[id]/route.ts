@@ -5,13 +5,23 @@ import { getDb } from "@/db"
 import {
   customerProfiles,
   loyaltyMemberships,
+  membershipTierAssignments,
   rewardRedemptions,
   rewardVouchers,
   stampTransactions,
 } from "@/db/schema"
 import { requireApiRoles } from "@/lib/server-auth"
 import { normalizePhone } from "@/lib/server-auth-helpers"
+import {
+  DEFAULT_MEMBERSHIP_TIER_CONFIGS,
+  normalizeTierCode,
+  tierLabelToCode,
+} from "@/lib/membership-rules"
 import { mapCustomerToDto, uiGenderToDb } from "@/server/mappers"
+import {
+  ensureMembershipTierDefaults,
+  membershipService,
+} from "@/server/services/membership.service"
 
 const UUID_REGEX =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
@@ -30,6 +40,9 @@ const updateCustomerBodySchema = z.object({
     .optional(),
   address: z.string().trim().max(300).optional(),
   status: z.enum(["active", "vip", "inactive"]),
+  tier: z
+    .enum(["Silver", "Gold", "Platinum", "silver", "gold", "platinum"])
+    .optional(),
 })
 
 async function findCustomerProfile(idOrCode: string) {
@@ -72,22 +85,31 @@ export async function GET(
     }
 
     const db = getDb()
-    const [stamps, vouchers, redemptions] = await Promise.all([
-      db
-        .select()
-        .from(stampTransactions)
-        .where(eq(stampTransactions.customerId, profile.id))
-        .orderBy(desc(stampTransactions.issuedAt)),
-      db
-        .select()
-        .from(rewardVouchers)
-        .where(eq(rewardVouchers.customerId, profile.id)),
-      db
-        .select()
-        .from(rewardRedemptions)
-        .where(eq(rewardRedemptions.customerId, profile.id))
-        .orderBy(desc(rewardRedemptions.redeemedAt)),
-    ])
+    const [tierMap, stamps, vouchers, redemptions, assignments] =
+      await Promise.all([
+        ensureMembershipTierDefaults(db),
+        db
+          .select()
+          .from(stampTransactions)
+          .where(eq(stampTransactions.customerId, profile.id))
+          .orderBy(desc(stampTransactions.issuedAt)),
+        db
+          .select()
+          .from(rewardVouchers)
+          .where(eq(rewardVouchers.customerId, profile.id)),
+        db
+          .select()
+          .from(rewardRedemptions)
+          .where(eq(rewardRedemptions.customerId, profile.id))
+          .orderBy(desc(rewardRedemptions.redeemedAt)),
+        db
+          .select()
+          .from(membershipTierAssignments)
+          .where(eq(membershipTierAssignments.customerId, profile.id))
+          .orderBy(desc(membershipTierAssignments.assignedAt)),
+      ])
+
+    const tierCode = normalizeTierCode(profile.loyaltyMembership?.tier)
 
     return NextResponse.json({
       customer: mapCustomerToDto({
@@ -96,6 +118,9 @@ export async function GET(
         stamps,
         vouchers,
         redemptions,
+        tierConfig:
+          tierMap.get(tierCode) ?? DEFAULT_MEMBERSHIP_TIER_CONFIGS[tierCode],
+        tierAssignments: assignments,
       }),
     })
   } catch (error) {
@@ -164,6 +189,22 @@ export async function PATCH(
       )
     }
 
+    // Check Admin-only tier reassignment if tier changed
+    const currentTierCode = normalizeTierCode(existing.loyaltyMembership?.tier)
+    const nextTierCode = input.tier
+      ? tierLabelToCode(input.tier)
+      : currentTierCode
+
+    if (nextTierCode !== currentTierCode && guard.context.user.role !== "admin") {
+      return NextResponse.json(
+        {
+          error:
+            "Only Store Administrators can change a customer's membership category.",
+        },
+        { status: 403 }
+      )
+    }
+
     // Strictly preserve membershipCode and registrationDate
     const [updated] = await db
       .update(customerProfiles)
@@ -181,30 +222,55 @@ export async function PATCH(
       .where(eq(customerProfiles.id, existing.id))
       .returning()
 
-    const [stamps, vouchers, redemptions] = await Promise.all([
-      db
-        .select()
-        .from(stampTransactions)
-        .where(eq(stampTransactions.customerId, updated.id))
-        .orderBy(desc(stampTransactions.issuedAt)),
-      db
-        .select()
-        .from(rewardVouchers)
-        .where(eq(rewardVouchers.customerId, updated.id)),
-      db
-        .select()
-        .from(rewardRedemptions)
-        .where(eq(rewardRedemptions.customerId, updated.id))
-        .orderBy(desc(rewardRedemptions.redeemedAt)),
-    ])
+    let updatedMembership = existing.loyaltyMembership
+    if (nextTierCode !== currentTierCode) {
+      const assigned = await membershipService.assignCustomerTier({
+        customerId: existing.id,
+        newTier: nextTierCode,
+        assignedByUserId: guard.context.user.id,
+        assignedByName: guard.context.user.name || "MANHAR Admin",
+        notes: "Updated via Customer Profile edit",
+      })
+      updatedMembership = assigned.membership
+    }
+
+    const [tierMap, stamps, vouchers, redemptions, assignments] =
+      await Promise.all([
+        ensureMembershipTierDefaults(db),
+        db
+          .select()
+          .from(stampTransactions)
+          .where(eq(stampTransactions.customerId, updated.id))
+          .orderBy(desc(stampTransactions.issuedAt)),
+        db
+          .select()
+          .from(rewardVouchers)
+          .where(eq(rewardVouchers.customerId, updated.id)),
+        db
+          .select()
+          .from(rewardRedemptions)
+          .where(eq(rewardRedemptions.customerId, updated.id))
+          .orderBy(desc(rewardRedemptions.redeemedAt)),
+        db
+          .select()
+          .from(membershipTierAssignments)
+          .where(eq(membershipTierAssignments.customerId, updated.id))
+          .orderBy(desc(membershipTierAssignments.assignedAt)),
+      ])
+
+    const resolvedTierCode = normalizeTierCode(updatedMembership?.tier)
 
     return NextResponse.json({
       customer: mapCustomerToDto({
         profile: updated,
-        membership: existing.loyaltyMembership,
+        membership: updatedMembership,
         stamps,
         vouchers,
         redemptions,
+        tierConfig:
+          tierMap.get(resolvedTierCode) ??
+          DEFAULT_MEMBERSHIP_TIER_CONFIGS[resolvedTierCode],
+        tierAssignments: assignments,
       }),
     })
   } catch (error) {

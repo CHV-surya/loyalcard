@@ -3,6 +3,7 @@ import "server-only"
 import type {
   customerProfiles,
   loyaltyMemberships,
+  membershipTierAssignments,
   stampTransactions,
   rewardDefinitions,
   rewardVouchers,
@@ -14,6 +15,16 @@ import type {
   birthdayRewardGrants,
   storeSettings,
 } from "@/db/schema"
+import {
+  DEFAULT_MEMBERSHIP_TIER_CONFIGS,
+  normalizeTierCode,
+  tierCodeToLabel,
+} from "@/lib/membership-rules"
+import type {
+  MembershipRewardType,
+  MembershipTierAssignmentRecord,
+  MembershipTierConfig,
+} from "@/types/membership"
 import type {
   Customer,
   CustomerActivity,
@@ -45,18 +56,13 @@ import type {
 /* ---------------- Enum Bidirectional Mappers ---------------- */
 
 export function dbTierToUi(tier: string | null | undefined): CustomerTier {
-  if (tier === "royal" || tier === "Royal") return "Royal"
-  if (tier === "gold" || tier === "Gold") return "Gold"
-  return "Silver"
+  return tierCodeToLabel(tier)
 }
 
 export function uiTierToDb(
   tier: string | null | undefined
-): "silver" | "gold" | "royal" {
-  const lower = (tier || "silver").toLowerCase()
-  if (lower === "royal") return "royal"
-  if (lower === "gold") return "gold"
-  return "silver"
+): "silver" | "gold" | "platinum" {
+  return normalizeTierCode(tier)
 }
 
 export function dbGenderToUi(
@@ -224,6 +230,8 @@ export function mapCustomerToDto(params: {
   stamps?: (typeof stampTransactions.$inferSelect)[]
   vouchers?: (typeof rewardVouchers.$inferSelect)[]
   redemptions?: (typeof rewardRedemptions.$inferSelect)[]
+  tierConfig?: MembershipTierConfig
+  tierAssignments?: (typeof membershipTierAssignments.$inferSelect)[]
 }): Customer {
   const { profile, membership } = params
   const stamps = [...(params.stamps ?? [])].sort(
@@ -269,6 +277,21 @@ export function mapCustomerToDto(params: {
     stampsUsed: rdm.stampsUsedSnapshot,
     staffName: rdm.staffNameSnapshot,
     status: "redeemed",
+    membershipTier: rdm.membershipTierSnapshot
+      ? dbTierToUi(rdm.membershipTierSnapshot)
+      : undefined,
+    originalPurchaseAmountInr:
+      rdm.originalPurchaseAmountInr !== null
+        ? Number(rdm.originalPurchaseAmountInr)
+        : undefined,
+    discountOrRewardValueInr:
+      rdm.discountOrRewardValueInr !== null
+        ? Number(rdm.discountOrRewardValueInr)
+        : undefined,
+    finalPayableAmountInr:
+      rdm.finalPayableAmountInr !== null
+        ? Number(rdm.finalPayableAmountInr)
+        : undefined,
   }))
 
   const activities: CustomerActivity[] = [
@@ -307,6 +330,22 @@ export function mapCustomerToDto(params: {
     },
   ].sort((a, b) => b.date.localeCompare(a.date))
 
+  const normalizedTierCode = normalizeTierCode(membership?.tier)
+  const resolvedTierConfig =
+    params.tierConfig ?? DEFAULT_MEMBERSHIP_TIER_CONFIGS[normalizedTierCode]
+  const tierAssignments: MembershipTierAssignmentRecord[] = (
+    params.tierAssignments ?? []
+  ).map((a) => ({
+    id: a.id,
+    previousTier: a.previousTier ? dbTierToUi(a.previousTier) : null,
+    newTier: dbTierToUi(a.newTier),
+    membershipFeeSnapshotInr: Number(a.membershipFeeSnapshotInr),
+    minQualifyingPurchaseSnapshotInr: Number(a.minQualifyingPurchaseSnapshotInr),
+    assignedByName: a.assignedByNameSnapshot,
+    notes: a.notes ?? undefined,
+    assignedAt: new Date(a.assignedAt).toISOString(),
+  }))
+
   return {
     id: profile.id,
     customerId: membership?.membershipCode ?? "VST-PENDING",
@@ -319,9 +358,11 @@ export function mapCustomerToDto(params: {
     registrationDate: toIsoDate(profile.registrationDate),
     status: profile.status,
     tier: dbTierToUi(membership?.tier),
+    membershipTier: resolvedTierConfig,
+    tierAssignments,
     totalVisits: profile.totalVisits,
     currentStamps: membership?.currentStamps ?? 0,
-    stampsPerCard: membership?.stampsPerCard ?? 8,
+    stampsPerCard: membership?.stampsPerCard ?? resolvedTierConfig.badgesRequired,
     totalStampsEarned: membership?.lifetimeStampsEarned ?? 0,
     availableRewards: eligibleVoucherCount,
     totalRewardsRedeemed: membership?.lifetimeRewardsRedeemed ?? redemptions.length,
@@ -346,6 +387,12 @@ export function mapRewardDefinitionToDto(
     validityDays: row.validityDays,
     availability: row.availability,
     resetsLoyaltyCycle: row.resetsLoyaltyCycle,
+    membershipTierCode:
+      row.membershipTierCode === "silver" ||
+      row.membershipTierCode === "gold" ||
+      row.membershipTierCode === "platinum"
+        ? row.membershipTierCode
+        : undefined,
     status: row.status === "active" ? "active" : "inactive",
     imagePreset: (row.imagePreset as RewardImagePreset) || "linen-shirt",
     customImageDataUrl: row.imageUrl ?? undefined,
@@ -368,6 +415,22 @@ export function mapVoucherToDto(params: {
     rewardCategory: dbRewardCategoryToUi(voucher.rewardCategorySnapshot),
     requiredStamps: voucher.requiredStampsSnapshot,
     resetsLoyaltyCycle: voucher.resetsLoyaltyCycleSnapshot,
+    membershipTierSnapshot: voucher.membershipTierSnapshot
+      ? dbTierToUi(voucher.membershipTierSnapshot)
+      : undefined,
+    rewardTypeSnapshot:
+      (voucher.rewardTypeSnapshot as
+        | MembershipRewardType
+        | "catalogue"
+        | null) ?? undefined,
+    rewardPercentSnapshot:
+      voucher.rewardPercentSnapshot !== null
+        ? Number(voucher.rewardPercentSnapshot)
+        : undefined,
+    rewardMaxValueSnapshotInr:
+      voucher.rewardMaxValueSnapshotInr !== null
+        ? Number(voucher.rewardMaxValueSnapshotInr)
+        : undefined,
     customerId: voucher.customerId,
     membershipId: membershipCode,
     customerName,
@@ -409,6 +472,26 @@ export function mapRedemptionToDto(
     customerName: row.customerNameSnapshot,
     stampsUsed: row.stampsUsedSnapshot,
     cycleResetApplied: row.cycleResetApplied,
+    membershipTierSnapshot: row.membershipTierSnapshot
+      ? dbTierToUi(row.membershipTierSnapshot)
+      : undefined,
+    rewardTypeSnapshot:
+      (row.rewardTypeSnapshot as
+        | MembershipRewardType
+        | "catalogue"
+        | null) ?? undefined,
+    originalPurchaseAmountInr:
+      row.originalPurchaseAmountInr !== null
+        ? Number(row.originalPurchaseAmountInr)
+        : undefined,
+    discountOrRewardValueInr:
+      row.discountOrRewardValueInr !== null
+        ? Number(row.discountOrRewardValueInr)
+        : undefined,
+    finalPayableAmountInr:
+      row.finalPayableAmountInr !== null
+        ? Number(row.finalPayableAmountInr)
+        : undefined,
     redeemedDate: toIsoDate(redeemedAt),
     redeemedTime: toTimeLabel(redeemedAt),
     timestampIso: redeemedAt.toISOString(),

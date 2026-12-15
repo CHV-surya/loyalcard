@@ -5,6 +5,7 @@ import {
   date,
   index,
   integer,
+  numeric,
   pgTable,
   text,
   timestamp,
@@ -86,6 +87,15 @@ export const loyaltyMemberships = pgTable(
     lifetimeRewardsRedeemed: integer("lifetime_rewards_redeemed")
       .notNull()
       .default(0),
+    membershipFeeInr: numeric("membership_fee_inr", {
+      precision: 10,
+      scale: 2,
+    }),
+    tierAssignedAt: timestamp("tier_assigned_at", { withTimezone: true }),
+    tierAssignedByUserId: uuid("tier_assigned_by_user_id").references(
+      () => users.id,
+      { onDelete: "set null" }
+    ),
     createdAt: timestamp("created_at", { withTimezone: true })
       .defaultNow()
       .notNull(),

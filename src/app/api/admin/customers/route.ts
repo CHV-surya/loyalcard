@@ -5,11 +5,11 @@ import { getDb } from "@/db"
 import {
   customerProfiles,
   loyaltyMemberships,
+  membershipTierAssignments,
   notificationPreferences,
   rewardRedemptions,
   rewardVouchers,
   stampTransactions,
-  storeSettings,
 } from "@/db/schema"
 import { requireApiRoles } from "@/lib/server-auth"
 import {
@@ -17,7 +17,13 @@ import {
   normalizePhone,
 } from "@/lib/server-auth-helpers"
 import { checkApiRateLimit } from "@/lib/api-rate-limit"
+import {
+  DEFAULT_MEMBERSHIP_TIER_CONFIGS,
+  normalizeTierCode,
+  tierLabelToCode,
+} from "@/lib/membership-rules"
 import { mapCustomerToDto, uiGenderToDb } from "@/server/mappers"
+import { ensureMembershipTierDefaults } from "@/server/services/membership.service"
 
 const createCustomerBodySchema = z.object({
   fullName: z
@@ -42,6 +48,9 @@ const createCustomerBodySchema = z.object({
     .string()
     .regex(/^\d{4}-\d{2}-\d{2}$/)
     .optional(),
+  tier: z
+    .enum(["Silver", "Gold", "Platinum", "silver", "gold", "platinum"])
+    .optional(),
 })
 
 export async function GET(request: Request) {
@@ -54,19 +63,24 @@ export async function GET(request: Request) {
     const statusFilter = (url.searchParams.get("status") || "").trim().toLowerCase()
 
     const db = getDb()
-    const [profiles, allStamps, allVouchers, allRedemptions] = await Promise.all([
-      db.query.customerProfiles.findMany({
-        where: eq(customerProfiles.isArchived, false),
-        with: { loyaltyMembership: true },
-        orderBy: [desc(customerProfiles.createdAt)],
-      }),
-      db.select().from(stampTransactions).orderBy(desc(stampTransactions.issuedAt)),
-      db.select().from(rewardVouchers),
-      db
-        .select()
-        .from(rewardRedemptions)
-        .orderBy(desc(rewardRedemptions.redeemedAt)),
-    ])
+    const [tierMap, profiles, allStamps, allVouchers, allRedemptions] =
+      await Promise.all([
+        ensureMembershipTierDefaults(db),
+        db.query.customerProfiles.findMany({
+          where: eq(customerProfiles.isArchived, false),
+          with: { loyaltyMembership: true },
+          orderBy: [desc(customerProfiles.createdAt)],
+        }),
+        db
+          .select()
+          .from(stampTransactions)
+          .orderBy(desc(stampTransactions.issuedAt)),
+        db.select().from(rewardVouchers),
+        db
+          .select()
+          .from(rewardRedemptions)
+          .orderBy(desc(rewardRedemptions.redeemedAt)),
+      ])
 
     const stampsByCust = new Map<string, (typeof allStamps)[number][]>()
     for (const s of allStamps) {
@@ -89,15 +103,17 @@ export async function GET(request: Request) {
       redemptionsByCust.set(r.customerId, list)
     }
 
-    let customers = profiles.map((profile) =>
-      mapCustomerToDto({
+    let customers = profiles.map((profile) => {
+      const code = normalizeTierCode(profile.loyaltyMembership?.tier)
+      return mapCustomerToDto({
         profile,
         membership: profile.loyaltyMembership,
         stamps: stampsByCust.get(profile.id) ?? [],
         vouchers: vouchersByCust.get(profile.id) ?? [],
         redemptions: redemptionsByCust.get(profile.id) ?? [],
+        tierConfig: tierMap.get(code) ?? DEFAULT_MEMBERSHIP_TIER_CONFIGS[code],
       })
-    )
+    })
 
     if (search) {
       customers = customers.filter(
@@ -176,15 +192,30 @@ export async function POST(request: Request) {
       )
     }
 
-    const [settings] = await db
-      .select({ stampsPerCard: storeSettings.stampsPerCard })
-      .from(storeSettings)
-      .where(eq(storeSettings.storeKey, "vastra_flagship"))
-      .limit(1)
+    // Only Admin can assign non-default tiers (Gold/Platinum) during creation
+    const requestedTierCode = input.tier ? tierLabelToCode(input.tier) : "silver"
+    if (
+      requestedTierCode !== "silver" &&
+      guard.context.user.role !== "admin"
+    ) {
+      return NextResponse.json(
+        {
+          error:
+            "Only Store Administrators can assign Gold or Platinum membership categories.",
+        },
+        { status: 403 }
+      )
+    }
+
+    const tierMap = await ensureMembershipTierDefaults(db)
+    const tierConfig =
+      tierMap.get(requestedTierCode) ??
+      DEFAULT_MEMBERSHIP_TIER_CONFIGS[requestedTierCode]
 
     const membershipCode = await generateNextMembershipCode()
     const todayIso = input.registrationDate ?? new Date().toISOString().slice(0, 10)
-    const stampsPerCard = settings?.stampsPerCard ?? 8
+    const stampsPerCard = tierConfig.badgesRequired
+    const now = new Date()
 
     const created = await db.transaction(async (tx) => {
       const [profile] = await tx
@@ -210,11 +241,31 @@ export async function POST(request: Request) {
           customerId: profile.id,
           membershipCode,
           qrPayload: `vastra:member:${membershipCode}`,
-          tier: "silver",
+          tier: requestedTierCode,
           status: "active",
           currentCycleNumber: 1,
           currentStamps: 0,
           stampsPerCard,
+          membershipFeeInr: tierConfig.membershipFeeInr.toFixed(2),
+          tierAssignedAt: now,
+          tierAssignedByUserId: guard.context.user.id,
+        })
+        .returning()
+
+      const [assignment] = await tx
+        .insert(membershipTierAssignments)
+        .values({
+          customerId: profile.id,
+          membershipId: membership.id,
+          previousTier: null,
+          newTier: requestedTierCode,
+          membershipFeeSnapshotInr: tierConfig.membershipFeeInr.toFixed(2),
+          minQualifyingPurchaseSnapshotInr:
+            tierConfig.minQualifyingPurchaseInr.toFixed(2),
+          assignedByUserId: guard.context.user.id,
+          assignedByNameSnapshot: guard.context.user.name || "MANHAR Admin",
+          notes: "Initial membership assignment at registration",
+          assignedAt: now,
         })
         .returning()
 
@@ -222,7 +273,7 @@ export async function POST(request: Request) {
         customerId: profile.id,
       })
 
-      return { profile, membership }
+      return { profile, membership, assignment }
     })
 
     return NextResponse.json(
@@ -233,6 +284,8 @@ export async function POST(request: Request) {
           stamps: [],
           vouchers: [],
           redemptions: [],
+          tierConfig,
+          tierAssignments: [created.assignment],
         }),
       },
       { status: 201 }

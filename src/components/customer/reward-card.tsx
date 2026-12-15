@@ -131,14 +131,34 @@ export function RewardCard({
 
           {/* Redeemed Footer */}
           {isRedeemed && (
-            <div className="mt-3 flex items-center justify-between border-t border-[#EFEADE] pt-2 text-[11px]">
-              <span className="font-mono text-[#5B6662]">
-                {reward.voucherCode ?? reward.expiryText}
-              </span>
-              <span className="inline-flex items-center gap-0.5 font-semibold text-[#063D2E]">
-                Receipt
-                <ChevronRight className="size-3.5" />
-              </span>
+            <div className="mt-3 space-y-2 border-t border-[#EFEADE] pt-2 text-[11px]">
+              {reward.originalPurchaseAmountInr !== undefined && (
+                <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg bg-[#F8F5EC] px-2.5 py-1.5 text-[10px] text-[#5B6662] tabular-nums">
+                  <span>
+                    Bill: ₹
+                    {reward.originalPurchaseAmountInr.toLocaleString("en-IN")}
+                  </span>
+                  <span className="font-semibold text-[#063D2E]">
+                    Saved: ₹
+                    {(reward.discountOrRewardValueInr ?? 0).toLocaleString(
+                      "en-IN"
+                    )}
+                  </span>
+                  <span className="font-semibold text-[#1C2321]">
+                    Paid: ₹
+                    {(reward.finalPayableAmountInr ?? 0).toLocaleString("en-IN")}
+                  </span>
+                </div>
+              )}
+              <div className="flex items-center justify-between">
+                <span className="font-mono text-[#5B6662]">
+                  {reward.voucherCode ?? reward.expiryText}
+                </span>
+                <span className="inline-flex items-center gap-0.5 font-semibold text-[#063D2E]">
+                  Receipt
+                  <ChevronRight className="size-3.5" />
+                </span>
+              </div>
             </div>
           )}
         </div>

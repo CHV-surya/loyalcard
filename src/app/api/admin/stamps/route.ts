@@ -100,7 +100,9 @@ export async function POST(request: Request) {
         error.code === "MEMBERSHIP_NOT_FOUND" ||
         error.code === "CUSTOMER_NOT_FOUND"
           ? 404
-          : 409
+          : error.code === "NON_QUALIFYING_PURCHASE"
+            ? 400
+            : 409
       const clientCode =
         error.code === "MEMBERSHIP_NOT_FOUND" ||
         error.code === "CUSTOMER_NOT_FOUND"

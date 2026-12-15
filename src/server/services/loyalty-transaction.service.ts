@@ -14,6 +14,17 @@ import {
   stampTransactions,
   storeSettings,
 } from "@/db/schema"
+import {
+  calculateRewardRedemption,
+  DEFAULT_MEMBERSHIP_TIER_CONFIGS,
+  isQualifyingPurchase,
+  normalizeTierCode,
+} from "@/lib/membership-rules"
+import {
+  ensureMembershipTierDefaults,
+  membershipService,
+} from "@/server/services/membership.service"
+import type { MembershipRewardType } from "@/types/membership"
 
 type DbInstance = ReturnType<typeof getDb>
 type DbTransaction = Parameters<Parameters<DbInstance["transaction"]>[0]>[0]
@@ -70,20 +81,30 @@ export async function mintEligibleVouchersInTx(
     membership: {
       id: string
       membershipCode: string
+      tier?: string | null
       currentStamps: number
       currentCycleNumber: number
     }
     notifyCustomer: boolean
   }
 ): Promise<(typeof rewardVouchers.$inferSelect)[]> {
+  const tierCode = normalizeTierCode(params.membership.tier)
+  const tierMap = await ensureMembershipTierDefaults(tx)
+  const tierConfig =
+    tierMap.get(tierCode) ?? DEFAULT_MEMBERSHIP_TIER_CONFIGS[tierCode]
+
   const activeRewards = await tx
     .select()
     .from(rewardDefinitions)
     .where(eq(rewardDefinitions.status, "active"))
 
-  const eligibleDefs = activeRewards.filter(
-    (r) => params.membership.currentStamps >= r.requiredStamps
-  )
+  const eligibleDefs = activeRewards.filter((r) => {
+    // Only evaluate general rewards (membershipTierCode IS NULL) or rewards belonging to this customer's tier
+    if (r.membershipTierCode && r.membershipTierCode !== tierCode) {
+      return false
+    }
+    return params.membership.currentStamps >= r.requiredStamps
+  })
 
   if (eligibleDefs.length === 0) return []
 
@@ -98,6 +119,7 @@ export async function mintEligibleVouchersInTx(
   const newlyMinted: (typeof rewardVouchers.$inferSelect)[] = []
 
   for (const reward of eligibleDefs) {
+    const isTierReward = reward.membershipTierCode === tierCode
     const voucherCode = buildVoucherCode(
       reward.name,
       params.membership.membershipCode,
@@ -116,6 +138,20 @@ export async function mintEligibleVouchersInTx(
         rewardCategorySnapshot: reward.category,
         requiredStampsSnapshot: reward.requiredStamps,
         resetsLoyaltyCycleSnapshot: reward.resetsLoyaltyCycle,
+        membershipTierSnapshot: tierCode,
+        rewardTypeSnapshot: isTierReward ? tierConfig.rewardType : "catalogue",
+        rewardPercentSnapshot:
+          isTierReward &&
+          tierConfig.rewardType === "percentage_discount" &&
+          tierConfig.rewardPercent !== null
+            ? tierConfig.rewardPercent.toFixed(2)
+            : null,
+        rewardMaxValueSnapshotInr:
+          isTierReward &&
+          tierConfig.rewardType === "free_purchase_cap" &&
+          tierConfig.rewardMaxValueInr !== null
+            ? tierConfig.rewardMaxValueInr.toFixed(2)
+            : null,
         status: "eligible",
         issuedDate: todayIso,
         expiryDate: addDaysIso(todayIso, reward.validityDays),
@@ -142,7 +178,7 @@ export async function mintEligibleVouchersInTx(
           categoryLabel: "Reward Unlocked",
           title: `New Reward Voucher Ready: ${reward.name}`,
           preview: `Use code ${voucher.voucherCode} at MANHAR Flagship before ${voucher.expiryDate}.`,
-          details: `Congratulations! Reaching ${reward.requiredStamps} stamps unlocked ${reward.name}. Present voucher code ${voucher.voucherCode} at the MANHAR billing counter to redeem.`,
+          details: `Congratulations! Reaching ${reward.requiredStamps} badges unlocked ${reward.name}. Present voucher code ${voucher.voucherCode} at the MANHAR billing counter to redeem.`,
           actionLabel: "View Voucher",
           actionHref: "/customer/rewards",
           isRead: false,
@@ -162,6 +198,8 @@ export class LoyaltyServiceError extends Error {
       | "CUSTOMER_NOT_FOUND"
       | "CARD_ALREADY_FULL"
       | "DUPLICATE_RECENT"
+      | "NON_QUALIFYING_PURCHASE"
+      | "INVALID_PURCHASE_AMOUNT"
       | "VOUCHER_NOT_FOUND"
       | "VOUCHER_ALREADY_REDEEMED"
       | "VOUCHER_EXPIRED",
@@ -213,10 +251,7 @@ export const loyaltyTransactionService = {
         .where(eq(storeSettings.storeKey, "vastra_flagship"))
         .limit(1)
 
-      const configuredStampsPerPurchase = settings?.stampsPerPurchase ?? 1
       const cooldownSeconds = settings?.duplicateStampCooldownSeconds ?? 45
-      const completionRewardTitle =
-        settings?.completionRewardTitle ?? "1 Free Signature Linen Shirt"
 
       // 3. Locate & row-lock membership (accepts either customerProfile UUID or VST-XXXX code)
       const isUuid =
@@ -240,7 +275,7 @@ export const loyaltyTransactionService = {
       if (!membership) {
         throw new LoyaltyServiceError(
           "MEMBERSHIP_NOT_FOUND",
-          "Unknown customer membership ID. Stamps cannot be issued to unregistered accounts."
+          "Unknown customer membership ID. Badges cannot be issued to unregistered accounts."
         )
       }
 
@@ -257,11 +292,44 @@ export const loyaltyTransactionService = {
         )
       }
 
-      // 4. Enforce stamp cap
-      if (membership.currentStamps >= membership.stampsPerCard) {
+      // 3b. Resolve customer's assigned membership tier configuration (never auto-upgrades)
+      const tierCode = normalizeTierCode(membership.tier)
+      const tierConfig = await membershipService.getTierConfig(tierCode, tx)
+      const effectiveBadgesRequired =
+        membership.stampsPerCard || tierConfig.badgesRequired
+      const completionRewardTitle = `${tierConfig.displayName} · ${tierConfig.rewardTitle}`
+
+      // 3c. Enforce strict qualifying purchase amount (> threshold) for counter purchases
+      const source = params.source ?? "qr_scan"
+      if (source === "qr_scan" || source === "manual_lookup") {
+        if (
+          typeof params.purchaseAmountInr !== "number" ||
+          !Number.isFinite(params.purchaseAmountInr) ||
+          params.purchaseAmountInr <= 0
+        ) {
+          throw new LoyaltyServiceError(
+            "NON_QUALIFYING_PURCHASE",
+            `Enter a valid purchase amount. ${tierConfig.displayName} members must spend above ₹${tierConfig.minQualifyingPurchaseInr.toLocaleString("en-IN")} to earn a badge.`
+          )
+        }
+        if (
+          !isQualifyingPurchase(
+            params.purchaseAmountInr,
+            tierConfig.minQualifyingPurchaseInr
+          )
+        ) {
+          throw new LoyaltyServiceError(
+            "NON_QUALIFYING_PURCHASE",
+            `Purchase amount ₹${params.purchaseAmountInr.toLocaleString("en-IN")} does not qualify for a ${tierConfig.displayName} badge. Minimum qualifying purchase is strictly above ₹${tierConfig.minQualifyingPurchaseInr.toLocaleString("en-IN")}.`
+          )
+        }
+      }
+
+      // 4. Enforce badge cap
+      if (membership.currentStamps >= effectiveBadgesRequired) {
         throw new LoyaltyServiceError(
           "CARD_ALREADY_FULL",
-          `${customer.fullName} already has ${membership.currentStamps}/${membership.stampsPerCard} stamps and unlocked ${completionRewardTitle}. Redeem their voucher in Admin Rewards to start a new cycle.`
+          `${customer.fullName} already has ${membership.currentStamps}/${effectiveBadgesRequired} badges and unlocked ${completionRewardTitle}. Redeem their voucher in Admin Rewards to start a new cycle.`
         )
       }
 
@@ -273,7 +341,7 @@ export const loyaltyTransactionService = {
           .where(
             and(
               eq(stampTransactions.customerId, customer.id),
-              eq(stampTransactions.source, params.source ?? "qr_scan")
+              eq(stampTransactions.source, source)
             )
           )
           .orderBy(desc(stampTransactions.issuedAt))
@@ -287,26 +355,24 @@ export const loyaltyTransactionService = {
             const waitRemaining = cooldownSeconds - elapsedSec
             throw new LoyaltyServiceError(
               "DUPLICATE_RECENT",
-              `A stamp was already issued to ${customer.fullName} ${elapsedSec}s ago (${latestTxn.transactionCode}). Wait ${waitRemaining}s to prevent accidental duplicate stamping.`
+              `A badge was already issued to ${customer.fullName} ${elapsedSec}s ago (${latestTxn.transactionCode}). Wait ${waitRemaining}s to prevent accidental duplicate issuance.`
             )
           }
         }
       }
 
       const previousStamps = membership.currentStamps
-      const stampsDelta = Math.min(
-        configuredStampsPerPurchase,
-        membership.stampsPerCard - previousStamps
-      )
+      // Exactly one badge per qualifying purchase
+      const stampsDelta = Math.min(1, effectiveBadgesRequired - previousStamps)
       const newStamps = previousStamps + stampsDelta
-      const cardCompleted = newStamps >= membership.stampsPerCard
+      const cardCompleted = newStamps >= effectiveBadgesRequired
       const transactionCode = buildTransactionCode()
       const invoiceNumber =
         params.invoiceNumber?.trim() ||
         `INV-${new Date().getUTCFullYear().toString().slice(-2)}-${transactionCode.slice(-4)}`
       const note = params.purchaseNote?.trim() || "Flagship Boutique Purchase"
 
-      // 6. Append immutable stamp transaction
+      // 6. Append immutable stamp/badge transaction with frozen tier & threshold snapshot
       const [transactionRow] = await tx
         .insert(stampTransactions)
         .values({
@@ -319,8 +385,11 @@ export const loyaltyTransactionService = {
           stampsIssued: stampsDelta,
           previousStamps,
           newStamps,
-          stampsThresholdSnapshot: membership.stampsPerCard,
-          source: params.source ?? "qr_scan",
+          stampsThresholdSnapshot: effectiveBadgesRequired,
+          membershipTierSnapshot: tierCode,
+          qualifyingThresholdSnapshotInr:
+            tierConfig.minQualifyingPurchaseInr.toFixed(2),
+          source,
           status: cardCompleted ? "card_completed" : "completed",
           staffUserId: params.staffUserId ?? null,
           staffNameSnapshot: params.staffName,
@@ -338,7 +407,7 @@ export const loyaltyTransactionService = {
         })
         .returning()
 
-      // 7. Update membership & customer counters
+      // 7. Update membership & customer counters (tier is NEVER auto-modified)
       await tx
         .update(loyaltyMemberships)
         .set({
@@ -358,19 +427,20 @@ export const loyaltyTransactionService = {
         })
         .where(eq(customerProfiles.id, customer.id))
 
-      // 8. Mint unique eligible vouchers for newly reached thresholds
+      // 8. Mint unique eligible vouchers for newly reached thresholds (tier-aware)
       const mintedVouchers = await mintEligibleVouchersInTx(tx, {
         customer,
         membership: {
           id: membership.id,
           membershipCode: membership.membershipCode,
+          tier: membership.tier,
           currentStamps: newStamps,
           currentCycleNumber: membership.currentCycleNumber,
         },
         notifyCustomer: true,
       })
 
-      // 9. Notify customer of stamp update (respecting loyalty_updates preference)
+      // 9. Notify customer of badge update (respecting loyalty_updates preference)
       const [prefs] = await tx
         .select()
         .from(notificationPreferences)
@@ -378,7 +448,7 @@ export const loyaltyTransactionService = {
         .limit(1)
 
       if (prefs?.loyaltyUpdates !== false) {
-        const remaining = Math.max(0, membership.stampsPerCard - newStamps)
+        const remaining = Math.max(0, effectiveBadgesRequired - newStamps)
         await tx
           .insert(customerNotifications)
           .values({
@@ -387,12 +457,12 @@ export const loyaltyTransactionService = {
             categoryLabel: "Loyalty Update",
             title: cardCompleted
               ? `Reward Unlocked: ${completionRewardTitle}!`
-              : `Stamp #${newStamps} Added to Your MANHAR Card`,
+              : `Badge #${newStamps} Added to Your ${tierConfig.displayName} Card`,
             preview: cardCompleted
-              ? `You completed all ${membership.stampsPerCard} stamps at MANHAR Flagship!`
-              : `You now have ${newStamps}/${membership.stampsPerCard} stamps — ${remaining} more ${
+              ? `You completed all ${effectiveBadgesRequired} ${tierConfig.displayName} badges at MANHAR Flagship!`
+              : `You now have ${newStamps}/${effectiveBadgesRequired} badges — ${remaining} more qualifying ${
                   remaining === 1 ? "purchase" : "purchases"
-                } to unlock ${completionRewardTitle}.`,
+                } (above ₹${tierConfig.minQualifyingPurchaseInr.toLocaleString("en-IN")}) to unlock ${tierConfig.rewardTitle}.`,
             details: `${note}${
               typeof params.purchaseAmountInr === "number" &&
               params.purchaseAmountInr > 0
@@ -400,10 +470,10 @@ export const loyaltyTransactionService = {
                 : ""
             } was credited by ${params.staffName} (${transactionCode}). ${
               cardCompleted
-                ? `Your ${membership.stampsPerCard}-stamp loyalty card is complete and ${completionRewardTitle} is now unlocked!`
+                ? `Your ${effectiveBadgesRequired}-badge ${tierConfig.displayName} card is complete and ${tierConfig.rewardTitle} is now unlocked!`
                 : `Collect ${remaining} more ${
-                    remaining === 1 ? "stamp" : "stamps"
-                  } to complete your card.`
+                    remaining === 1 ? "badge" : "badges"
+                  } to complete your ${tierConfig.displayName} card.`
             }`,
             actionLabel: cardCompleted
               ? "View Unlocked Reward"
@@ -429,6 +499,7 @@ export const loyaltyTransactionService = {
     staffName: string
     staffRole: "admin" | "staff"
     staffUserId?: string
+    originalPurchaseAmountInr?: number
     notes?: string
   }) {
     const db = getDb()
@@ -488,6 +559,51 @@ export const loyaltyTransactionService = {
         )
       }
 
+      const rewardType = (voucher.rewardTypeSnapshot ?? "catalogue") as
+        | MembershipRewardType
+        | "catalogue"
+      const requiresPurchaseAmount =
+        rewardType === "percentage_discount" ||
+        rewardType === "free_purchase_cap"
+
+      if (requiresPurchaseAmount) {
+        if (
+          typeof params.originalPurchaseAmountInr !== "number" ||
+          !Number.isFinite(params.originalPurchaseAmountInr) ||
+          params.originalPurchaseAmountInr <= 0
+        ) {
+          throw new LoyaltyServiceError(
+            "INVALID_PURCHASE_AMOUNT",
+            "Enter the customer's original purchase amount in ₹ (greater than ₹0) to calculate the reward discount and final payable amount."
+          )
+        }
+      }
+
+      const hasPurchaseAmount =
+        typeof params.originalPurchaseAmountInr === "number" &&
+        Number.isFinite(params.originalPurchaseAmountInr) &&
+        params.originalPurchaseAmountInr >= 0
+
+      const calc = hasPurchaseAmount
+        ? calculateRewardRedemption({
+            originalPurchaseAmountInr: params.originalPurchaseAmountInr!,
+            rewardType,
+            rewardPercent:
+              voucher.rewardPercentSnapshot !== null
+                ? Number(voucher.rewardPercentSnapshot)
+                : null,
+            rewardMaxValueInr:
+              voucher.rewardMaxValueSnapshotInr !== null
+                ? Number(voucher.rewardMaxValueSnapshotInr)
+                : null,
+          })
+        : null
+
+      const tierConfig = await membershipService.getTierConfig(
+        membership.tier,
+        tx
+      )
+
       const shouldResetCycle =
         voucher.resetsLoyaltyCycleSnapshot ||
         voucher.requiredStampsSnapshot >= membership.stampsPerCard
@@ -520,6 +636,18 @@ export const loyaltyTransactionService = {
           stampsUsedSnapshot: voucher.requiredStampsSnapshot,
           cycleNumber: voucher.cycleNumber,
           cycleResetApplied: shouldResetCycle,
+          membershipTierSnapshot:
+            voucher.membershipTierSnapshot ?? normalizeTierCode(membership.tier),
+          rewardTypeSnapshot: rewardType,
+          originalPurchaseAmountInr: calc
+            ? calc.originalPurchaseAmountInr.toFixed(2)
+            : null,
+          discountOrRewardValueInr: calc
+            ? calc.discountOrRewardValueInr.toFixed(2)
+            : null,
+          finalPayableAmountInr: calc
+            ? calc.finalPayableAmountInr.toFixed(2)
+            : null,
           staffUserId: params.staffUserId ?? null,
           staffNameSnapshot: params.staffName,
           staffRoleSnapshot: params.staffRole,
@@ -532,6 +660,9 @@ export const loyaltyTransactionService = {
         .update(loyaltyMemberships)
         .set({
           currentStamps: shouldResetCycle ? 0 : membership.currentStamps,
+          stampsPerCard: shouldResetCycle
+            ? tierConfig.badgesRequired
+            : membership.stampsPerCard,
           currentCycleNumber: shouldResetCycle
             ? sql`${loyaltyMemberships.currentCycleNumber} + 1`
             : membership.currentCycleNumber,
@@ -556,6 +687,9 @@ export const loyaltyTransactionService = {
         .limit(1)
 
       if (prefs?.loyaltyUpdates !== false) {
+        const calcSummary = calc
+          ? ` Bill ₹${calc.originalPurchaseAmountInr.toLocaleString("en-IN")} · Reward applied ₹${calc.discountOrRewardValueInr.toLocaleString("en-IN")} · Final paid ₹${calc.finalPayableAmountInr.toLocaleString("en-IN")}.`
+          : ""
         await tx
           .insert(customerNotifications)
           .values({
@@ -564,11 +698,11 @@ export const loyaltyTransactionService = {
             categoryLabel: "Reward Redeemed",
             title: `Reward Redeemed: ${voucher.rewardNameSnapshot}`,
             preview: shouldResetCycle
-              ? `Voucher ${voucher.voucherCode} redeemed! A fresh ${membership.stampsPerCard}-stamp loyalty card cycle has started.`
+              ? `Voucher ${voucher.voucherCode} redeemed! A fresh ${tierConfig.badgesRequired}-badge cycle has started.`
               : `Voucher ${voucher.voucherCode} was redeemed at MANHAR Flagship.`,
-            details: `Thank you for redeeming ${voucher.rewardNameSnapshot} (${voucher.voucherCode}) with ${params.staffName} (${redemptionCode}).${
+            details: `Thank you for redeeming ${voucher.rewardNameSnapshot} (${voucher.voucherCode}) with ${params.staffName} (${redemptionCode}).${calcSummary}${
               shouldResetCycle
-                ? ` Your completed ${membership.stampsPerCard}-stamp cycle has been reset to 0/${membership.stampsPerCard} while all historical visits and redemptions remain preserved.`
+                ? ` Your completed badge cycle has been reset to 0/${tierConfig.badgesRequired} while all historical visits and redemptions remain preserved.`
                 : ""
             }`,
             actionLabel: shouldResetCycle ? "View Fresh Card" : "View History",
@@ -585,6 +719,7 @@ export const loyaltyTransactionService = {
         customer,
         membership,
         cycleResetApplied: shouldResetCycle,
+        calculation: calc,
       }
     })
   },
@@ -613,6 +748,7 @@ export const loyaltyTransactionService = {
           membership: {
             id: m.id,
             membershipCode: m.membershipCode,
+            tier: m.tier,
             currentStamps: m.currentStamps,
             currentCycleNumber: m.currentCycleNumber,
           },

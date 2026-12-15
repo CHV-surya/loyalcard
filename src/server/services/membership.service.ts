@@ -1,0 +1,318 @@
+import "server-only"
+
+import { eq } from "drizzle-orm"
+import { getDb } from "@/db"
+import {
+  customerProfiles,
+  loyaltyMemberships,
+  membershipTierAssignments,
+  membershipTierConfigs,
+  rewardDefinitions,
+} from "@/db/schema"
+import {
+  buildDefaultRewardTitle,
+  DEFAULT_MEMBERSHIP_TIER_CONFIGS,
+  formatTierRewardDescription,
+  MEMBERSHIP_TIER_ORDER,
+  normalizeTierCode,
+  tierCodeToLabel,
+} from "@/lib/membership-rules"
+import type {
+  MembershipRewardType,
+  MembershipTierCode,
+  MembershipTierConfig,
+} from "@/types/membership"
+
+type DbInstance = ReturnType<typeof getDb>
+type DbOrTx = DbInstance | Parameters<Parameters<DbInstance["transaction"]>[0]>[0]
+
+function mapTierConfigRow(
+  row: typeof membershipTierConfigs.$inferSelect
+): MembershipTierConfig {
+  return {
+    id: row.id,
+    tierCode: row.tierCode,
+    displayName: tierCodeToLabel(row.tierCode),
+    membershipFeeInr: Number(row.membershipFeeInr),
+    minQualifyingPurchaseInr: Number(row.minQualifyingPurchaseInr),
+    badgesRequired: row.badgesRequired,
+    rewardType: row.rewardType,
+    rewardPercent: row.rewardPercent !== null ? Number(row.rewardPercent) : null,
+    rewardMaxValueInr:
+      row.rewardMaxValueInr !== null ? Number(row.rewardMaxValueInr) : null,
+    rewardTitle: row.rewardTitle,
+    rewardValidityDays: row.rewardValidityDays,
+  }
+}
+
+export function getTierRewardSlug(tierCode: MembershipTierCode): string {
+  return `tier-reward-${tierCode}`
+}
+
+function buildTierRewardTerms(config: MembershipTierConfig): string[] {
+  if (config.rewardType === "percentage_discount") {
+    const pct = config.rewardPercent ?? 50
+    return [
+      `Exclusive to ${config.displayName} members upon completing ${config.badgesRequired} badges.`,
+      `Applies a straight ${pct}% discount on your qualifying purchase.`,
+      "Single-use voucher; resets your badge cycle upon redemption.",
+    ]
+  }
+  const cap = config.rewardMaxValueInr ?? 800
+  return [
+    `Exclusive to ${config.displayName} members upon completing ${config.badgesRequired} badges.`,
+    `Covers up to ₹${cap.toLocaleString("en-IN")} on your purchase. Pay only the balance if your bill exceeds ₹${cap.toLocaleString("en-IN")}.`,
+    "Single-use voucher; resets your badge cycle upon redemption.",
+  ]
+}
+
+export async function ensureMembershipTierDefaults(
+  dbOrTx?: DbOrTx
+): Promise<Map<MembershipTierCode, MembershipTierConfig>> {
+  const db = dbOrTx ?? getDb()
+
+  // 1. Seed default tier configs if missing
+  for (const tierCode of MEMBERSHIP_TIER_ORDER) {
+    const def = DEFAULT_MEMBERSHIP_TIER_CONFIGS[tierCode]
+    await db
+      .insert(membershipTierConfigs)
+      .values({
+        tierCode: def.tierCode,
+        displayName: def.displayName,
+        membershipFeeInr: def.membershipFeeInr.toFixed(2),
+        minQualifyingPurchaseInr: def.minQualifyingPurchaseInr.toFixed(2),
+        badgesRequired: def.badgesRequired,
+        rewardType: def.rewardType,
+        rewardPercent:
+          def.rewardPercent !== null ? def.rewardPercent.toFixed(2) : null,
+        rewardMaxValueInr:
+          def.rewardMaxValueInr !== null
+            ? def.rewardMaxValueInr.toFixed(2)
+            : null,
+        rewardTitle: def.rewardTitle,
+        rewardValidityDays: def.rewardValidityDays,
+      })
+      .onConflictDoNothing({ target: membershipTierConfigs.tierCode })
+  }
+
+  const rows = await db.select().from(membershipTierConfigs)
+  const map = new Map<MembershipTierCode, MembershipTierConfig>()
+  for (const r of rows) {
+    map.set(r.tierCode, mapTierConfigRow(r))
+  }
+
+  // 2. Ensure the 3 canonical tier completion reward definitions exist
+  for (const tierCode of MEMBERSHIP_TIER_ORDER) {
+    const cfg = map.get(tierCode) ?? DEFAULT_MEMBERSHIP_TIER_CONFIGS[tierCode]
+    const slug = getTierRewardSlug(tierCode)
+    await db
+      .insert(rewardDefinitions)
+      .values({
+        slug,
+        name: `${cfg.displayName} Membership · ${cfg.rewardTitle}`,
+        subtitle: `Complete ${cfg.badgesRequired} ${cfg.displayName} badges`,
+        description: formatTierRewardDescription(cfg),
+        category: "atelier_voucher",
+        requiredStamps: cfg.badgesRequired,
+        validityDays: cfg.rewardValidityDays,
+        availability: "always",
+        resetsLoyaltyCycle: true,
+        membershipTierCode: tierCode,
+        status: "active",
+        imagePreset:
+          tierCode === "platinum"
+            ? "handloom-preview"
+            : tierCode === "gold"
+              ? "gift-credit"
+              : "linen-shirt",
+        terms: buildTierRewardTerms(cfg),
+      })
+      .onConflictDoNothing({ target: rewardDefinitions.slug })
+  }
+
+  return map
+}
+
+export const membershipService = {
+  async getAllTierConfigs(): Promise<MembershipTierConfig[]> {
+    const map = await ensureMembershipTierDefaults()
+    return MEMBERSHIP_TIER_ORDER.map(
+      (code) => map.get(code) ?? DEFAULT_MEMBERSHIP_TIER_CONFIGS[code]
+    )
+  },
+
+  async getTierConfig(
+    tier: string | null | undefined,
+    dbOrTx?: DbOrTx
+  ): Promise<MembershipTierConfig> {
+    const code = normalizeTierCode(tier)
+    const map = await ensureMembershipTierDefaults(dbOrTx)
+    return map.get(code) ?? DEFAULT_MEMBERSHIP_TIER_CONFIGS[code]
+  },
+
+  /**
+   * Admin-only update of a tier's rules. Updates future qualification thresholds
+   * and the canonical tier reward definition for FUTURE cycles only.
+   * Never mutates historical stamp transactions, already-issued vouchers, or redemptions.
+   */
+  async updateTierConfig(params: {
+    tierCode: MembershipTierCode
+    membershipFeeInr: number
+    minQualifyingPurchaseInr: number
+    badgesRequired: number
+    rewardType: MembershipRewardType
+    rewardPercent: number | null
+    rewardMaxValueInr: number | null
+    rewardTitle?: string
+    rewardValidityDays?: number
+    updatedByUserId: string
+  }): Promise<MembershipTierConfig> {
+    const db = getDb()
+    await ensureMembershipTierDefaults(db)
+
+    const resolvedTitle =
+      params.rewardTitle?.trim() ||
+      buildDefaultRewardTitle({
+        rewardType: params.rewardType,
+        rewardPercent: params.rewardPercent,
+        rewardMaxValueInr: params.rewardMaxValueInr,
+      })
+
+    const validityDays = params.rewardValidityDays ?? 90
+    const now = new Date()
+
+    const updatedConfig = await db.transaction(async (tx) => {
+      const [row] = await tx
+        .update(membershipTierConfigs)
+        .set({
+          membershipFeeInr: params.membershipFeeInr.toFixed(2),
+          minQualifyingPurchaseInr: params.minQualifyingPurchaseInr.toFixed(2),
+          badgesRequired: params.badgesRequired,
+          rewardType: params.rewardType,
+          rewardPercent:
+            params.rewardType === "percentage_discount" &&
+            params.rewardPercent !== null
+              ? params.rewardPercent.toFixed(2)
+              : null,
+          rewardMaxValueInr:
+            params.rewardType === "free_purchase_cap" &&
+            params.rewardMaxValueInr !== null
+              ? params.rewardMaxValueInr.toFixed(2)
+              : null,
+          rewardTitle: resolvedTitle,
+          rewardValidityDays: validityDays,
+          updatedByUserId: params.updatedByUserId,
+          updatedAt: now,
+        })
+        .where(eq(membershipTierConfigs.tierCode, params.tierCode))
+        .returning()
+
+      const mapped = mapTierConfigRow(row)
+
+      // Sync the canonical tier reward definition for FUTURE badge completions only
+      await tx
+        .update(rewardDefinitions)
+        .set({
+          name: `${mapped.displayName} Membership · ${mapped.rewardTitle}`,
+          subtitle: `Complete ${mapped.badgesRequired} ${mapped.displayName} badges`,
+          description: formatTierRewardDescription(mapped),
+          requiredStamps: mapped.badgesRequired,
+          validityDays: mapped.rewardValidityDays,
+          terms: buildTierRewardTerms(mapped),
+          updatedAt: now,
+        })
+        .where(eq(rewardDefinitions.slug, getTierRewardSlug(params.tierCode)))
+
+      return mapped
+    })
+
+    return updatedConfig
+  },
+
+  /**
+   * Admin-only membership assignment / tier change.
+   * Updates `loyalty_memberships` and appends an immutable audit record to
+   * `membership_tier_assignments`. Preserves historical stamp & redemption records.
+   */
+  async assignCustomerTier(params: {
+    customerId: string
+    newTier: MembershipTierCode
+    assignedByUserId: string
+    assignedByName: string
+    notes?: string
+  }) {
+    const db = getDb()
+    return db.transaction(async (tx) => {
+      const tierMap = await ensureMembershipTierDefaults(tx)
+      const nextConfig =
+        tierMap.get(params.newTier) ??
+        DEFAULT_MEMBERSHIP_TIER_CONFIGS[params.newTier]
+
+      const [profile] = await tx
+        .select()
+        .from(customerProfiles)
+        .where(eq(customerProfiles.id, params.customerId))
+        .for("update")
+
+      if (!profile || profile.isArchived) {
+        throw new Error("CUSTOMER_NOT_FOUND")
+      }
+
+      const [membership] = await tx
+        .select()
+        .from(loyaltyMemberships)
+        .where(eq(loyaltyMemberships.customerId, profile.id))
+        .for("update")
+
+      if (!membership) {
+        throw new Error("MEMBERSHIP_NOT_FOUND")
+      }
+
+      const previousTier = normalizeTierCode(membership.tier)
+      const nextStampsPerCard = nextConfig.badgesRequired
+      const safeCurrentStamps = Math.min(
+        membership.currentStamps,
+        nextStampsPerCard
+      )
+      const now = new Date()
+
+      const [updatedMembership] = await tx
+        .update(loyaltyMemberships)
+        .set({
+          tier: params.newTier,
+          stampsPerCard: nextStampsPerCard,
+          currentStamps: safeCurrentStamps,
+          membershipFeeInr: nextConfig.membershipFeeInr.toFixed(2),
+          tierAssignedAt: now,
+          tierAssignedByUserId: params.assignedByUserId,
+          updatedAt: now,
+        })
+        .where(eq(loyaltyMemberships.id, membership.id))
+        .returning()
+
+      const [assignment] = await tx
+        .insert(membershipTierAssignments)
+        .values({
+          customerId: profile.id,
+          membershipId: membership.id,
+          previousTier,
+          newTier: params.newTier,
+          membershipFeeSnapshotInr: nextConfig.membershipFeeInr.toFixed(2),
+          minQualifyingPurchaseSnapshotInr:
+            nextConfig.minQualifyingPurchaseInr.toFixed(2),
+          assignedByUserId: params.assignedByUserId,
+          assignedByNameSnapshot: params.assignedByName,
+          notes: params.notes?.trim() || null,
+          assignedAt: now,
+        })
+        .returning()
+
+      return {
+        profile,
+        membership: updatedMembership,
+        tierConfig: nextConfig,
+        assignment,
+      }
+    })
+  },
+}

@@ -19,6 +19,10 @@ import {
   notificationPreferences,
 } from "./campaigns"
 import { instagramUpdates } from "./instagram"
+import {
+  membershipTierAssignments,
+  membershipTierConfigs,
+} from "./membership"
 import { homeContentItems, storeSettings } from "./store"
 
 export const rolesRelations = relations(roles, ({ many }) => ({
@@ -92,6 +96,7 @@ export const customerProfilesRelations = relations(
     campaignAudiences: many(campaignAudiences),
     notifications: many(customerNotifications),
     birthdayGrants: many(birthdayRewardGrants),
+    tierAssignments: many(membershipTierAssignments),
   })
 )
 
@@ -106,6 +111,7 @@ export const loyaltyMembershipsRelations = relations(
     rewardVouchers: many(rewardVouchers),
     rewardRedemptions: many(rewardRedemptions),
     birthdayGrants: many(birthdayRewardGrants),
+    tierAssignments: many(membershipTierAssignments),
   })
 )
 
@@ -301,5 +307,33 @@ export const instagramUpdatesRelations = relations(
       references: [users.id],
     }),
     notifications: many(customerNotifications),
+  })
+)
+
+export const membershipTierConfigsRelations = relations(
+  membershipTierConfigs,
+  ({ one }) => ({
+    updatedBy: one(users, {
+      fields: [membershipTierConfigs.updatedByUserId],
+      references: [users.id],
+    }),
+  })
+)
+
+export const membershipTierAssignmentsRelations = relations(
+  membershipTierAssignments,
+  ({ one }) => ({
+    customer: one(customerProfiles, {
+      fields: [membershipTierAssignments.customerId],
+      references: [customerProfiles.id],
+    }),
+    membership: one(loyaltyMemberships, {
+      fields: [membershipTierAssignments.membershipId],
+      references: [loyaltyMemberships.id],
+    }),
+    assignedBy: one(users, {
+      fields: [membershipTierAssignments.assignedByUserId],
+      references: [users.id],
+    }),
   })
 )

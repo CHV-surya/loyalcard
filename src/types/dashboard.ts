@@ -74,7 +74,7 @@ export interface CustomerInsightItem {
   name: string
   initials: string
   memberCode: string
-  tier: "Silver" | "Gold" | "Royal"
+  tier: "Silver" | "Gold" | "Platinum"
   primaryMetric: string
   secondaryNote: string
   stampsEarned?: number

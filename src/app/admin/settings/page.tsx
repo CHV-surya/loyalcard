@@ -4,6 +4,7 @@ import { RequireAdminGuard } from "@/components/auth/server-route-guards"
 import { PageHeader } from "@/components/shared/page-header"
 import { StatusBadge } from "@/components/shared/status-badge"
 import { StoreSettingsPanel } from "@/components/admin/settings/store-settings-panel"
+import { MembershipTiersPanel } from "@/components/admin/settings/membership-tiers-panel"
 import { StaffManagementPanel } from "@/components/admin/settings/staff-management-panel"
 import { HomeContentPanel } from "@/components/admin/settings/home-content-panel"
 import { LocalMigrationPanel } from "@/components/admin/settings/local-migration-panel"
@@ -27,6 +28,9 @@ export default function AdminSettingsPage() {
             </StatusBadge>
           }
         />
+
+        {/* Silver, Gold & Platinum Membership Configuration */}
+        <MembershipTiersPanel />
 
         {/* Neon-Backed Flagship & Loyalty Configuration */}
         <StoreSettingsPanel />

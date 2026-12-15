@@ -19,7 +19,7 @@ export function CustomerSummaryCards({ customers }: CustomerSummaryCardsProps) {
     {
       title: "Total Customers",
       value: stats.total.toLocaleString("en-IN"),
-      subtext: `${stats.vip} Royal / VIP patrons enrolled`,
+      subtext: `${stats.vip} Platinum / VIP patrons enrolled`,
       icon: Users,
       iconClasses: "bg-[#F8F5EC] text-[#063D2E] border-[#E5DFCF]",
     },

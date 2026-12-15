@@ -33,7 +33,7 @@ export const MOCK_CUSTOMER_USER: CustomerUser = {
   name: "Ananya Sharma",
   email: "ananya.sharma@example.com",
   phone: "+91 98801 44521",
-  tier: "Royal",
+  tier: "Platinum",
   avatarInitials: "AS",
   memberSince: "18 Oct 2024",
   birthday: "1992-11-14",

@@ -13,10 +13,13 @@ import {
   customerFormSchema,
   GENDER_OPTIONS,
   STATUS_OPTIONS,
+  TIER_OPTIONS,
   type CustomerFormValues,
 } from "@/lib/validations/customer"
 import { formatIsoDate, REFERENCE_TODAY_ISO } from "@/lib/customer-utils"
-import type { Customer, CustomerGender } from "@/types/customer"
+import { DEFAULT_MEMBERSHIP_TIER_CONFIGS, tierLabelToCode } from "@/lib/membership-rules"
+import { useStoreAuth } from "@/hooks/use-auth"
+import type { Customer, CustomerGender, CustomerTier } from "@/types/customer"
 import type { CustomerMutationResult } from "@/hooks/use-customers"
 import { vastraToast } from "@/lib/toast"
 
@@ -33,6 +36,7 @@ interface CustomerFormModalProps {
     gender?: CustomerGender | ""
     address?: string
     registrationDate: string
+    tier?: CustomerTier
   }) => Promise<CustomerMutationResult> | CustomerMutationResult
   onSubmitEdit?: (
     id: string,
@@ -44,6 +48,7 @@ interface CustomerFormModalProps {
       gender?: CustomerGender | ""
       address?: string
       status: "active" | "vip" | "inactive"
+      tier?: CustomerTier
     }
   ) => Promise<CustomerMutationResult> | CustomerMutationResult
 }
@@ -56,6 +61,8 @@ export function CustomerFormModal({
   onSubmitAdd,
   onSubmitEdit,
 }: CustomerFormModalProps) {
+  const { user: storeUser } = useStoreAuth()
+  const isAdmin = storeUser.role === "admin"
   const isEdit = mode === "edit" && Boolean(customer)
   const registrationDate = isEdit && customer ? customer.registrationDate : REFERENCE_TODAY_ISO
 
@@ -75,6 +82,7 @@ export function CustomerFormModal({
       gender: "",
       address: "",
       status: "active",
+      tier: "Silver",
     },
   })
 
@@ -89,6 +97,7 @@ export function CustomerFormModal({
         gender: customer.gender ?? "",
         address: customer.address ?? "",
         status: customer.status,
+        tier: customer.tier,
       })
     } else {
       reset({
@@ -99,6 +108,7 @@ export function CustomerFormModal({
         gender: "",
         address: "",
         status: "active",
+        tier: "Silver",
       })
     }
   }, [open, isEdit, customer, reset])
@@ -115,6 +125,7 @@ export function CustomerFormModal({
         gender: values.gender ?? "",
         address: values.address ?? "",
         status: values.status,
+        tier: isAdmin ? (values.tier ?? customer.tier) : undefined,
       })
     } else if (onSubmitAdd) {
       result = await onSubmitAdd({
@@ -125,6 +136,7 @@ export function CustomerFormModal({
         gender: values.gender ?? "",
         address: values.address ?? "",
         registrationDate,
+        tier: isAdmin ? (values.tier ?? "Silver") : "Silver",
       })
     }
 
@@ -276,6 +288,38 @@ export function CustomerFormModal({
               </div>
             </div>
           )}
+        </div>
+
+        <div className="space-y-1.5">
+          <Label
+            htmlFor="customer-tier"
+            className="text-[13px] font-medium text-[#1C2321]"
+          >
+            Membership Category{" "}
+            {!isAdmin && (
+              <span className="text-xs font-normal text-[#7A847F]">
+                (Admin Only)
+              </span>
+            )}
+          </Label>
+          <select
+            id="customer-tier"
+            disabled={!isAdmin}
+            {...register("tier")}
+            className="h-10.5 w-full rounded-lg border border-input bg-white px-3 text-sm text-foreground shadow-xs transition-colors outline-none hover:border-[#063D2E]/35 focus-visible:border-[#063D2E] focus-visible:ring-3 focus-visible:ring-[#063D2E]/15 disabled:cursor-not-allowed disabled:bg-[#F8F5EC] disabled:text-[#5B6662]"
+          >
+            {TIER_OPTIONS.map((tierLabel) => {
+              const cfg =
+                DEFAULT_MEMBERSHIP_TIER_CONFIGS[tierLabelToCode(tierLabel)]
+              return (
+                <option key={tierLabel} value={tierLabel}>
+                  {tierLabel} — ₹{cfg.membershipFeeInr} fee · Purchase above ₹
+                  {cfg.minQualifyingPurchaseInr.toLocaleString("en-IN")} ·{" "}
+                  {cfg.rewardTitle}
+                </option>
+              )
+            })}
+          </select>
         </div>
 
         <FormInput

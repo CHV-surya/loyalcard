@@ -4,9 +4,11 @@ import * as React from "react"
 import Link from "next/link"
 import {
   AlertTriangle,
+  Award,
   CheckCircle2,
   ExternalLink,
   Gift,
+  IndianRupee,
   Phone,
   RotateCcw,
   Search,
@@ -23,9 +25,18 @@ import { Avatar, AvatarFallback } from "@/components/ui/avatar"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import { Button } from "@/components/ui/button"
-import { formatIsoDate, getCustomerInitials } from "@/lib/customer-utils"
+import {
+  formatCurrencyInr,
+  formatIsoDate,
+  getCustomerInitials,
+} from "@/lib/customer-utils"
+import {
+  calculateRewardRedemption,
+  getTierBadgeStyle,
+} from "@/lib/membership-rules"
 import { ROUTES } from "@/constants/routes"
 import { vastraToast } from "@/lib/toast"
+import { cn } from "@/lib/utils"
 import type { Customer } from "@/types/customer"
 import type {
   RedeemVoucherResult,
@@ -48,6 +59,7 @@ interface VoucherRedemptionPanelProps {
     voucherCode: string
     staffName: string
     staffRole: "admin" | "staff"
+    originalPurchaseAmountInr?: number
     notes?: string
   }) => Promise<RedeemVoucherResult>
 }
@@ -61,6 +73,8 @@ export function VoucherRedemptionPanel({
 }: VoucherRedemptionPanelProps) {
   const [codeInput, setCodeInput] = React.useState("")
   const [searchedCode, setSearchedCode] = React.useState("")
+  const [purchaseAmountInput, setPurchaseAmountInput] = React.useState("")
+  const [amountError, setAmountError] = React.useState<string | null>(null)
   const [notes, setNotes] = React.useState("")
   const [confirmOpen, setConfirmOpen] = React.useState(false)
   const [lookingUp, setLookingUp] = React.useState(false)
@@ -108,12 +122,20 @@ export function VoucherRedemptionPanel({
 
   const handleConfirmRedeem = async () => {
     if (!lookup?.voucher) return
+    const parsedBill =
+      purchaseAmountInput.trim() === ""
+        ? undefined
+        : Number.parseFloat(purchaseAmountInput.trim())
     setRedeeming(true)
     try {
       const res = await onRedeemVoucher({
         voucherCode: lookup.voucher.voucherCode,
         staffName,
         staffRole,
+        originalPurchaseAmountInr:
+          typeof parsedBill === "number" && !Number.isNaN(parsedBill)
+            ? parsedBill
+            : undefined,
         notes: notes.trim() || undefined,
       })
       setConfirmOpen(false)
@@ -124,12 +146,14 @@ export function VoucherRedemptionPanel({
       }
 
       setLastReceipt(res.redemption)
+      setPurchaseAmountInput("")
+      setAmountError(null)
       setNotes("")
       // Refresh verified voucher state from server
       await runLookup(res.redemption.voucherCode)
       vastraToast.success(
         res.cycleResetApplied
-          ? "Reward redeemed & new 8-stamp cycle started"
+          ? "Reward redeemed & new badge cycle started"
           : "Reward voucher redeemed",
         `${res.redemption.redemptionId} · ${res.redemption.rewardName} for ${res.redemption.customerName}.`
       )
@@ -148,6 +172,45 @@ export function VoucherRedemptionPanel({
     Boolean(customer) &&
     voucher?.status === "eligible" &&
     !isExpired
+
+  const requiresBillCalculation =
+    voucher?.rewardTypeSnapshot === "percentage_discount" ||
+    voucher?.rewardTypeSnapshot === "free_purchase_cap"
+
+  const parsedBillAmount =
+    purchaseAmountInput.trim() === ""
+      ? undefined
+      : Number.parseFloat(purchaseAmountInput.trim())
+
+  const liveCalculation =
+    voucher &&
+    typeof parsedBillAmount === "number" &&
+    !Number.isNaN(parsedBillAmount) &&
+    parsedBillAmount > 0
+      ? calculateRewardRedemption({
+          originalPurchaseAmountInr: parsedBillAmount,
+          rewardType: voucher.rewardTypeSnapshot ?? "catalogue",
+          rewardPercent: voucher.rewardPercentSnapshot ?? null,
+          rewardMaxValueInr: voucher.rewardMaxValueSnapshotInr ?? null,
+        })
+      : null
+
+  const handleOpenRedeemConfirm = () => {
+    if (requiresBillCalculation) {
+      if (
+        typeof parsedBillAmount !== "number" ||
+        Number.isNaN(parsedBillAmount) ||
+        parsedBillAmount <= 0
+      ) {
+        setAmountError(
+          "Enter the customer's original purchase amount (above ₹0) to calculate discount & final payable."
+        )
+        return
+      }
+    }
+    setAmountError(null)
+    setConfirmOpen(true)
+  }
 
   const willResetCycle = Boolean(
     voucher &&
@@ -376,9 +439,20 @@ export function VoucherRedemptionPanel({
                       </AvatarFallback>
                     </Avatar>
                     <div className="min-w-0">
-                      <p className="truncate font-serif text-base font-semibold">
-                        {customer.fullName}
-                      </p>
+                      <div className="flex flex-wrap items-center gap-2">
+                        <p className="truncate font-serif text-base font-semibold">
+                          {customer.fullName}
+                        </p>
+                        <span
+                          className={cn(
+                            "inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[10px] font-semibold uppercase",
+                            getTierBadgeStyle(customer.tier).badgeClass
+                          )}
+                        >
+                          <Award className="size-3" />
+                          {customer.tier}
+                        </span>
+                      </div>
                       <div className="mt-0.5 flex flex-wrap items-center gap-x-3 text-xs text-[#F8F5EC]/75">
                         <span className="font-mono text-[#D9AD52]">
                           {customer.customerId}
@@ -438,23 +512,100 @@ export function VoucherRedemptionPanel({
                 </div>
               )}
 
-              {/* Optional Staff Note */}
+              {/* Bill Calculation Input & Live Preview */}
               {isRedeemable && (
-                <div className="space-y-1.5">
-                  <Label
-                    htmlFor="redemption-notes"
-                    className="text-xs font-medium text-[#1C2321]"
-                  >
-                    Counter Note{" "}
-                    <span className="font-normal text-[#7A847F]">(Optional)</span>
-                  </Label>
-                  <Input
-                    id="redemption-notes"
-                    value={notes}
-                    onChange={(e) => setNotes(e.target.value)}
-                    placeholder="e.g. Ivory Signature Linen Shirt handed over at counter"
-                    className="text-sm"
-                  />
+                <div className="space-y-3 rounded-2xl border border-[#E5DFCF] bg-[#FDFBF7] p-4">
+                  <div className="space-y-1.5">
+                    <Label
+                      htmlFor="redemption-purchase-amount"
+                      className="text-xs font-medium text-[#1C2321]"
+                    >
+                      Original Purchase Amount (₹){" "}
+                      {requiresBillCalculation ? (
+                        <span className="font-semibold text-destructive">*</span>
+                      ) : (
+                        <span className="font-normal text-[#7A847F]">
+                          (Optional)
+                        </span>
+                      )}
+                    </Label>
+                    <div className="relative">
+                      <IndianRupee className="pointer-events-none absolute top-1/2 left-3 size-3.5 -translate-y-1/2 text-[#5B6662]" />
+                      <Input
+                        id="redemption-purchase-amount"
+                        type="number"
+                        min="1"
+                        step="1"
+                        value={purchaseAmountInput}
+                        onChange={(e) => {
+                          setPurchaseAmountInput(e.target.value)
+                          if (amountError) setAmountError(null)
+                        }}
+                        placeholder="e.g. 1200"
+                        className="bg-white pl-8.5 text-sm"
+                      />
+                    </div>
+                    {amountError && (
+                      <p className="text-[11px] font-medium text-destructive">
+                        {amountError}
+                      </p>
+                    )}
+                  </div>
+
+                  {liveCalculation && (
+                    <div className="grid grid-cols-3 gap-2 rounded-xl border border-[#D9AD52]/40 bg-white p-3 text-center text-xs tabular-nums">
+                      <div>
+                        <p className="text-[10px] text-[#7A847F] uppercase">
+                          Original Bill
+                        </p>
+                        <p className="mt-0.5 font-semibold text-[#1C2321]">
+                          {formatCurrencyInr(
+                            liveCalculation.originalPurchaseAmountInr
+                          )}
+                        </p>
+                      </div>
+                      <div>
+                        <p className="text-[10px] text-[#7A847F] uppercase">
+                          Reward Applied
+                        </p>
+                        <p className="mt-0.5 font-semibold text-[#063D2E]">
+                          -
+                          {formatCurrencyInr(
+                            liveCalculation.discountOrRewardValueInr
+                          )}
+                        </p>
+                      </div>
+                      <div>
+                        <p className="text-[10px] text-[#7A847F] uppercase">
+                          Final Payable
+                        </p>
+                        <p className="mt-0.5 font-bold text-[#063D2E]">
+                          {formatCurrencyInr(
+                            liveCalculation.finalPayableAmountInr
+                          )}
+                        </p>
+                      </div>
+                    </div>
+                  )}
+
+                  <div className="space-y-1.5">
+                    <Label
+                      htmlFor="redemption-notes"
+                      className="text-xs font-medium text-[#1C2321]"
+                    >
+                      Counter Note{" "}
+                      <span className="font-normal text-[#7A847F]">
+                        (Optional)
+                      </span>
+                    </Label>
+                    <Input
+                      id="redemption-notes"
+                      value={notes}
+                      onChange={(e) => setNotes(e.target.value)}
+                      placeholder="e.g. Verified at billing counter"
+                      className="bg-white text-sm"
+                    />
+                  </div>
                 </div>
               )}
             </div>
@@ -466,7 +617,7 @@ export function VoucherRedemptionPanel({
                 variant="default"
                 size="lg"
                 disabled={!isRedeemable}
-                onClick={() => setConfirmOpen(true)}
+                onClick={handleOpenRedeemConfirm}
                 className="flex-1 rounded-xl"
               >
                 <ShieldCheck className="size-4 text-[#D9AD52]" />
@@ -548,6 +699,37 @@ export function VoucherRedemptionPanel({
                   {staffName} ({staffRole === "admin" ? "Admin" : "Staff"})
                 </span>
               </div>
+              {liveCalculation && (
+                <>
+                  <div className="flex items-center justify-between py-2.5">
+                    <span className="text-[#5B6662]">Original Purchase</span>
+                    <span className="font-semibold text-[#1C2321] tabular-nums">
+                      {formatCurrencyInr(
+                        liveCalculation.originalPurchaseAmountInr
+                      )}
+                    </span>
+                  </div>
+                  <div className="flex items-center justify-between py-2.5">
+                    <span className="text-[#5B6662]">
+                      Discount / Reward Value
+                    </span>
+                    <span className="font-semibold text-[#063D2E] tabular-nums">
+                      -
+                      {formatCurrencyInr(
+                        liveCalculation.discountOrRewardValueInr
+                      )}
+                    </span>
+                  </div>
+                  <div className="flex items-center justify-between py-2.5">
+                    <span className="font-semibold text-[#1C2321]">
+                      Final Payable Amount
+                    </span>
+                    <span className="font-bold text-[#063D2E] tabular-nums">
+                      {formatCurrencyInr(liveCalculation.finalPayableAmountInr)}
+                    </span>
+                  </div>
+                </>
+              )}
             </div>
 
             {willResetCycle && (

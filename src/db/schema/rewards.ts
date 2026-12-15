@@ -6,6 +6,7 @@ import {
   index,
   integer,
   jsonb,
+  numeric,
   pgTable,
   text,
   timestamp,
@@ -43,6 +44,7 @@ export const rewardDefinitions = pgTable(
     resetsLoyaltyCycle: boolean("resets_loyalty_cycle")
       .notNull()
       .default(false),
+    membershipTierCode: varchar("membership_tier_code", { length: 24 }),
     status: rewardStatusEnum("status").notNull().default("active"),
     imagePreset: varchar("image_preset", { length: 40 })
       .notNull()
@@ -98,6 +100,16 @@ export const rewardVouchers = pgTable(
     resetsLoyaltyCycleSnapshot: boolean("resets_loyalty_cycle_snapshot")
       .notNull()
       .default(false),
+    membershipTierSnapshot: varchar("membership_tier_snapshot", { length: 24 }),
+    rewardTypeSnapshot: varchar("reward_type_snapshot", { length: 32 }),
+    rewardPercentSnapshot: numeric("reward_percent_snapshot", {
+      precision: 5,
+      scale: 2,
+    }),
+    rewardMaxValueSnapshotInr: numeric("reward_max_value_snapshot_inr", {
+      precision: 10,
+      scale: 2,
+    }),
     status: rewardVoucherStatusEnum("status").notNull().default("eligible"),
     issuedDate: date("issued_date").notNull(),
     expiryDate: date("expiry_date").notNull(),
@@ -165,6 +177,20 @@ export const rewardRedemptions = pgTable(
     stampsUsedSnapshot: integer("stamps_used_snapshot").notNull(),
     cycleNumber: integer("cycle_number").notNull(),
     cycleResetApplied: boolean("cycle_reset_applied").notNull().default(false),
+    membershipTierSnapshot: varchar("membership_tier_snapshot", { length: 24 }),
+    rewardTypeSnapshot: varchar("reward_type_snapshot", { length: 32 }),
+    originalPurchaseAmountInr: numeric("original_purchase_amount_inr", {
+      precision: 12,
+      scale: 2,
+    }),
+    discountOrRewardValueInr: numeric("discount_or_reward_value_inr", {
+      precision: 12,
+      scale: 2,
+    }),
+    finalPayableAmountInr: numeric("final_payable_amount_inr", {
+      precision: 12,
+      scale: 2,
+    }),
     staffUserId: uuid("staff_user_id").references(() => users.id, {
       onDelete: "set null",
     }),

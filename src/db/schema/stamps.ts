@@ -47,6 +47,14 @@ export const stampTransactions = pgTable(
     stampsThresholdSnapshot: integer("stamps_threshold_snapshot")
       .notNull()
       .default(8),
+    membershipTierSnapshot: varchar("membership_tier_snapshot", { length: 24 }),
+    qualifyingThresholdSnapshotInr: numeric(
+      "qualifying_threshold_snapshot_inr",
+      {
+        precision: 10,
+        scale: 2,
+      }
+    ),
     source: stampSourceEnum("source").notNull().default("qr_scan"),
     status: stampTransactionStatusEnum("status").notNull().default("completed"),
     staffUserId: uuid("staff_user_id").references(() => users.id, {

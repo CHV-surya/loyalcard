@@ -265,6 +265,7 @@ export function useRewards() {
       voucherCode: string
       staffName?: string
       staffRole?: "admin" | "staff"
+      originalPurchaseAmountInr?: number
       notes?: string
     }): Promise<RedeemVoucherResult> => {
       try {
@@ -274,6 +275,7 @@ export function useRewards() {
           credentials: "include",
           body: JSON.stringify({
             voucherCode: params.voucherCode.trim().toUpperCase(),
+            originalPurchaseAmountInr: params.originalPurchaseAmountInr,
             notes: params.notes,
           }),
         })

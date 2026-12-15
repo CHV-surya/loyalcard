@@ -35,6 +35,11 @@ import {
   formatIsoDate,
   getCustomerInitials,
 } from "@/lib/customer-utils"
+import {
+  DEFAULT_MEMBERSHIP_TIER_CONFIGS,
+  getTierBadgeStyle,
+  normalizeTierCode,
+} from "@/lib/membership-rules"
 import { ROUTES } from "@/constants/routes"
 import { vastraToast } from "@/lib/toast"
 import type { CustomerActivityType, CustomerStatus } from "@/types/customer"
@@ -351,15 +356,62 @@ export function CustomerProfileView({ customerId }: CustomerProfileViewProps) {
               <p className="text-[11px] font-semibold tracking-[0.16em] text-[#063D2E] uppercase">
                 MANHAR Atelier Circle
               </p>
-              <h2 className="mt-0.5 font-serif text-xl font-semibold text-[#1C2321]">
-                Loyalty Information
-              </h2>
+              <div className="mt-1 flex flex-wrap items-center gap-2">
+                <h2 className="font-serif text-xl font-semibold text-[#1C2321]">
+                  Loyalty Information
+                </h2>
+                <span
+                  className={cn(
+                    "inline-flex items-center gap-1 rounded-full border px-2.5 py-0.5 text-xs font-semibold",
+                    getTierBadgeStyle(customer.tier).badgeClass
+                  )}
+                >
+                  <Award className="size-3" />
+                  <span>{customer.tier} Membership</span>
+                </span>
+              </div>
             </div>
             <StatusBadge tone="gold">
               {customer.availableRewards} Available{" "}
               {customer.availableRewards === 1 ? "Reward" : "Rewards"}
             </StatusBadge>
           </div>
+
+          {/* Membership Tier Fee, Qualifying Purchase & Reward Summary */}
+          {(() => {
+            const tierCfg =
+              customer.membershipTier ??
+              DEFAULT_MEMBERSHIP_TIER_CONFIGS[normalizeTierCode(customer.tier)]
+            return (
+              <div className="grid grid-cols-1 gap-2.5 rounded-2xl border border-[#D9AD52]/40 bg-[#F8F5EC] p-3.5 text-xs sm:grid-cols-3">
+                <div>
+                  <p className="text-[10px] font-semibold tracking-wider text-[#5B6662] uppercase">
+                    Membership Fee
+                  </p>
+                  <p className="mt-0.5 font-semibold text-[#1C2321]">
+                    ₹{tierCfg.membershipFeeInr.toLocaleString("en-IN")}
+                  </p>
+                </div>
+                <div>
+                  <p className="text-[10px] font-semibold tracking-wider text-[#5B6662] uppercase">
+                    Qualifying Purchase
+                  </p>
+                  <p className="mt-0.5 font-semibold text-[#063D2E]">
+                    Above ₹
+                    {tierCfg.minQualifyingPurchaseInr.toLocaleString("en-IN")}
+                  </p>
+                </div>
+                <div>
+                  <p className="text-[10px] font-semibold tracking-wider text-[#5B6662] uppercase">
+                    Reward After {tierCfg.badgesRequired} Badges
+                  </p>
+                  <p className="mt-0.5 font-semibold text-[#1C2321]">
+                    {tierCfg.rewardTitle}
+                  </p>
+                </div>
+              </div>
+            )
+          })()}
 
           {/* 4 Loyalty Metric Tiles */}
           <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
@@ -655,6 +707,7 @@ export function CustomerProfileView({ customerId }: CustomerProfileViewProps) {
                       <th className="pb-2.5 pr-3">Date</th>
                       <th className="px-3 pb-2.5">Reward</th>
                       <th className="px-3 pb-2.5">Voucher Code</th>
+                      <th className="px-3 pb-2.5">Bill Breakdown</th>
                       <th className="px-3 pb-2.5">Staff Member</th>
                       <th className="px-3 pb-2.5 text-center">Stamps Used</th>
                       <th className="pb-2.5 pl-3 text-right">Status</th>
@@ -671,6 +724,28 @@ export function CustomerProfileView({ customerId }: CustomerProfileViewProps) {
                         </td>
                         <td className="px-3 py-3 font-mono text-xs text-[#063D2E]">
                           {rw.voucherCode}
+                        </td>
+                        <td className="px-3 py-3 text-xs text-[#5B6662] tabular-nums">
+                          {rw.originalPurchaseAmountInr !== undefined ? (
+                            <span>
+                              Bill{" "}
+                              {formatCurrencyInr(rw.originalPurchaseAmountInr)}{" "}
+                              · Off{" "}
+                              <strong className="text-[#063D2E]">
+                                {formatCurrencyInr(
+                                  rw.discountOrRewardValueInr ?? 0
+                                )}
+                              </strong>{" "}
+                              · Paid{" "}
+                              <strong className="text-[#1C2321]">
+                                {formatCurrencyInr(
+                                  rw.finalPayableAmountInr ?? 0
+                                )}
+                              </strong>
+                            </span>
+                          ) : (
+                            "—"
+                          )}
                         </td>
                         <td className="px-3 py-3 text-xs text-[#5B6662]">
                           {rw.staffName ?? "MANHAR Staff"}

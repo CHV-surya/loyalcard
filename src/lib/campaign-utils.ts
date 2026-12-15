@@ -114,7 +114,9 @@ export function getTargetedCustomersForAudience(
     case "regular":
       return customers.filter((c) => matchesCustomerSegment(c, "regular"))
     case "vip":
-      return customers.filter((c) => c.status === "vip" || c.tier === "Royal")
+      return customers.filter(
+        (c) => c.status === "vip" || c.tier === "Platinum"
+      )
     case "inactive":
       return customers.filter((c) => matchesCustomerSegment(c, "inactive"))
     case "nearing_reward":

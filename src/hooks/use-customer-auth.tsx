@@ -36,9 +36,16 @@ interface SessionProfileResponse {
 }
 
 function toDisplayTier(
-  tier: "silver" | "gold" | "royal" | string | undefined
-): "Silver" | "Gold" | "Royal" {
-  if (tier === "royal" || tier === "Royal") return "Royal"
+  tier: "silver" | "gold" | "platinum" | "royal" | string | undefined
+): "Silver" | "Gold" | "Platinum" {
+  if (
+    tier === "platinum" ||
+    tier === "Platinum" ||
+    tier === "royal" ||
+    tier === "Royal"
+  ) {
+    return "Platinum"
+  }
   if (tier === "gold" || tier === "Gold") return "Gold"
   return "Silver"
 }

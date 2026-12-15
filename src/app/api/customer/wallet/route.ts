@@ -17,6 +17,8 @@ import {
   toIsoDate,
 } from "@/server/mappers"
 import { formatIsoDate } from "@/lib/customer-utils"
+import { normalizeTierCode } from "@/lib/membership-rules"
+import { membershipService } from "@/server/services/membership.service"
 import type {
   CustomerLoyaltyCard,
   CustomerReward,
@@ -79,11 +81,13 @@ export async function GET(request: Request) {
 
     const membership = membershipRows[0]
     const settings = settingsRows[0]
+    const tierCode = normalizeTierCode(membership?.tier ?? profile.tier)
+    const tierConfig = await membershipService.getTierConfig(tierCode, db)
     const storeTitle = settings?.storeTitle ?? "MANHAR Atelier & Flagship"
-    const completionRewardTitle =
-      settings?.completionRewardTitle ?? "1 Free Signature Linen Shirt"
+    const completionRewardTitle = tierConfig.rewardTitle
 
-    const stampsRequired = membership?.stampsPerCard ?? 8
+    const stampsRequired =
+      membership?.stampsPerCard ?? tierConfig.badgesRequired ?? 8
     const stampsCollected = Math.min(
       stampsRequired,
       membership?.currentStamps ?? 0
@@ -128,15 +132,16 @@ export async function GET(request: Request) {
     const loyaltyCard: CustomerLoyaltyCard = {
       membershipId: membership?.membershipCode ?? profile.membershipCode,
       qrPayload: membership?.qrPayload ?? profile.qrPayload,
-      programName: "MANHAR Atelier Circle",
+      programName: `${tierConfig.displayName} Membership · MANHAR`,
       customerName: profile.fullName,
-      tier: dbTierToUi(membership?.tier ?? profile.tier),
+      tier: dbTierToUi(tierCode),
+      membershipTier: tierConfig,
       stampsCollected,
       stampsRequired,
       remainingStamps,
       progressPercent,
       rewardGoalTitle: completionRewardTitle,
-      rewardGoalSummary: `Collect ${stampsRequired} stamps to unlock ${completionRewardTitle}.`,
+      rewardGoalSummary: `Collect ${stampsRequired} badges (purchases above ₹${tierConfig.minQualifyingPurchaseInr.toLocaleString("en-IN")}) to unlock ${completionRewardTitle}.`,
       isCompleted: remainingStamps === 0,
       memberSince: formatIsoDate(profile.registrationDate),
       stamps: stampSlots,
@@ -176,7 +181,10 @@ export async function GET(request: Request) {
     const eligibleRewardIds = new Set(eligibleVouchers.map((v) => v.rewardId))
     const lockedRewards: CustomerReward[] = activeDefs
       .filter(
-        (d) => !eligibleRewardIds.has(d.id) && stampsCollected < d.requiredStamps
+        (d) =>
+          (!d.membershipTierCode || d.membershipTierCode === tierCode) &&
+          !eligibleRewardIds.has(d.id) &&
+          stampsCollected < d.requiredStamps
       )
       .map((d) => {
         const remaining = Math.max(0, d.requiredStamps - stampsCollected)
@@ -190,19 +198,35 @@ export async function GET(request: Request) {
           status: "locked",
           expiryText: `Valid ${d.validityDays} days once unlocked`,
           unlockGuide: `Collect ${remaining} more ${
-            remaining === 1 ? "stamp" : "stamps"
-          } (${stampsCollected}/${d.requiredStamps}) to unlock ${d.name} and generate your unique voucher code.`,
+            remaining === 1 ? "badge" : "badges"
+          } (${stampsCollected}/${d.requiredStamps}) on purchases above ₹${tierConfig.minQualifyingPurchaseInr.toLocaleString("en-IN")} to unlock ${d.name}.`,
           terms: Array.isArray(d.terms) ? d.terms : [],
         }
       })
 
     const redeemedRewards: CustomerReward[] = redemptions.map((r) => {
       const rdmDate = toIsoDate(r.redeemedAt)
+      const origAmt =
+        r.originalPurchaseAmountInr !== null
+          ? Number(r.originalPurchaseAmountInr)
+          : undefined
+      const discVal =
+        r.discountOrRewardValueInr !== null
+          ? Number(r.discountOrRewardValueInr)
+          : undefined
+      const finalPay =
+        r.finalPayableAmountInr !== null
+          ? Number(r.finalPayableAmountInr)
+          : undefined
+      const financialNote =
+        origAmt !== undefined && discVal !== undefined && finalPay !== undefined
+          ? ` Original bill ₹${origAmt.toLocaleString("en-IN")} · Reward applied ₹${discVal.toLocaleString("en-IN")} · Paid ₹${finalPay.toLocaleString("en-IN")}.`
+          : ""
       return {
         id: `rdm-${r.redemptionCode}`,
         title: r.rewardNameSnapshot,
         subtitle: `Redeemed on ${formatIsoDate(rdmDate)} · Staff: ${r.staffNameSnapshot}`,
-        description: `Redeemed at ${storeTitle} with ${r.staffNameSnapshot} (${r.redemptionCode}).${
+        description: `Redeemed at ${storeTitle} with ${r.staffNameSnapshot} (${r.redemptionCode}).${financialNote}${
           r.cycleResetApplied ? " Loyalty card cycle reset started." : ""
         }`,
         category: "Atelier Voucher",
@@ -212,9 +236,21 @@ export async function GET(request: Request) {
         unlockGuide: `Already redeemed on ${formatIsoDate(rdmDate)} by ${r.staffNameSnapshot}.`,
         voucherCode: r.voucherCodeSnapshot,
         redeemedDate: formatIsoDate(rdmDate),
+        originalPurchaseAmountInr: origAmt,
+        discountOrRewardValueInr: discVal,
+        finalPayableAmountInr: finalPay,
         terms: [
           `Redemption ID: ${r.redemptionCode}`,
           `Verified by: ${r.staffNameSnapshot}`,
+          ...(origAmt !== undefined
+            ? [`Original Purchase: ₹${origAmt.toLocaleString("en-IN")}`]
+            : []),
+          ...(discVal !== undefined
+            ? [`Reward Value Applied: ₹${discVal.toLocaleString("en-IN")}`]
+            : []),
+          ...(finalPay !== undefined
+            ? [`Final Payable: ₹${finalPay.toLocaleString("en-IN")}`]
+            : []),
           "Already redeemed in-store and cannot be reused.",
         ],
       }

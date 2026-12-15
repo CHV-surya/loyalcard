@@ -17,7 +17,7 @@ export interface CustomerUser {
   name: string
   email: string
   phone: string
-  tier: "Silver" | "Gold" | "Royal"
+  tier: "Silver" | "Gold" | "Platinum"
   avatarInitials: string
   memberSince: string
   birthday?: string

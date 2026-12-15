@@ -7,9 +7,11 @@ import { SurfaceCard } from "@/components/shared/surface-card"
 import { StatusBadge } from "@/components/shared/status-badge"
 import { EmptyState } from "@/components/shared/empty-state"
 import { Input } from "@/components/ui/input"
-import { formatIsoDate } from "@/lib/customer-utils"
+import { formatCurrencyInr, formatIsoDate } from "@/lib/customer-utils"
+import { getTierBadgeStyle } from "@/lib/membership-rules"
 import { ROUTES } from "@/constants/routes"
 import type { RewardRedemption } from "@/types/reward"
+import { cn } from "@/lib/utils"
 
 interface RewardRedemptionHistoryTableProps {
   redemptions: RewardRedemption[]
@@ -83,9 +85,10 @@ export function RewardRedemptionHistoryTable({
             <thead>
               <tr className="border-b border-[#E5DFCF] text-[11px] font-semibold tracking-wider text-[#5B6662] uppercase">
                 <th className="pb-2.5 pr-3">Redemption ID</th>
-                <th className="px-3 pb-2.5">Reward & Voucher</th>
+                <th className="px-3 pb-2.5">Reward &amp; Voucher</th>
                 <th className="px-3 pb-2.5">Customer</th>
-                <th className="px-3 pb-2.5">Date & Time</th>
+                <th className="px-3 pb-2.5">Bill Breakdown</th>
+                <th className="px-3 pb-2.5">Date &amp; Time</th>
                 <th className="px-3 pb-2.5">Staff Member</th>
                 <th className="pb-2.5 pl-3 text-right">Cycle</th>
               </tr>
@@ -107,15 +110,56 @@ export function RewardRedemptionHistoryTable({
                   </td>
 
                   <td className="px-3 py-3.5">
-                    <Link
-                      href={`${ROUTES.admin.customers}/${item.customerId}`}
-                      className="font-semibold text-[#1C2321] hover:text-[#063D2E] hover:underline"
-                    >
-                      {item.customerName}
-                    </Link>
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <Link
+                        href={`${ROUTES.admin.customers}/${item.customerId}`}
+                        className="font-semibold text-[#1C2321] hover:text-[#063D2E] hover:underline"
+                      >
+                        {item.customerName}
+                      </Link>
+                      {item.membershipTierSnapshot && (
+                        <span
+                          className={cn(
+                            "rounded-full border px-2 py-0.5 text-[10px] font-semibold",
+                            getTierBadgeStyle(item.membershipTierSnapshot)
+                              .badgeClass
+                          )}
+                        >
+                          {item.membershipTierSnapshot}
+                        </span>
+                      )}
+                    </div>
                     <p className="font-mono text-[11px] text-[#5B6662]">
                       {item.membershipId}
                     </p>
+                  </td>
+
+                  <td className="px-3 py-3.5 whitespace-nowrap text-xs">
+                    {item.originalPurchaseAmountInr !== undefined ? (
+                      <div className="space-y-0.5 tabular-nums">
+                        <p className="text-[#5B6662]">
+                          Bill:{" "}
+                          <span className="font-medium text-[#1C2321]">
+                            {formatCurrencyInr(item.originalPurchaseAmountInr)}
+                          </span>
+                        </p>
+                        <p className="text-[#063D2E]">
+                          Reward:{" "}
+                          <span className="font-semibold">
+                            -
+                            {formatCurrencyInr(
+                              item.discountOrRewardValueInr ?? 0
+                            )}
+                          </span>
+                        </p>
+                        <p className="font-semibold text-[#1C2321]">
+                          Payable:{" "}
+                          {formatCurrencyInr(item.finalPayableAmountInr ?? 0)}
+                        </p>
+                      </div>
+                    ) : (
+                      <span className="text-[#7A847F]">—</span>
+                    )}
                   </td>
 
                   <td className="px-3 py-3.5 whitespace-nowrap text-xs text-[#5B6662]">
