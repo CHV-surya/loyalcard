@@ -450,35 +450,18 @@ async function main() {
       }
       assert(
         lastRes?.data.rewardJustCompleted === true &&
-          lastRes?.data.currentStamps === 8,
-        `${label} 8th bill must complete card`
+          lastRes?.data.currentStamps === 8 &&
+          lastRes?.data.isEligibleForNinthReward === true,
+        `${label} 8th bill must complete outer 8 badges and unlock 9th-purchase reward`
       )
-      const vouchers = (lastRes?.data.eligibleVouchers ?? []) as {
-        voucherCode: string
-        rewardType: string
-      }[]
-      const tierVoucher = vouchers.find(
-        (v) =>
-          v.rewardType === "percentage_discount" ||
-          v.rewardType === "free_purchase_cap"
-      )
-      assert(tierVoucher, `${label} must have an eligible tier voucher`)
-      return tierVoucher.voucherCode
+      return true
     }
 
-    const silverVoucherCode = await completeSevenBills(
-      silverCust.id,
-      1100,
-      "Silver"
-    )
-    const goldVoucherCode = await completeSevenBills(goldCust.id, 1600, "Gold")
-    const platVoucherCode = await completeSevenBills(
-      platCust.id,
-      2200,
-      "Platinum"
-    )
+    await completeSevenBills(silverCust.id, 1100, "Silver")
+    await completeSevenBills(goldCust.id, 1600, "Gold")
+    await completeSevenBills(platCust.id, 2200, "Platinum")
 
-    // Verify QR scan surfaces the unlocked reward for staff during billing
+    // Verify QR scan surfaces 9th-purchase reward eligibility for staff during billing
     const qrWithReward = await fetch(`${BASE_URL}/api/admin/stamps/validate`, {
       method: "POST",
       headers: staffHeaders,
@@ -489,20 +472,18 @@ async function main() {
     })
     const qrWithRewardData = await qrWithReward.json()
     assert(
-      qrWithRewardData.eligibleVouchers?.some(
-        (v: { voucherCode: string }) => v.voucherCode === silverVoucherCode
-      ),
-      "QR scan must display unlocked Silver voucher during billing"
+      qrWithRewardData.isEligibleForNinthReward === true,
+      "QR scan must surface 9th-purchase reward eligibility at 8/8"
     )
     console.log(
-      "4. [PASS] Automatic 8-badge completion & unlocked reward detection during billing verified"
+      "4. [PASS] Automatic 8-badge outer completion & 9th-purchase reward eligibility detection verified"
     )
 
-    // 5. Reward NOT Applied on Bill -> Voucher Remains Available & Progress Stays 8/8
+    // 5. Reward NOT Applied on Bill -> Progress Stays 8/8 & 9th-Purchase Reward Remains Eligible
     const skipRewardBill = await postBill({
       customerId: silverCust.id,
       originalAmountInr: 1200,
-      itemDescription: "Saving reward for later",
+      itemDescription: "Saving 9th-purchase reward for later",
       bypassDuplicateCooldown: true,
     })
     assert(
@@ -510,22 +491,20 @@ async function main() {
         skipRewardBill.data.rewardRedeemed === false &&
         skipRewardBill.data.cycleResetApplied === false &&
         skipRewardBill.data.currentStamps === 8 &&
-        (skipRewardBill.data.eligibleVouchers as { voucherCode: string }[]).some(
-          (v) => v.voucherCode === silverVoucherCode
-        ),
-      "Skipping reward on bill must preserve voucher and NOT reset 8/8 progress"
+        skipRewardBill.data.isEligibleForNinthReward === true,
+      "Skipping 9th-purchase reward on bill must preserve eligibility and NOT reset 8/8 progress"
     )
     console.log(
-      "5. [PASS] Unapplied reward remains available & badge progress preserved at 8/8"
+      "5. [PASS] Unapplied 9th-purchase reward remains eligible & badge progress preserved at 8/8"
     )
 
-    // 6. Automatic Reward Application & Atomic Redemption on Bill Confirmation
-    // Silver: ₹1,200 -> ₹600 discount, ₹600 payable
+    // 6. Atomic 9th-Purchase Reward Redemption on Bill Confirmation
+    // Silver: ₹1,200 -> ₹300 free purchase credit, ₹900 payable
     const silverRedeemBill = await postBill({
       customerId: silverCust.id,
       originalAmountInr: 1200,
-      itemDescription: "Silver Reward Kurta Set",
-      applyVoucherCode: silverVoucherCode,
+      itemDescription: "Silver 9th Purchase Kurta Set",
+      applyNinthPurchaseReward: true,
       bypassDuplicateCooldown: true,
     })
     assert(
@@ -534,17 +513,17 @@ async function main() {
         silverRedeemBill.data.cycleResetApplied === true &&
         silverRedeemBill.data.currentStamps === 0 &&
         silverRedeemBill.data.bill?.originalAmountInr === 1200 &&
-        silverRedeemBill.data.bill?.discountAmountInr === 600 &&
-        silverRedeemBill.data.bill?.finalPayableAmountInr === 600,
-      `Silver reward bill mismatch: ${JSON.stringify(silverRedeemBill)}`
+        silverRedeemBill.data.bill?.discountAmountInr === 300 &&
+        silverRedeemBill.data.bill?.finalPayableAmountInr === 900,
+      `Silver 9th-purchase reward bill mismatch: ${JSON.stringify(silverRedeemBill)}`
     )
 
     // Gold: ₹1,000 -> ₹800 cap, ₹200 payable
     const goldRedeemBill = await postBill({
       customerId: goldCust.id,
       originalAmountInr: 1000,
-      itemDescription: "Gold Reward Tunic",
-      applyVoucherCode: goldVoucherCode,
+      itemDescription: "Gold 9th Purchase Tunic",
+      applyNinthPurchaseReward: true,
       bypassDuplicateCooldown: true,
     })
     assert(
@@ -555,30 +534,30 @@ async function main() {
         goldRedeemBill.data.bill?.originalAmountInr === 1000 &&
         goldRedeemBill.data.bill?.discountAmountInr === 800 &&
         goldRedeemBill.data.bill?.finalPayableAmountInr === 200,
-      `Gold reward bill mismatch: ${JSON.stringify(goldRedeemBill)}`
+      `Gold 9th-purchase reward bill mismatch: ${JSON.stringify(goldRedeemBill)}`
     )
 
-    // Platinum: Concurrent double-redemption race on same voucher -> exactly one 201 & one 409!
+    // Platinum: Concurrent double-redemption race on 9th-purchase reward -> exactly one 201 & one 409!
     const [platRaceA, platRaceB] = await Promise.all([
       postBill({
         customerId: platCust.id,
         originalAmountInr: 1200,
-        itemDescription: "Platinum Reward Blazer",
-        applyVoucherCode: platVoucherCode,
+        itemDescription: "Platinum 9th Purchase Blazer",
+        applyNinthPurchaseReward: true,
         bypassDuplicateCooldown: true,
       }),
       postBill({
         customerId: platCust.id,
         originalAmountInr: 1200,
-        itemDescription: "Platinum Reward Blazer (Concurrent)",
-        applyVoucherCode: platVoucherCode,
+        itemDescription: "Platinum 9th Purchase Blazer (Concurrent)",
+        applyNinthPurchaseReward: true,
         bypassDuplicateCooldown: true,
       }),
     ])
     const raceStatuses = [platRaceA.status, platRaceB.status].sort()
     assert(
       raceStatuses[0] === 201 && raceStatuses[1] === 409,
-      `Concurrent redemption must yield [201, 409], got ${JSON.stringify(raceStatuses)}`
+      `Concurrent 9th-purchase redemption must yield [201, 409], got ${JSON.stringify(raceStatuses)}`
     )
     const platWinner = platRaceA.status === 201 ? platRaceA.data : platRaceB.data
     assert(
@@ -588,10 +567,10 @@ async function main() {
         platWinner.bill?.originalAmountInr === 1200 &&
         platWinner.bill?.discountAmountInr === 1000 &&
         platWinner.bill?.finalPayableAmountInr === 200,
-      `Platinum reward bill mismatch: ${JSON.stringify(platWinner)}`
+      `Platinum 9th-purchase reward bill mismatch: ${JSON.stringify(platWinner)}`
     )
     console.log(
-      "6. [PASS] Silver (50%), Gold (₹800 cap), Platinum (₹1,000 cap) atomic billing redemption, cycle reset, & concurrency safety verified"
+      "6. [PASS] Silver (₹300 cap), Gold (₹800 cap), Platinum (₹1,000 cap) atomic 9th-purchase redemption, cycle reset, & concurrency safety verified"
     )
 
     // 7. Next Qualifying Purchase After Reset Earns Badge 1/8 of Cycle 2 + History Preserved

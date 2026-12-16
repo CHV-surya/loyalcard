@@ -8,6 +8,7 @@ import {
   rewardRedemptions,
   rewardVouchers,
   stampTransactions,
+  storeBills,
   storeSettings,
 } from "@/db/schema"
 import { requireApiRoles } from "@/lib/server-auth"
@@ -30,6 +31,12 @@ import {
   ensureMembershipTierDefaults,
   membershipService,
 } from "@/server/services/membership.service"
+import { partitionCurrentCycleBadges } from "@/lib/badge-expiry"
+import {
+  badgeExpiryService,
+  createCustomerBillLookup,
+} from "@/server/services/badge-expiry.service"
+import { membershipInactivityService } from "@/server/services/membership-inactivity.service"
 import type {
   CustomerLoyaltyCard,
   CustomerReward,
@@ -57,9 +64,18 @@ export async function GET(request: Request) {
 
   try {
     const db = getDb()
+    // Automatically evaluate 6-month inactivity using authoritative DB transaction dates
+    // (opening the app NEVER resets inactivity or extends membership).
+    const activitySync =
+      await membershipInactivityService.evaluateAndSyncForCustomer({
+        customerId: profile.id,
+        dbOrTx: db,
+      })
+
     const [
       membershipRows,
       stamps,
+      bills,
       activeDefs,
       vouchers,
       redemptions,
@@ -77,6 +93,11 @@ export async function GET(request: Request) {
         .from(stampTransactions)
         .where(eq(stampTransactions.customerId, profile.id))
         .orderBy(desc(stampTransactions.issuedAt)),
+      db
+        .select()
+        .from(storeBills)
+        .where(eq(storeBills.customerId, profile.id))
+        .orderBy(desc(storeBills.billedAt)),
       db
         .select()
         .from(rewardDefinitions)
@@ -106,6 +127,9 @@ export async function GET(request: Request) {
     const membership = membershipRows[0]
     const settings = settingsRows[0]
     const tierCode = normalizeTierCode(membership?.tier ?? profile.tier)
+    const membershipStatus =
+      activitySync?.membershipStatus ?? membership?.status ?? "active"
+    const isMembershipActive = membershipStatus === "active"
     const tierConfig =
       tierMap.get(tierCode) ?? (await membershipService.getTierConfig(tierCode, db))
     const storeTitle = settings?.storeTitle ?? "MANHAR Shopping Mall"
@@ -118,59 +142,130 @@ export async function GET(request: Request) {
         ? "discount"
         : "capped_credit"
 
-    const birthdayBenefit = evaluateBirthdayBenefitWindow({
+    const rawBirthdayBenefit = evaluateBirthdayBenefitWindow({
       birthdayIso: profile.birthday,
       tier: tierCode,
       timeZone: storeTimezone,
       benefitMode: birthdayBenefitMode,
       redeemedYears: bdayRedemptions.map((r) => r.birthdayYear),
     })
+    const birthdayBenefit = isMembershipActive
+      ? rawBirthdayBenefit
+      : {
+          ...rawBirthdayBenefit,
+          isEligibleNow: false,
+          statusMessage:
+            "Membership is currently inactive due to 6+ months without qualifying activity. Birthday benefits require an active membership.",
+        }
 
     const memberPrivileges = buildMemberPrivilegesList(
       Array.from(tierMap.values()),
       manharDiscountPercent
     )
     const completionRewardTitle = tierConfig.rewardTitle
+    const rewardCreditAmountInr =
+      tierConfig.rewardMaxValueInr ??
+      (tierCode === "platinum" ? 1000 : tierCode === "gold" ? 800 : 300)
 
     const stampsRequired =
       membership?.stampsPerCard ?? tierConfig.badgesRequired ?? 8
-    const stampsCollected = Math.min(
-      stampsRequired,
-      membership?.currentStamps ?? 0
-    )
+    const currentCycle = membership?.currentCycleNumber ?? 1
+    const now = new Date()
+
+    // Enforce individual 1-calendar-year badge expiry server-side (Asia/Kolkata)
+    const evaluatedCycle = partitionCurrentCycleBadges({
+      stamps,
+      currentCycleNumber: currentCycle,
+      stampsPerCard: stampsRequired,
+      now,
+      timeZone: storeTimezone,
+    })
+
+    if (
+      membership &&
+      evaluatedCycle.totalCycleCount > 0 &&
+      membership.currentStamps !== evaluatedCycle.activeCount
+    ) {
+      await badgeExpiryService.computeAndSyncActiveStampsForCustomer({
+        customerId: profile.id,
+        membership: {
+          id: membership.id,
+          currentStamps: membership.currentStamps,
+          stampsPerCard: stampsRequired,
+          currentCycleNumber: currentCycle,
+        },
+        now,
+        timeZone: storeTimezone,
+        dbOrTx: db,
+      })
+    }
+
+    const stampsCollected =
+      evaluatedCycle.totalCycleCount > 0
+        ? evaluatedCycle.activeCount
+        : Math.min(stampsRequired, membership?.currentStamps ?? 0)
+    const expiredStampsCount = evaluatedCycle.expiredCount
     const remainingStamps = Math.max(0, stampsRequired - stampsCollected)
     const progressPercent = Math.round((stampsCollected / stampsRequired) * 100)
-    const currentCycle = membership?.currentCycleNumber ?? 1
+    const isEligibleForNinthReward =
+      isMembershipActive && stampsCollected >= stampsRequired
 
-    // Current cycle stamps in chronological order for stamp slot labels
-    const currentCycleStamps = [...stamps]
-      .filter((s) => s.cycleNumber === currentCycle && s.status !== "rejected")
-      .reverse()
-
-    const slotLogs: { date: string; note: string; invoiceNumber?: string }[] = []
-    for (const txn of currentCycleStamps) {
-      for (let i = 0; i < Math.max(1, txn.stampsIssued); i += 1) {
-        slotLogs.push({
-          date: formatStampShortDate(toIsoDate(txn.issuedAt)),
-          note: txn.purchaseNote ?? "Flagship Boutique Visit",
-          invoiceNumber: txn.invoiceNumber ?? undefined,
-        })
-      }
-    }
+    // Build customer-scoped badge -> actual store_bills lookup (never exposes another customer's bill)
+    const billLookup = createCustomerBillLookup(profile.id, bills, storeTimezone)
 
     const stampSlots: LoyaltyStamp[] = Array.from(
       { length: stampsRequired },
       (_, idx) => {
         const position = idx + 1
-        const earned = position <= stampsCollected
-        if (!earned) return { position, earned: false }
-        const log = slotLogs[idx]
+        const activeEntry = evaluatedCycle.activeBadges[idx]
+        if (activeEntry) {
+          const billSummary = billLookup.findForStamp(activeEntry.item)
+          return {
+            position,
+            earned: true,
+            stampTransactionId: activeEntry.item.id,
+            date: formatStampShortDate(activeEntry.earnedDateIso),
+            earnedDateIso: activeEntry.earnedDateIso,
+            expiryDateIso: activeEntry.expiryDateIso,
+            isExpired: false,
+            cycleNumber: activeEntry.item.cycleNumber,
+            note: activeEntry.item.purchaseNote ?? undefined,
+            invoiceNumber:
+              billSummary?.billCode ?? activeEntry.item.invoiceNumber ?? undefined,
+            billSummary,
+          }
+        }
+        // Fallback only when no stamp rows exist in cycle (legacy seed)
+        if (evaluatedCycle.totalCycleCount === 0 && position <= stampsCollected) {
+          return {
+            position,
+            earned: true,
+            date: "Earned",
+            isExpired: false,
+            billSummary: null,
+          }
+        }
+        // Unearned position — never attach a bill
+        return { position, earned: false }
+      }
+    )
+
+    const expiredBadges: LoyaltyStamp[] = evaluatedCycle.expiredBadges.map(
+      (entry, idx) => {
+        const billSummary = billLookup.findForStamp(entry.item)
         return {
-          position,
+          position: idx + 1,
           earned: true,
-          date: log?.date ?? "Earned",
-          note: log?.note ?? "Flagship Boutique Visit",
-          invoiceNumber: log?.invoiceNumber,
+          stampTransactionId: entry.item.id,
+          date: formatStampShortDate(entry.earnedDateIso),
+          earnedDateIso: entry.earnedDateIso,
+          expiryDateIso: entry.expiryDateIso,
+          isExpired: true,
+          cycleNumber: entry.item.cycleNumber,
+          note: entry.item.purchaseNote ?? undefined,
+          invoiceNumber:
+            billSummary?.billCode ?? entry.item.invoiceNumber ?? undefined,
+          billSummary,
         }
       }
     )
@@ -178,18 +273,37 @@ export async function GET(request: Request) {
     const loyaltyCard: CustomerLoyaltyCard = {
       membershipId: membership?.membershipCode ?? profile.membershipCode,
       qrPayload: membership?.qrPayload ?? profile.qrPayload,
-      programName: `${tierConfig.displayName} Membership · MANHAR`,
+      programName: isMembershipActive
+        ? `${tierConfig.displayName} Membership · MANHAR`
+        : "MANHAR Shopping Mall · Standard Customer Card",
       customerName: profile.fullName,
       tier: dbTierToUi(tierCode),
+      membershipStatus,
+      isMembershipActive,
+      lastQualifyingActivityIso:
+        activitySync?.evaluation.lastActivityDateIso ?? null,
+      expiryCutoffDateIso:
+        activitySync?.evaluation.expiryCutoffDateIso ?? null,
+      inactivatedAtIso: activitySync?.inactivatedAt
+        ? activitySync.inactivatedAt.toISOString()
+        : null,
+      inactivityReason: !isMembershipActive
+        ? activitySync?.evaluation.reason ??
+          "Membership inactive due to more than 6 calendar months without qualifying activity."
+        : null,
       membershipTier: tierConfig,
       stampsCollected,
       stampsRequired,
       remainingStamps,
       progressPercent,
       rewardGoalTitle: completionRewardTitle,
-      rewardGoalSummary: `Collect ${stampsRequired} badges (min purchase ₹${tierConfig.minQualifyingPurchaseInr.toLocaleString("en-IN")}) to unlock ${completionRewardTitle}.`,
+      rewardGoalSummary: `Complete ${stampsRequired} qualifying purchases (min ₹${tierConfig.minQualifyingPurchaseInr.toLocaleString("en-IN")}) to unlock ${completionRewardTitle} on your 9th purchase.`,
+      rewardCreditAmountInr,
       isCompleted: remainingStamps === 0,
+      isEligibleForNinthReward,
       memberSince: formatIsoDate(profile.registrationDate),
+      expiredStampsCount,
+      expiredBadges,
       stamps: stampSlots,
     }
 

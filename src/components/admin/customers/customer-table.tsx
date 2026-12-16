@@ -10,6 +10,7 @@ import {
   ChevronLeft,
   ChevronRight,
   Eye,
+  MessageCircle,
   MoreHorizontal,
   Pencil,
   Trash2,
@@ -48,6 +49,10 @@ export type SortDirection = "asc" | "desc"
 interface CustomerTableProps {
   customers: Customer[]
   totalUnfilteredCount: number
+  selectedIds: Set<string>
+  onToggleSelect: (customerId: string) => void
+  onToggleSelectAllVisible: (visibleIds: string[], selectAll: boolean) => void
+  onWhatsAppCustomer: (customer: Customer) => void
   sortField: CustomerSortField
   sortDirection: SortDirection
   currentPage: number
@@ -115,6 +120,10 @@ function SortableHeader({
 export function CustomerTable({
   customers,
   totalUnfilteredCount,
+  selectedIds,
+  onToggleSelect,
+  onToggleSelectAllVisible,
+  onWhatsAppCustomer,
   sortField,
   sortDirection,
   currentPage,
@@ -135,6 +144,22 @@ export function CustomerTable({
   const paginated = customers.slice(startIndex, startIndex + pageSize)
   const rangeStart = customers.length === 0 ? 0 : startIndex + 1
   const rangeEnd = Math.min(startIndex + pageSize, customers.length)
+
+  const filteredIds = React.useMemo(
+    () => customers.map((c) => c.id),
+    [customers]
+  )
+  const allFilteredSelected =
+    filteredIds.length > 0 && filteredIds.every((id) => selectedIds.has(id))
+  const someFilteredSelected =
+    !allFilteredSelected && filteredIds.some((id) => selectedIds.has(id))
+  const selectAllRef = React.useRef<HTMLInputElement>(null)
+
+  React.useEffect(() => {
+    if (selectAllRef.current) {
+      selectAllRef.current.indeterminate = someFilteredSelected
+    }
+  }, [someFilteredSelected])
 
   if (customers.length === 0) {
     return (
@@ -169,10 +194,22 @@ export function CustomerTable({
     <div className="overflow-hidden rounded-2xl border border-[#E5DFCF] bg-white shadow-vastra-sm">
       {/* Desktop & Tablet Data Table */}
       <div className="hidden overflow-x-auto md:block">
-        <table className="w-full min-w-[1040px] text-left text-sm">
+        <table className="w-full min-w-[1120px] text-left text-sm">
           <thead>
             <tr className="border-b border-[#E5DFCF] bg-[#FDFBF7]">
-              <th className="py-3.5 pl-5 pr-3">
+              <th className="w-10 py-3.5 pl-4 pr-1 text-center">
+                <input
+                  ref={selectAllRef}
+                  type="checkbox"
+                  checked={allFilteredSelected}
+                  onChange={(e) =>
+                    onToggleSelectAllVisible(filteredIds, e.target.checked)
+                  }
+                  aria-label="Select all customers"
+                  className="size-4 cursor-pointer rounded border-[#C8C0AE] accent-[#063D2E]"
+                />
+              </th>
+              <th className="py-3.5 pl-2 pr-3">
                 <SortableHeader
                   label="Customer"
                   field="fullName"
@@ -232,6 +269,9 @@ export function CustomerTable({
               <th className="px-3 py-3.5 text-[11px] font-semibold tracking-wider text-[#5B6662] uppercase">
                 Status
               </th>
+              <th className="px-2 py-3.5 text-center text-[11px] font-semibold tracking-wider text-[#5B6662] uppercase">
+                WhatsApp
+              </th>
               <th className="py-3.5 pl-2 pr-5 text-right text-[11px] font-semibold tracking-wider text-[#5B6662] uppercase">
                 Actions
               </th>
@@ -242,13 +282,29 @@ export function CustomerTable({
             {paginated.map((customer) => {
               const badge = STATUS_BADGE[customer.status]
               const profileHref = `${ROUTES.admin.customers}/${customer.id}`
+              const isSelected = selectedIds.has(customer.id)
               return (
                 <tr
                   key={customer.id}
                   onClick={() => router.push(profileHref)}
-                  className="group cursor-pointer transition-colors hover:bg-[#FDFBF7]"
+                  className={cn(
+                    "group cursor-pointer transition-colors hover:bg-[#FDFBF7]",
+                    isSelected && "bg-[#E7F3EE]/45"
+                  )}
                 >
-                  <td className="py-3.5 pl-5 pr-3">
+                  <td
+                    className="w-10 py-3.5 pl-4 pr-1 text-center"
+                    onClick={(e) => e.stopPropagation()}
+                  >
+                    <input
+                      type="checkbox"
+                      checked={isSelected}
+                      onChange={() => onToggleSelect(customer.id)}
+                      aria-label={`Select ${customer.fullName}`}
+                      className="size-4 cursor-pointer rounded border-[#C8C0AE] accent-[#063D2E]"
+                    />
+                  </td>
+                  <td className="py-3.5 pl-2 pr-3">
                     <div className="flex items-center gap-3">
                       <Avatar size="sm" className="size-9 shrink-0">
                         <AvatarFallback className="bg-[#063D2E] text-xs font-semibold text-[#D9AD52]">
@@ -323,7 +379,28 @@ export function CustomerTable({
                   </td>
 
                   <td className="px-3 py-3.5 whitespace-nowrap">
-                    <StatusBadge tone={badge.tone}>{badge.label}</StatusBadge>
+                    <StatusBadge tone={badge.tone}>
+                      {customer.isMembershipActive === false
+                        ? "Inactive (6m+)"
+                        : badge.label}
+                    </StatusBadge>
+                  </td>
+
+                  <td
+                    className="px-2 py-3.5 text-center"
+                    onClick={(e) => e.stopPropagation()}
+                  >
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="icon-sm"
+                      onClick={() => onWhatsAppCustomer(customer)}
+                      aria-label={`Message ${customer.fullName} on WhatsApp`}
+                      title={`Message ${customer.fullName} on WhatsApp`}
+                      className="rounded-xl text-[#128C7E] hover:bg-[#128C7E]/12 hover:text-[#0E7468]"
+                    >
+                      <MessageCircle className="size-4.5" />
+                    </Button>
                   </td>
 
                   <td
@@ -384,28 +461,57 @@ export function CustomerTable({
         {paginated.map((customer) => {
           const badge = STATUS_BADGE[customer.status]
           const profileHref = `${ROUTES.admin.customers}/${customer.id}`
+          const isSelected = selectedIds.has(customer.id)
           return (
-            <div key={customer.id} className="space-y-3 p-4">
+            <div
+              key={customer.id}
+              className={cn("space-y-3 p-4", isSelected && "bg-[#E7F3EE]/40")}
+            >
               <div className="flex items-start justify-between gap-3">
-                <Link
-                  href={profileHref}
-                  className="flex min-w-0 items-center gap-3"
-                >
-                  <Avatar size="sm" className="size-10 shrink-0">
-                    <AvatarFallback className="bg-[#063D2E] text-xs font-semibold text-[#D9AD52]">
-                      {getCustomerInitials(customer.fullName)}
-                    </AvatarFallback>
-                  </Avatar>
-                  <div className="min-w-0">
-                    <p className="truncate font-semibold text-[#1C2321]">
-                      {customer.fullName}
-                    </p>
-                    <p className="font-mono text-xs text-[#063D2E]">
-                      {customer.customerId}
-                    </p>
-                  </div>
-                </Link>
-                <StatusBadge tone={badge.tone}>{badge.label}</StatusBadge>
+                <div className="flex min-w-0 items-center gap-2.5">
+                  <input
+                    type="checkbox"
+                    checked={isSelected}
+                    onChange={() => onToggleSelect(customer.id)}
+                    aria-label={`Select ${customer.fullName}`}
+                    className="size-4 shrink-0 cursor-pointer rounded border-[#C8C0AE] accent-[#063D2E]"
+                  />
+                  <Link
+                    href={profileHref}
+                    className="flex min-w-0 items-center gap-3"
+                  >
+                    <Avatar size="sm" className="size-10 shrink-0">
+                      <AvatarFallback className="bg-[#063D2E] text-xs font-semibold text-[#D9AD52]">
+                        {getCustomerInitials(customer.fullName)}
+                      </AvatarFallback>
+                    </Avatar>
+                    <div className="min-w-0">
+                      <p className="truncate font-semibold text-[#1C2321]">
+                        {customer.fullName}
+                      </p>
+                      <p className="font-mono text-xs text-[#063D2E]">
+                        {customer.customerId}
+                      </p>
+                    </div>
+                  </Link>
+                </div>
+                <div className="flex shrink-0 items-center gap-1.5">
+                  <StatusBadge tone={badge.tone}>
+                    {customer.isMembershipActive === false
+                      ? "Inactive"
+                      : badge.label}
+                  </StatusBadge>
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="icon-xs"
+                    onClick={() => onWhatsAppCustomer(customer)}
+                    aria-label={`Message ${customer.fullName} on WhatsApp`}
+                    className="rounded-lg text-[#128C7E] hover:bg-[#128C7E]/12"
+                  >
+                    <MessageCircle className="size-4" />
+                  </Button>
+                </div>
               </div>
 
               <div className="grid grid-cols-2 gap-2 rounded-xl bg-[#FDFBF7] p-3 text-xs">

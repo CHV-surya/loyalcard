@@ -28,6 +28,7 @@ export interface StoreBillRecord {
   regularItemsAmountInr: number
   offerItemsAmountInr: number
   manharOfferDiscountInr: number
+  offerItemDiscountInr: number
   itemDescription?: string
   appliedVoucherCode?: string
   appliedRewardName?: string
@@ -42,6 +43,7 @@ export interface StoreBillRecord {
   discountAmountInr: number
   totalSavedInr: number
   finalPayableAmountInr: number
+  isExchangePurchase: boolean
   badgeEarned: boolean
   staffName: string
   staffRole: "admin" | "staff"
@@ -56,9 +58,12 @@ export interface ConfirmBillInput {
   offerItemsAmountInr?: number
   originalAmountInr?: number
   manharOfferDiscountInr?: number
+  offerItemDiscountInr?: number
   itemDescription?: string
   applyVoucherCode?: string
+  applyNinthPurchaseReward?: boolean
   applyBirthdayBenefit?: boolean
+  isExchangePurchase?: boolean
   source?: "qr_scan" | "manual_lookup"
   idempotencyKey?: string
   bypassDuplicateCooldown?: boolean
@@ -77,6 +82,8 @@ export type ConfirmBillResult =
       mintedVoucherCodes: string[]
       currentStamps: number
       stampsPerCard: number
+      isEligibleForNinthReward?: boolean
+      isMembershipActive?: boolean
       eligibleVouchers: EligibleVoucherSummary[]
       birthdayBenefit?: BirthdayBenefitEligibility
       idempotentReplay: boolean
@@ -91,6 +98,9 @@ export type ConfirmBillResult =
         | "DISCOUNT_EXCEEDS_BILL"
         | "CANNOT_COMBINE_OFFER_DISCOUNT_AND_VOUCHER"
         | "DUPLICATE_RECENT"
+        | "MEMBERSHIP_INACTIVE"
+        | "NINTH_REWARD_NOT_ELIGIBLE"
+        | "NINTH_REWARD_ALREADY_REDEEMED"
         | "VOUCHER_NOT_FOUND"
         | "VOUCHER_ALREADY_REDEEMED"
         | "VOUCHER_EXPIRED"

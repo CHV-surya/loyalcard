@@ -184,7 +184,9 @@ export function ManharDiscountPaymentPanel() {
         <p className="text-xs text-[#5B6662]">
           Counter staff enter the MANHAR Offer Discount manually per bill (no
           fixed percentage). Membership discount is automatically calculated as
-          Silver 50%, Gold 80%, or Platinum 100% of that offer discount.
+          Silver 50%, Gold 80%, or Platinum 100% of the MANHAR Offer Discount
+          only (Offer Discount on offer products is excluded from membership
+          discount calculation).
         </p>
       </div>
 
@@ -218,10 +220,10 @@ export function ManharDiscountPaymentPanel() {
                 className="h-10 w-full rounded-xl border border-[#E5DFCF] bg-white px-3 text-sm text-[#1C2321] focus:border-[#063D2E] focus:outline-none"
               >
                 <option value="capped_credit">
-                  Capped Bill Credit (Default · Gold ₹500 / Platinum ₹700)
+                  Capped Bill Credit (Default · Silver ₹300 / Gold ₹500 / Platinum ₹700)
                 </option>
                 <option value="discount">
-                  Direct Birthday Discount (Gold ₹500 / Platinum ₹700)
+                  Direct Birthday Discount (Silver ₹300 / Gold ₹500 / Platinum ₹700)
                 </option>
               </select>
             </div>
@@ -257,8 +259,8 @@ export function ManharDiscountPaymentPanel() {
                   {silverSample.totalSavedInr} · Pay: ₹
                   {silverSample.finalPayableInr.toLocaleString("en-IN")}
                 </p>
-                <p className="mt-0.5 text-[10px] text-[#7A847F]">
-                  No birthday benefit (window: birthday + prev 2 days)
+                <p className="mt-0.5 text-[10px] text-[#063D2E]">
+                  + ₹300 birthday benefit (birthday &amp; prev 2 days)
                 </p>
               </div>
               <div className="rounded-xl border border-[#D9AD52]/50 bg-white p-3">

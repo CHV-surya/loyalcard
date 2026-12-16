@@ -1,0 +1,1 @@
+ALTER TABLE "store_bills" ADD COLUMN "is_exchange_purchase" boolean DEFAULT false NOT NULL;

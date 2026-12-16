@@ -46,11 +46,17 @@ export default function CustomerHomePage() {
         <span
           className={cn(
             "inline-flex shrink-0 items-center gap-1 rounded-full border px-2.5 py-1 text-[11px] font-semibold",
-            getTierBadgeStyle(loyaltyCard.tier).badgeClass
+            loyaltyCard.isMembershipActive !== false
+              ? getTierBadgeStyle(loyaltyCard.tier).badgeClass
+              : "border-[#D8D0BE] bg-[#EFEADE] text-[#5B6662]"
           )}
         >
           <Sparkles className="size-3" />
-          <span>{loyaltyCard.tier} Member</span>
+          <span>
+            {loyaltyCard.isMembershipActive !== false
+              ? `${loyaltyCard.tier} Member`
+              : "Standard Card"}
+          </span>
         </span>
       </section>
 
@@ -82,6 +88,7 @@ export default function CustomerHomePage() {
       {/* 3. Member Privileges (Silver, Gold, Platinum Comparison + Upgrade Links) */}
       <MemberPrivilegesSection
         currentTier={loyaltyCard.tier}
+        isMembershipActive={loyaltyCard.isMembershipActive !== false}
         privileges={memberPrivileges}
       />
 

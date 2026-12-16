@@ -106,7 +106,11 @@ export function BirthdayBenefitCard({
                 <span>Redeemed {benefit.birthdayYear}</span>
               ) : (
                 <span>
-                  {benefit.tier === "platinum" ? "1-Month Window" : "7-Day Window"}
+                  {benefit.tier === "platinum"
+                    ? "1-Month Window"
+                    : benefit.tier === "gold"
+                      ? "7-Day Window"
+                      : "3-Day Window"}
                 </span>
               )}
             </StatusBadge>

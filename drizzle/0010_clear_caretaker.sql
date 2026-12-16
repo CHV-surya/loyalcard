@@ -1,0 +1,2 @@
+ALTER TABLE "store_bills" ADD COLUMN "offer_item_discount_inr" numeric(12, 2) DEFAULT '0.00' NOT NULL;--> statement-breakpoint
+ALTER TABLE "store_bills" ADD CONSTRAINT "store_bills_offer_item_discount_non_negative" CHECK ("store_bills"."offer_item_discount_inr" >= 0);

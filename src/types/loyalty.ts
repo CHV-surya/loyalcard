@@ -1,11 +1,34 @@
 import type { MembershipTierConfig, MembershipTierLabel } from "@/types/membership"
 
+export interface BadgeBillSummary {
+  billId: string
+  billCode: string
+  purchaseDate: string // YYYY-MM-DD (Asia/Kolkata)
+  purchaseTime: string
+  regularItemsAmountInr: number
+  manharOfferDiscountInr: number
+  offerItemsAmountInr: number
+  offerItemDiscountInr: number
+  membershipDiscountInr: number
+  totalBillInr: number
+  totalSavedInr: number
+  finalPayableAmountInr: number
+  membershipTier?: string
+  birthdayBenefitAmountInr?: number
+}
+
 export interface LoyaltyStamp {
   position: number
   earned: boolean
+  stampTransactionId?: string
   date?: string
+  earnedDateIso?: string // YYYY-MM-DD
+  expiryDateIso?: string // YYYY-MM-DD
+  isExpired?: boolean
+  cycleNumber?: number
   note?: string
   invoiceNumber?: string
+  billSummary?: BadgeBillSummary | null
 }
 
 export interface CustomerLoyaltyCard {
@@ -14,6 +37,12 @@ export interface CustomerLoyaltyCard {
   programName: string
   customerName: string
   tier: MembershipTierLabel
+  membershipStatus: "active" | "inactive" | "suspended" | "archived"
+  isMembershipActive: boolean
+  lastQualifyingActivityIso?: string | null
+  expiryCutoffDateIso?: string | null
+  inactivatedAtIso?: string | null
+  inactivityReason?: string | null
   membershipTier?: MembershipTierConfig
   stampsCollected: number
   stampsRequired: number
@@ -21,8 +50,12 @@ export interface CustomerLoyaltyCard {
   progressPercent: number
   rewardGoalTitle: string
   rewardGoalSummary: string
+  rewardCreditAmountInr: number
   isCompleted: boolean
+  isEligibleForNinthReward: boolean
   memberSince: string
+  expiredStampsCount?: number
+  expiredBadges?: LoyaltyStamp[]
   stamps: LoyaltyStamp[]
 }
 

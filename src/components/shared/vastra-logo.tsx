@@ -92,7 +92,7 @@ export function VastraLogo({
           </span>
           {showTagline && (
             <span className={cn("mt-1 uppercase font-medium", taglineSize, taglineColor)}>
-              {BRAND.tagline}
+              {BRAND.subtitle}
             </span>
           )}
         </div>

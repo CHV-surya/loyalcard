@@ -71,6 +71,12 @@ export const storeBills = pgTable(
     })
       .notNull()
       .default("0.00"),
+    offerItemDiscountInr: numeric("offer_item_discount_inr", {
+      precision: 12,
+      scale: 2,
+    })
+      .notNull()
+      .default("0.00"),
     itemDescription: varchar("item_description", { length: 255 }),
     appliedVoucherId: uuid("applied_voucher_id").references(
       () => rewardVouchers.id,
@@ -137,6 +143,9 @@ export const storeBills = pgTable(
       precision: 12,
       scale: 2,
     }).notNull(),
+    isExchangePurchase: boolean("is_exchange_purchase")
+      .notNull()
+      .default(false),
     badgeEarned: boolean("badge_earned").notNull().default(false),
     stampTransactionId: uuid("stamp_transaction_id").references(
       () => stampTransactions.id,
@@ -168,13 +177,14 @@ export const storeBills = pgTable(
     check("store_bills_regular_items_non_negative", sql`${table.regularItemsAmountInr} >= 0`),
     check("store_bills_offer_items_non_negative", sql`${table.offerItemsAmountInr} >= 0`),
     check("store_bills_manhar_offer_discount_non_negative", sql`${table.manharOfferDiscountInr} >= 0`),
+    check("store_bills_offer_item_discount_non_negative", sql`${table.offerItemDiscountInr} >= 0`),
     check("store_bills_discount_non_negative", sql`${table.discountAmountInr} >= 0`),
     check("store_bills_payable_non_negative", sql`${table.finalPayableAmountInr} >= 0`),
   ]
 )
 
 /**
- * 26. Birthday Benefit Redemptions (Gold ₹500 / Platinum ₹700 counter bill benefit)
+ * 26. Birthday Benefit Redemptions (Silver ₹300 / Gold ₹500 / Platinum ₹700 counter bill benefit)
  * Strictly enforced UNIQUE(customer_id, birthday_year) so a patron can NEVER redeem
  * their annual birthday benefit more than once per birthday year.
  */

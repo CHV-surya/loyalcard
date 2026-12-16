@@ -1,5 +1,6 @@
 export const BRAND = {
   name: "MANHAR",
+  subtitle: "Shopping Mall",
   tagline: "MANHAR Shopping Mall",
   storeTitle: "MANHAR Shopping Mall",
   storeLocation: "Flagship Boutique, Indiranagar, Bengaluru",

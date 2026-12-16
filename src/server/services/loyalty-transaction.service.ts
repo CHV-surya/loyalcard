@@ -20,6 +20,9 @@ import {
   isQualifyingPurchase,
   normalizeTierCode,
 } from "@/lib/membership-rules"
+import { computeBadgeExpiryDateIso } from "@/lib/badge-expiry"
+import { DEFAULT_STORE_TIMEZONE } from "@/lib/manhar-benefits"
+import { badgeExpiryService } from "@/server/services/badge-expiry.service"
 import {
   ensureMembershipTierDefaults,
   membershipService,
@@ -88,12 +91,14 @@ export async function mintEligibleVouchersInTx(
     }
     notifyCustomer: boolean
     createdNotificationIds?: string[]
+    includeTierCompletionRewards?: boolean
   }
 ): Promise<(typeof rewardVouchers.$inferSelect)[]> {
   const tierCode = normalizeTierCode(params.membership.tier)
   const tierMap = await ensureMembershipTierDefaults(tx)
   const tierConfig =
     tierMap.get(tierCode) ?? DEFAULT_MEMBERSHIP_TIER_CONFIGS[tierCode]
+  const includeTierRewards = params.includeTierCompletionRewards ?? true
 
   const activeRewards = await tx
     .select()
@@ -102,8 +107,9 @@ export async function mintEligibleVouchersInTx(
 
   const eligibleDefs = activeRewards.filter((r) => {
     // Only evaluate general rewards (membershipTierCode IS NULL) or rewards belonging to this customer's tier
-    if (r.membershipTierCode && r.membershipTierCode !== tierCode) {
-      return false
+    if (r.membershipTierCode) {
+      if (!includeTierRewards) return false
+      if (r.membershipTierCode !== tierCode) return false
     }
     return params.membership.currentStamps >= r.requiredStamps
   })
@@ -259,6 +265,8 @@ export const loyaltyTransactionService = {
         .limit(1)
 
       const cooldownSeconds = settings?.duplicateStampCooldownSeconds ?? 45
+      const storeTimezone = settings?.storeTimezone || DEFAULT_STORE_TIMEZONE
+      const now = new Date()
 
       // 3. Locate & row-lock membership (accepts either customerProfile UUID or VST-XXXX code)
       const isUuid =
@@ -332,11 +340,27 @@ export const loyaltyTransactionService = {
         }
       }
 
+      // 3d. Enforce individual 1-calendar-year badge expiry under row lock
+      const badgeSync =
+        await badgeExpiryService.computeAndSyncActiveStampsForCustomer({
+          customerId: customer.id,
+          membership: {
+            id: membership.id,
+            currentStamps: membership.currentStamps,
+            stampsPerCard: effectiveBadgesRequired,
+            currentCycleNumber: membership.currentCycleNumber,
+          },
+          now,
+          timeZone: storeTimezone,
+          dbOrTx: tx,
+        })
+      const activeCurrentStamps = badgeSync.activeStamps
+
       // 4. Enforce badge cap
-      if (membership.currentStamps >= effectiveBadgesRequired) {
+      if (activeCurrentStamps >= effectiveBadgesRequired) {
         throw new LoyaltyServiceError(
           "CARD_ALREADY_FULL",
-          `${customer.fullName} already has ${membership.currentStamps}/${effectiveBadgesRequired} badges and unlocked ${completionRewardTitle}. Redeem their voucher in Admin Rewards to start a new cycle.`
+          `${customer.fullName} already has ${activeCurrentStamps}/${effectiveBadgesRequired} badges and unlocked ${completionRewardTitle}. Redeem their voucher in Admin Rewards to start a new cycle.`
         )
       }
 
@@ -368,12 +392,13 @@ export const loyaltyTransactionService = {
         }
       }
 
-      const previousStamps = membership.currentStamps
+      const previousStamps = activeCurrentStamps
       // Exactly one badge per qualifying purchase
       const stampsDelta = Math.min(1, effectiveBadgesRequired - previousStamps)
       const newStamps = previousStamps + stampsDelta
       const cardCompleted = newStamps >= effectiveBadgesRequired
       const transactionCode = buildTransactionCode()
+      const badgeExpiryDateIso = computeBadgeExpiryDateIso(now, storeTimezone)
       const invoiceNumber =
         params.invoiceNumber?.trim() ||
         `INV-${new Date().getUTCFullYear().toString().slice(-2)}-${transactionCode.slice(-4)}`
@@ -411,6 +436,8 @@ export const loyaltyTransactionService = {
             ? completionRewardTitle
             : null,
           idempotencyKey: params.idempotencyKey ?? null,
+          issuedAt: now,
+          expiryDate: badgeExpiryDateIso,
         })
         .returning()
 

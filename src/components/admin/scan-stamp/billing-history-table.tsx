@@ -18,7 +18,7 @@ interface BillingHistoryTableProps {
   isLoading?: boolean
 }
 
-type BillFilter = "all" | "badge_earned" | "reward_applied" | "no_badge"
+type BillFilter = "all" | "badge_earned" | "reward_applied" | "exchange" | "no_badge"
 
 export function BillingHistoryTable({
   bills,
@@ -32,7 +32,11 @@ export function BillingHistoryTable({
     return bills.filter((bill) => {
       if (filter === "badge_earned" && !bill.badgeEarned) return false
       if (filter === "reward_applied" && !bill.appliedVoucherCode) return false
-      if (filter === "no_badge" && (bill.badgeEarned || bill.appliedVoucherCode))
+      if (filter === "exchange" && !bill.isExchangePurchase) return false
+      if (
+        filter === "no_badge" &&
+        (bill.badgeEarned || bill.appliedVoucherCode || bill.isExchangePurchase)
+      )
         return false
 
       if (!q) return true
@@ -59,8 +63,12 @@ export function BillingHistoryTable({
       label: `Reward Applied (${bills.filter((b) => Boolean(b.appliedVoucherCode)).length})`,
     },
     {
+      key: "exchange",
+      label: `Exchange (${bills.filter((b) => b.isExchangePurchase).length})`,
+    },
+    {
       key: "no_badge",
-      label: `Below Threshold (${bills.filter((b) => !b.badgeEarned && !b.appliedVoucherCode).length})`,
+      label: `Below Threshold (${bills.filter((b) => !b.badgeEarned && !b.appliedVoucherCode && !b.isExchangePurchase).length})`,
     },
   ]
 
@@ -207,19 +215,22 @@ export function BillingHistoryTable({
                             {formatCurrencyInr(bill.discountAmountInr)}
                           </span>
                           <p className="truncate text-[10px] text-[#5B6662] tabular-nums">
-                            {bill.manharOfferDiscountInr > 0
-                              ? `Offer ₹${bill.manharOfferDiscountInr} + Member ₹${bill.manharMemberDiscountInr}`
-                              : bill.manharMemberDiscountInr > 0
+                            {[
+                              bill.manharOfferDiscountInr > 0
+                                ? `MANHAR ₹${bill.manharOfferDiscountInr}`
+                                : null,
+                              bill.manharMemberDiscountInr > 0
                                 ? `Member ₹${bill.manharMemberDiscountInr}`
-                                : ""}
-                            {(bill.manharOfferDiscountInr > 0 ||
-                              bill.manharMemberDiscountInr > 0) &&
-                            bill.birthdayBenefitAmountInr > 0
-                              ? " + "
-                              : ""}
-                            {bill.birthdayBenefitAmountInr > 0
-                              ? `Birthday ₹${bill.birthdayBenefitAmountInr}`
-                              : ""}
+                                : null,
+                              bill.offerItemDiscountInr > 0
+                                ? `Offer ₹${bill.offerItemDiscountInr}`
+                                : null,
+                              bill.birthdayBenefitAmountInr > 0
+                                ? `Birthday ₹${bill.birthdayBenefitAmountInr}`
+                                : null,
+                            ]
+                              .filter(Boolean)
+                              .join(" + ")}
                           </p>
                         </div>
                       ) : (
@@ -232,7 +243,9 @@ export function BillingHistoryTable({
                     </td>
 
                     <td className="px-3 py-3 text-center">
-                      {bill.badgeEarned ? (
+                      {bill.isExchangePurchase ? (
+                        <StatusBadge tone="neutral">Exchange · No Badge</StatusBadge>
+                      ) : bill.badgeEarned ? (
                         <StatusBadge tone="success">
                           <Sparkles className="size-3" />
                           <span>+1 Badge</span>

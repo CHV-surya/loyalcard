@@ -17,6 +17,8 @@ export interface MembershipUpgradeRequestDto {
   currentTierLabel: MembershipTierLabel
   requestedTier: MembershipTierCode
   requestedTierLabel: MembershipTierLabel
+  newMembershipFeeInr: number
+  existingFeePaidInr: number
   amountInr: number
   status: UpgradeRequestStatus
   paymentMethod: string

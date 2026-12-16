@@ -26,6 +26,8 @@ import { cn } from "@/lib/utils"
 
 interface MemberPrivilegesSectionProps {
   currentTier: MembershipTierLabel
+  isMembershipActive?: boolean
+  existingFeePaidInr?: number
   privileges?: MemberPrivilegeCardData[]
 }
 
@@ -61,6 +63,8 @@ const TIER_CARD_THEMES = {
 
 export function MemberPrivilegesSection({
   currentTier,
+  isMembershipActive = true,
+  existingFeePaidInr,
   privileges,
 }: MemberPrivilegesSectionProps) {
   const currentCode = normalizeTierCode(currentTier)
@@ -68,6 +72,10 @@ export function MemberPrivilegesSection({
     privileges && privileges.length > 0
       ? privileges
       : buildMemberPrivilegesList(undefined)
+  const currentPlanFee =
+    existingFeePaidInr ??
+    list.find((p) => p.tierCode === currentCode)?.membershipFeeInr ??
+    250
 
   return (
     <section className="space-y-3" aria-label="Member Privileges">
@@ -100,11 +108,11 @@ export function MemberPrivilegesSection({
       <div className="space-y-3">
         {list.map((plan) => {
           const theme = TIER_CARD_THEMES[plan.tierCode]
-          const isCurrent = plan.tierCode === currentCode
-          const canUpgrade = isValidUpgradeTransition(
-            currentCode,
-            plan.tierCode
-          )
+          const isCurrent = isMembershipActive && plan.tierCode === currentCode
+          const canUpgrade =
+            isMembershipActive &&
+            isValidUpgradeTransition(currentCode, plan.tierCode)
+          const upgradeDiff = Math.max(0, plan.membershipFeeInr - currentPlanFee)
 
           return (
             <div
@@ -193,14 +201,14 @@ export function MemberPrivilegesSection({
                       ? `₹${plan.birthdayBenefitInr.toLocaleString("en-IN")} (1-month window)`
                       : plan.tierCode === "gold"
                         ? `₹${plan.birthdayBenefitInr.toLocaleString("en-IN")} (7-day window)`
-                        : "No birthday benefit"}
+                        : `₹${plan.birthdayBenefitInr.toLocaleString("en-IN")} (3-day window)`}
                   </span>
                 </div>
 
                 <div className="flex items-center justify-between gap-2">
                   <span className={cn("inline-flex items-center gap-1.5", theme.muted)}>
                     <Gift className="size-3.5 shrink-0" />
-                    <span>{plan.badgesRequired}-Badge Reward</span>
+                    <span>9th-Purchase Reward</span>
                   </span>
                   <span className="text-right font-semibold">
                     {plan.eightBadgeRewardTitle}
@@ -208,7 +216,7 @@ export function MemberPrivilegesSection({
                 </div>
               </div>
 
-              {/* Upgrade CTA (Only for strictly higher tiers) */}
+              {/* Upgrade CTA (Only for strictly higher tiers — shows difference payable) */}
               {canUpgrade && (
                 <div className={cn("mt-3 border-t pt-3", theme.divider)}>
                   <Link
@@ -224,8 +232,8 @@ export function MemberPrivilegesSection({
                     )}
                   >
                     <span>
-                      Upgrade to {plan.displayName} (₹
-                      {plan.membershipFeeInr.toLocaleString("en-IN")})
+                      Upgrade to {plan.displayName} (Pay ₹
+                      {upgradeDiff.toLocaleString("en-IN")} diff)
                     </span>
                     <ArrowUpRight className="size-3.5" />
                   </Link>

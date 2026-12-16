@@ -20,7 +20,9 @@
     "membership:verify": "tsx src/db/verify-membership.ts",
     "billing:verify": "tsx src/db/verify-billing.ts",
     "push:verify": "tsx --conditions=react-server src/db/verify-push.ts",
-    "enhancements:verify": "tsx src/db/verify-enhancements.ts"
+    "enhancements:verify": "tsx src/db/verify-enhancements.ts",
+    "phase10:verify": "tsx src/db/verify-phase10.ts",
+    "badges:verify": "tsx src/db/verify-badge-expiry.ts"
   },
   "dependencies": {
     "@aws-sdk/client-s3": "^3.1189.0",

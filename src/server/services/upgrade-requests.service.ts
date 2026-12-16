@@ -15,6 +15,7 @@ import {
 import {
   buildMemberPrivilegesList,
   buildUpgradeWhatsAppUrl,
+  calculateUpgradePricing,
   DEFAULT_MANHAR_DISCOUNT_PERCENT,
   getAvailableUpgradeTiers,
   isValidUpgradeTransition,
@@ -25,6 +26,7 @@ import {
   tierCodeToLabel,
 } from "@/lib/membership-rules"
 import { ensureMembershipTierDefaults } from "@/server/services/membership.service"
+import { membershipInactivityService } from "@/server/services/membership-inactivity.service"
 import { pushNotificationService } from "@/server/services/push-notification.service"
 import type { MembershipTierCode } from "@/types/membership"
 import type { MembershipUpgradeRequestDto } from "@/types/upgrade"
@@ -54,6 +56,17 @@ function mapUpgradeRequestRow(
   const currentTier = normalizeTierCode(row.currentTier)
   const requestedTier = normalizeTierCode(row.requestedTier)
   const amountInr = Number(row.amountInr)
+  const storedNewFee = Number(row.newMembershipFeeInr ?? 0)
+  const storedExistingPaid = Number(row.existingFeePaidInr ?? 0)
+  const newMembershipFeeInr =
+    storedNewFee > 0
+      ? storedNewFee
+      : DEFAULT_MEMBERSHIP_TIER_CONFIGS[requestedTier].membershipFeeInr
+  const existingFeePaidInr =
+    storedNewFee > 0
+      ? storedExistingPaid
+      : Math.max(0, newMembershipFeeInr - amountInr)
+
   return {
     id: row.id,
     requestCode: row.requestCode,
@@ -66,6 +79,8 @@ function mapUpgradeRequestRow(
     currentTierLabel: tierCodeToLabel(currentTier),
     requestedTier,
     requestedTierLabel: tierCodeToLabel(requestedTier),
+    newMembershipFeeInr,
+    existingFeePaidInr,
     amountInr,
     status: row.status as "pending" | "approved" | "rejected",
     paymentMethod: row.paymentMethod,
@@ -81,6 +96,8 @@ function mapUpgradeRequestRow(
       currentTier,
       requestedTier,
       amountInr,
+      newMembershipFeeInr,
+      existingFeePaidInr,
       paymentDateFormatted: formatPaymentDateIst(row.createdAt),
       requestCode: row.requestCode,
     }),
@@ -91,6 +108,7 @@ export class UpgradeRequestError extends Error {
   constructor(
     public readonly code:
       | "CUSTOMER_NOT_FOUND"
+      | "MEMBERSHIP_INACTIVE"
       | "INVALID_UPGRADE_TIER"
       | "DUPLICATE_PENDING_REQUEST"
       | "REQUEST_NOT_FOUND"
@@ -135,9 +153,18 @@ export const upgradeRequestsService = {
       )
     }
 
+    // Automatically evaluate 6-month inactivity before returning upgrade options
+    const activitySync =
+      await membershipInactivityService.evaluateAndSyncForCustomer({
+        customerId,
+        dbOrTx: db,
+      })
+
     const membership = membershipRows[0]
     const settings = settingsRows[0]
     const currentTier = normalizeTierCode(membership.tier)
+    const membershipStatus = activitySync?.membershipStatus ?? membership.status
+    const isMembershipActive = membershipStatus === "active"
     const manharDiscountPercent = settings
       ? Number(settings.manharDiscountPercent)
       : DEFAULT_MANHAR_DISCOUNT_PERCENT
@@ -146,20 +173,47 @@ export const upgradeRequestsService = {
     const phonepeQrImageUrl = settings?.phonepeQrImageUrl ?? null
 
     const tierConfigs = Array.from(tierMap.values())
+    const currentConfig =
+      tierMap.get(currentTier) ?? DEFAULT_MEMBERSHIP_TIER_CONFIGS[currentTier]
+    const existingFeePaidInr =
+      membership.membershipFeeInr !== null &&
+      membership.membershipFeeInr !== undefined
+        ? Number(membership.membershipFeeInr)
+        : currentConfig.membershipFeeInr
+
     const allPrivileges = buildMemberPrivilegesList(
       tierConfigs,
       manharDiscountPercent
     )
-    const availableUpgradeCodes = getAvailableUpgradeTiers(currentTier)
-    const availableUpgrades = allPrivileges.filter((p) =>
-      availableUpgradeCodes.includes(p.tierCode)
-    )
+    const availableUpgradeCodes = isMembershipActive
+      ? getAvailableUpgradeTiers(currentTier)
+      : []
+    const availableUpgrades = allPrivileges
+      .filter((p) => availableUpgradeCodes.includes(p.tierCode))
+      .map((plan) => {
+        const pricing = calculateUpgradePricing({
+          currentTier,
+          requestedTier: plan.tierCode,
+          existingFeePaidInr,
+          newMembershipFeeInr: plan.membershipFeeInr,
+        })
+        return {
+          ...plan,
+          existingFeePaidInr: pricing.existingFeePaidInr,
+          existingPaymentAdjustmentInr: pricing.existingPaymentAdjustmentInr,
+          upgradePayableInr: pricing.finalUpgradeAmountPayableInr,
+        }
+      })
 
     return {
       customerName: profile.fullName,
       membershipCode: membership.membershipCode,
       currentTier,
       currentTierLabel: tierCodeToLabel(currentTier),
+      membershipStatus,
+      isMembershipActive,
+      inactivityReason: activitySync?.evaluation.reason ?? null,
+      existingFeePaidInr,
       manharDiscountPercent,
       phonepeQrImageUrl,
       adminWhatsappNumber,
@@ -205,6 +259,19 @@ export const upgradeRequestsService = {
         )
       }
 
+      const activitySync =
+        await membershipInactivityService.evaluateAndSyncForCustomer({
+          customerId: customer.id,
+          dbOrTx: tx,
+        })
+
+      if (activitySync && !activitySync.isMembershipActive) {
+        throw new UpgradeRequestError(
+          "MEMBERSHIP_INACTIVE",
+          "Your membership is currently inactive due to more than 6 months without qualifying activity. Please contact MANHAR Store Admin for reactivation assistance."
+        )
+      }
+
       const currentTier = normalizeTierCode(membership.tier)
       const requestedTier = normalizeTierCode(params.requestedTier)
 
@@ -235,9 +302,33 @@ export const upgradeRequestsService = {
       }
 
       const tierMap = await ensureMembershipTierDefaults(tx)
+      const currentConfig =
+        tierMap.get(currentTier) ?? DEFAULT_MEMBERSHIP_TIER_CONFIGS[currentTier]
       const targetConfig =
         tierMap.get(requestedTier) ??
         DEFAULT_MEMBERSHIP_TIER_CONFIGS[requestedTier]
+
+      // Authoritative server-side upgrade difference:
+      // Upgrade Amount = New Membership Fee - Actual Recorded Existing Fee Paid
+      const existingFeePaidInr =
+        membership.membershipFeeInr !== null &&
+        membership.membershipFeeInr !== undefined
+          ? Number(membership.membershipFeeInr)
+          : currentConfig.membershipFeeInr
+
+      const pricing = calculateUpgradePricing({
+        currentTier,
+        requestedTier,
+        existingFeePaidInr,
+        newMembershipFeeInr: targetConfig.membershipFeeInr,
+      })
+
+      if (pricing.finalUpgradeAmountPayableInr <= 0) {
+        throw new UpgradeRequestError(
+          "INVALID_UPGRADE_TIER",
+          `Recorded membership fee paid (₹${pricing.existingFeePaidInr}) already covers ${targetConfig.displayName} (₹${pricing.newMembershipFeeInr}). Please contact MANHAR Store Admin.`
+        )
+      }
 
       const [settings] = await tx
         .select()
@@ -259,7 +350,9 @@ export const upgradeRequestsService = {
           customerPhoneSnapshot: customer.phone,
           currentTier,
           requestedTier,
-          amountInr: targetConfig.membershipFeeInr.toFixed(2),
+          newMembershipFeeInr: pricing.newMembershipFeeInr.toFixed(2),
+          existingFeePaidInr: pricing.existingFeePaidInr.toFixed(2),
+          amountInr: pricing.finalUpgradeAmountPayableInr.toFixed(2),
           status: "pending",
           paymentMethod: "phonepe_upi_qr",
           customerNote: params.customerNote?.trim() || null,
@@ -382,6 +475,7 @@ export const upgradeRequestsService = {
             membershipFeeInr: targetConfig.membershipFeeInr.toFixed(2),
             stampsPerCard: targetConfig.badgesRequired,
             tierAssignedAt: now,
+            lastQualifyingActivityAt: now,
             tierAssignedByUserId: params.adminUserId,
             updatedAt: now,
           })

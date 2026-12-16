@@ -42,6 +42,7 @@ export const customerGenderEnum = pgEnum("customer_gender", [
 
 export const membershipStatusEnum = pgEnum("membership_status", [
   "active",
+  "inactive",
   "suspended",
   "archived",
 ])

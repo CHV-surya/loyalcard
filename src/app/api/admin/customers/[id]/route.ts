@@ -23,6 +23,8 @@ import {
   ensureMembershipTierDefaults,
   membershipService,
 } from "@/server/services/membership.service"
+import { badgeExpiryService } from "@/server/services/badge-expiry.service"
+import { membershipInactivityService } from "@/server/services/membership-inactivity.service"
 
 const UUID_REGEX =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
@@ -86,6 +88,41 @@ export async function GET(
     }
 
     const db = getDb()
+    const activitySync =
+      await membershipInactivityService.evaluateAndSyncForCustomer({
+        customerId: profile.id,
+        dbOrTx: db,
+      })
+
+    const syncedMembership = profile.loyaltyMembership
+      ? {
+          ...profile.loyaltyMembership,
+          status:
+            activitySync?.membershipStatus ?? profile.loyaltyMembership.status,
+          lastQualifyingActivityAt:
+            activitySync?.lastQualifyingActivityAt ??
+            profile.loyaltyMembership.lastQualifyingActivityAt,
+          inactivatedAt:
+            activitySync?.inactivatedAt ??
+            profile.loyaltyMembership.inactivatedAt,
+        }
+      : profile.loyaltyMembership
+
+    if (syncedMembership) {
+      const badgeSync =
+        await badgeExpiryService.computeAndSyncActiveStampsForCustomer({
+          customerId: profile.id,
+          membership: {
+            id: syncedMembership.id,
+            currentStamps: syncedMembership.currentStamps,
+            stampsPerCard: syncedMembership.stampsPerCard,
+            currentCycleNumber: syncedMembership.currentCycleNumber,
+          },
+          dbOrTx: db,
+        })
+      syncedMembership.currentStamps = badgeSync.activeStamps
+    }
+
     const [tierMap, stamps, vouchers, redemptions, assignments, bills] =
       await Promise.all([
         ensureMembershipTierDefaults(db),
@@ -120,7 +157,7 @@ export async function GET(
     return NextResponse.json({
       customer: mapCustomerToDto({
         profile,
-        membership: profile.loyaltyMembership,
+        membership: syncedMembership,
         stamps,
         vouchers,
         redemptions,

@@ -25,6 +25,7 @@ import {
 } from "@/lib/membership-rules"
 import { mapCustomerToDto, uiGenderToDb } from "@/server/mappers"
 import { ensureMembershipTierDefaults } from "@/server/services/membership.service"
+import { membershipInactivityService } from "@/server/services/membership-inactivity.service"
 
 const createCustomerBodySchema = z.object({
   fullName: z
@@ -59,6 +60,7 @@ export async function GET(request: Request) {
   if (!guard.ok) return guard.response
 
   try {
+    await membershipInactivityService.sweepInactiveMemberships()
     const url = new URL(request.url)
     const search = (url.searchParams.get("search") || "").trim().toLowerCase()
     const statusFilter = (url.searchParams.get("status") || "").trim().toLowerCase()

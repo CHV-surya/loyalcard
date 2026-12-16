@@ -252,8 +252,14 @@ export function UpgradeRequestsPanel() {
                         </span>
                       </div>
                     </td>
-                    <td className="px-3 py-3 text-right font-semibold text-[#063D2E] tabular-nums">
-                      {formatCurrencyInr(req.amountInr)}
+                    <td className="px-3 py-3 text-right tabular-nums">
+                      <p className="font-semibold text-[#063D2E]">
+                        {formatCurrencyInr(req.amountInr)}
+                      </p>
+                      <p className="text-[10px] text-[#7A847F]">
+                        New ₹{req.newMembershipFeeInr} − Paid ₹
+                        {req.existingFeePaidInr}
+                      </p>
                     </td>
                     <td className="px-3 py-3">
                       {req.status === "pending" ? (

@@ -1,6 +1,7 @@
 import { sql } from "drizzle-orm"
 import {
   check,
+  date,
   index,
   integer,
   numeric,
@@ -75,6 +76,7 @@ export const stampTransactions = pgTable(
     issuedAt: timestamp("issued_at", { withTimezone: true })
       .defaultNow()
       .notNull(),
+    expiryDate: date("expiry_date", { mode: "string" }),
   },
   (table) => [
     uniqueIndex("stamp_transactions_code_uidx").on(table.transactionCode),

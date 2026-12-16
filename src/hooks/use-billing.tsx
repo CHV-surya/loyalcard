@@ -96,6 +96,9 @@ export function useBilling() {
           ok: true
           customer: Customer
           eligibleVouchers: EligibleVoucherSummary[]
+          isMembershipActive: boolean
+          isEligibleForNinthReward: boolean
+          inactivityReason: string | null
           manharDiscountPercent: number
           birthdayBenefit?: BirthdayBenefitEligibility
           secondsSinceLastStamp: number | null
@@ -112,6 +115,9 @@ export function useBilling() {
         const data = (await res.json().catch(() => null)) as {
           customer?: Customer
           eligibleVouchers?: EligibleVoucherSummary[]
+          isMembershipActive?: boolean
+          isEligibleForNinthReward?: boolean
+          inactivityReason?: string | null
           manharDiscountPercent?: number
           birthdayBenefit?: BirthdayBenefitEligibility
           secondsSinceLastStamp?: number | null
@@ -128,6 +134,9 @@ export function useBilling() {
           ok: true,
           customer: data.customer,
           eligibleVouchers: data.eligibleVouchers ?? [],
+          isMembershipActive: data.isMembershipActive !== false,
+          isEligibleForNinthReward: Boolean(data.isEligibleForNinthReward),
+          inactivityReason: data.inactivityReason ?? null,
           manharDiscountPercent: data.manharDiscountPercent ?? 10,
           birthdayBenefit: data.birthdayBenefit,
           secondsSinceLastStamp: data.secondsSinceLastStamp ?? null,
@@ -159,9 +168,12 @@ export function useBilling() {
             offerItemsAmountInr: input.offerItemsAmountInr,
             originalAmountInr: input.originalAmountInr,
             manharOfferDiscountInr: input.manharOfferDiscountInr,
+            offerItemDiscountInr: input.offerItemDiscountInr,
             itemDescription: input.itemDescription,
             applyVoucherCode: input.applyVoucherCode,
+            applyNinthPurchaseReward: input.applyNinthPurchaseReward,
             applyBirthdayBenefit: input.applyBirthdayBenefit,
+            isExchangePurchase: input.isExchangePurchase,
             source: input.source ?? "qr_scan",
             bypassDuplicateCooldown: input.bypassDuplicateCooldown,
             idempotencyKey,

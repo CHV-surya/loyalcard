@@ -284,6 +284,7 @@ export const membershipService = {
           currentStamps: safeCurrentStamps,
           membershipFeeInr: nextConfig.membershipFeeInr.toFixed(2),
           tierAssignedAt: now,
+          lastQualifyingActivityAt: now,
           tierAssignedByUserId: params.assignedByUserId,
           updatedAt: now,
         })

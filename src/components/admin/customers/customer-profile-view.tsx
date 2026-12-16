@@ -28,6 +28,8 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
 import { SurfaceCard } from "@/components/shared/surface-card"
 import { StatusBadge } from "@/components/shared/status-badge"
 import { EmptyState } from "@/components/shared/empty-state"
+import { VastraModal } from "@/components/shared/vastra-modal"
+import { BadgeBillSummaryCard } from "@/components/shared/badge-bill-summary-card"
 import { CustomerFormModal } from "@/components/admin/customers/customer-form-modal"
 import { DeleteCustomerModal } from "@/components/admin/customers/delete-customer-modal"
 import { useCustomers } from "@/hooks/use-customers"
@@ -43,7 +45,11 @@ import {
 } from "@/lib/membership-rules"
 import { ROUTES } from "@/constants/routes"
 import { vastraToast } from "@/lib/toast"
-import type { CustomerActivityType, CustomerStatus } from "@/types/customer"
+import type {
+  CustomerActivityType,
+  CustomerStatus,
+  StampTransaction as CustomerStampItem,
+} from "@/types/customer"
 import { cn } from "@/lib/utils"
 
 interface CustomerProfileViewProps {
@@ -75,6 +81,11 @@ export function CustomerProfileView({ customerId }: CustomerProfileViewProps) {
 
   const [editOpen, setEditOpen] = React.useState(false)
   const [deleteOpen, setDeleteOpen] = React.useState(false)
+  const [badgeStatusFilter, setBadgeStatusFilter] = React.useState<
+    "all" | "active" | "expired"
+  >("all")
+  const [inspectedBadge, setInspectedBadge] =
+    React.useState<CustomerStampItem | null>(null)
 
   if (isLoading && !customer) {
     return (
@@ -417,10 +428,15 @@ export function CustomerProfileView({ customerId }: CustomerProfileViewProps) {
           {/* 4 Loyalty Metric Tiles */}
           <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
             <div className="rounded-xl border border-[#EFEADE] bg-[#FDFBF7] p-3.5">
-              <p className="text-[11px] text-[#5B6662]">Current Stamps</p>
+              <p className="text-[11px] text-[#5B6662]">Active Badges</p>
               <p className="mt-1 font-serif text-2xl font-semibold text-[#063D2E] tabular-nums">
                 {customer.currentStamps}/{customer.stampsPerCard}
               </p>
+              {(customer.expiredStampsCount ?? 0) > 0 && (
+                <p className="mt-0.5 text-[10px] font-medium text-amber-800">
+                  {customer.expiredStampsCount} expired in current cycle
+                </p>
+              )}
             </div>
             <div className="rounded-xl border border-[#EFEADE] bg-[#FDFBF7] p-3.5">
               <p className="text-[11px] text-[#5B6662]">Lifetime Stamps</p>
@@ -442,22 +458,32 @@ export function CustomerProfileView({ customerId }: CustomerProfileViewProps) {
             </div>
           </div>
 
-          {/* Visual Stamp Card Progress */}
+          {/* Visual 9-Position Card Progress (8 Outer Badges + 9th Reward) */}
           <div className="space-y-3 rounded-2xl border border-[#E5DFCF] bg-[#FDFBF7] p-4">
+            {customer.isMembershipActive === false && (
+              <div className="rounded-xl border border-amber-400/60 bg-amber-50 px-3 py-2 text-[11px] font-medium text-amber-950">
+                Membership Inactive (6+ calendar months without qualifying
+                activity). Previous tier ({customer.tier}) and full history are
+                preserved.
+              </div>
+            )}
+
             <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
               <span className="font-semibold text-[#1C2321]">
-                Current Reward Progress
+                9-Position Loyalty Progress (8 Outer + 9th Reward)
               </span>
               <span className="font-medium text-[#063D2E]">
-                {remainingStamps === 0
-                  ? "Card complete — reward ready!"
-                  : `${remainingStamps} more ${
-                      remainingStamps === 1 ? "stamp" : "stamps"
-                    } to complete card`}
+                {customer.isMembershipActive === false
+                  ? "Inactive · Benefits paused"
+                  : remainingStamps === 0
+                    ? `9th-purchase ${customer.membershipTier?.rewardTitle ?? "reward"} ready!`
+                    : `${remainingStamps} more qualifying ${
+                        remainingStamps === 1 ? "purchase" : "purchases"
+                      } for 9th-purchase reward`}
               </span>
             </div>
 
-            <div className="grid grid-cols-8 gap-2">
+            <div className="grid grid-cols-9 gap-1.5 sm:gap-2">
               {Array.from(
                 { length: customer.stampsPerCard },
                 (_, idx) => idx + 1
@@ -467,17 +493,28 @@ export function CustomerProfileView({ customerId }: CustomerProfileViewProps) {
                   <div
                     key={slot}
                     className={cn(
-                      "flex aspect-square items-center justify-center rounded-xl border text-xs font-semibold",
+                      "flex aspect-square items-center justify-center rounded-full border text-xs font-semibold",
                       earned
                         ? "border-[#063D2E] bg-[#063D2E] text-[#D9AD52]"
                         : "border-dashed border-[#D8D0BE] bg-white text-[#8A928E]"
                     )}
-                    title={earned ? `Stamp ${slot} earned` : `Stamp ${slot} pending`}
+                    title={earned ? `Badge ${slot} earned` : `Badge ${slot} pending`}
                   >
                     {earned ? <Check className="size-4" strokeWidth={2.5} /> : slot}
                   </div>
                 )
               })}
+              <div
+                className={cn(
+                  "flex aspect-square items-center justify-center rounded-full border-2 text-xs font-bold",
+                  customer.isEligibleForNinthReward
+                    ? "border-[#D9AD52] bg-[#D9AD52] text-[#022B20]"
+                    : "border-dashed border-[#D9AD52] bg-[#F3E8CE]/60 text-[#8B6418]"
+                )}
+                title={`9th Purchase Reward: ${customer.membershipTier?.rewardTitle ?? "Free Credit"}`}
+              >
+                <Gift className="size-4" />
+              </div>
             </div>
 
             <div className="h-1.5 w-full overflow-hidden rounded-full bg-[#E5DFCF]">
@@ -657,7 +694,11 @@ export function CustomerProfileView({ customerId }: CustomerProfileViewProps) {
                           {formatCurrencyInr(b.finalPayableAmountInr)}
                         </td>
                         <td className="px-3 py-3 text-center">
-                          {b.badgeEarned ? (
+                          {b.isExchangePurchase ? (
+                            <StatusBadge tone="neutral">
+                              Exchange · No Badge
+                            </StatusBadge>
+                          ) : b.badgeEarned ? (
                             <StatusBadge tone="success">+1 Badge</StatusBadge>
                           ) : b.appliedVoucherCode ? (
                             <StatusBadge tone="gold">Redeemed</StatusBadge>
@@ -729,52 +770,181 @@ export function CustomerProfileView({ customerId }: CustomerProfileViewProps) {
             )}
           </TabsContent>
 
-          {/* Stamp Collection History */}
-          <TabsContent value="stamps">
+          {/* Stamp / Badge Collection History with Active & Expired Inspection */}
+          <TabsContent value="stamps" className="space-y-3">
             {customer.stampHistory.length === 0 ? (
               <EmptyState
                 compact
                 icon={<Stamp className="size-5" />}
-                title="No stamp transactions yet"
-                description="Every stamp credited to this patron's card will be logged here."
+                title="No badge transactions yet"
+                description="Every badge credited to this patron's card — along with earned date, 1-year expiry date, and associated bill — will be logged here."
               />
             ) : (
-              <div className="overflow-x-auto">
-                <table className="w-full min-w-[560px] text-left text-sm">
-                  <thead>
-                    <tr className="border-b border-[#E5DFCF] text-[11px] font-semibold tracking-wider text-[#5B6662] uppercase">
-                      <th className="pb-2.5 pr-3">Date</th>
-                      <th className="px-3 pb-2.5">Reason</th>
-                      <th className="px-3 pb-2.5">Associate</th>
-                      <th className="px-3 pb-2.5 text-center">Stamps</th>
-                      <th className="pb-2.5 pl-3 text-right">Card Balance</th>
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-[#EFEADE]">
-                    {customer.stampHistory.map((st) => (
-                      <tr key={st.id} className="hover:bg-[#FDFBF7]">
-                        <td className="py-3 pr-3 whitespace-nowrap text-xs text-[#5B6662]">
-                          {formatIsoDate(st.date)}
-                        </td>
-                        <td className="px-3 py-3 text-xs font-medium text-[#1C2321]">
-                          {st.reason}
-                        </td>
-                        <td className="px-3 py-3 text-xs text-[#5B6662]">
-                          {st.staffName}
-                        </td>
-                        <td className="px-3 py-3 text-center">
-                          <StatusBadge tone="success">
-                            +{st.stampsDelta}
-                          </StatusBadge>
-                        </td>
-                        <td className="py-3 pl-3 text-right text-xs font-semibold text-[#063D2E] tabular-nums">
-                          {st.balanceAfter} / {customer.stampsPerCard}
-                        </td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
+              <>
+                {(() => {
+                  const activeCount = customer.stampHistory.filter(
+                    (st) => st.isCurrentCycle !== false && !st.isExpired
+                  ).length
+                  const expiredCount = customer.stampHistory.filter(
+                    (st) => Boolean(st.isExpired)
+                  ).length
+                  const filteredStamps = customer.stampHistory.filter((st) => {
+                    if (badgeStatusFilter === "active") {
+                      return st.isCurrentCycle !== false && !st.isExpired
+                    }
+                    if (badgeStatusFilter === "expired") {
+                      return Boolean(st.isExpired)
+                    }
+                    return true
+                  })
+
+                  return (
+                    <>
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <div className="flex flex-wrap gap-1.5">
+                          {(
+                            [
+                              {
+                                key: "all",
+                                label: `All Badges (${customer.stampHistory.length})`,
+                              },
+                              {
+                                key: "active",
+                                label: `Active (${activeCount})`,
+                              },
+                              {
+                                key: "expired",
+                                label: `Expired (${expiredCount})`,
+                              },
+                            ] as const
+                          ).map((chip) => (
+                            <button
+                              key={chip.key}
+                              type="button"
+                              onClick={() => setBadgeStatusFilter(chip.key)}
+                              className={cn(
+                                "cursor-pointer rounded-full border px-3 py-1 text-xs font-medium transition-colors",
+                                badgeStatusFilter === chip.key
+                                  ? "border-[#063D2E] bg-[#063D2E] text-[#F8F5EC]"
+                                  : "border-[#E5DFCF] bg-[#FDFBF7] text-[#5B6662] hover:border-[#063D2E]/40 hover:text-[#1C2321]"
+                              )}
+                            >
+                              {chip.label}
+                            </button>
+                          ))}
+                        </div>
+                        <span className="text-[11px] text-[#7A847F]">
+                          Each badge is valid for 1 calendar year (Asia/Kolkata)
+                        </span>
+                      </div>
+
+                      {filteredStamps.length === 0 ? (
+                        <EmptyState
+                          compact
+                          icon={<Stamp className="size-5" />}
+                          title={`No ${badgeStatusFilter} badges`}
+                          description="Switch the filter above to inspect other badge records."
+                        />
+                      ) : (
+                        <div className="overflow-x-auto">
+                          <table className="w-full min-w-[720px] text-left text-sm">
+                            <thead>
+                              <tr className="border-b border-[#E5DFCF] text-[11px] font-semibold tracking-wider text-[#5B6662] uppercase">
+                                <th className="pb-2.5 pr-3">Earned Date</th>
+                                <th className="px-3 pb-2.5">Expiry Date</th>
+                                <th className="px-3 pb-2.5">Status</th>
+                                <th className="px-3 pb-2.5">Associated Bill</th>
+                                <th className="px-3 pb-2.5">Associate</th>
+                                <th className="px-3 pb-2.5 text-center">
+                                  Cycle
+                                </th>
+                                <th className="pb-2.5 pl-3 text-right">
+                                  Badges
+                                </th>
+                              </tr>
+                            </thead>
+                            <tbody className="divide-y divide-[#EFEADE]">
+                              {filteredStamps.map((st) => {
+                                const isExpired = Boolean(st.isExpired)
+                                const isPriorCycle = st.isCurrentCycle === false
+                                return (
+                                  <tr
+                                    key={st.id}
+                                    className="hover:bg-[#FDFBF7]"
+                                  >
+                                    <td className="py-3 pr-3 whitespace-nowrap text-xs font-medium text-[#1C2321]">
+                                      {formatIsoDate(
+                                        st.earnedDateIso ?? st.date
+                                      )}
+                                    </td>
+                                    <td className="px-3 py-3 whitespace-nowrap text-xs text-[#5B6662]">
+                                      {st.expiryDateIso
+                                        ? formatIsoDate(st.expiryDateIso)
+                                        : "—"}
+                                    </td>
+                                    <td className="px-3 py-3 whitespace-nowrap">
+                                      {isPriorCycle ? (
+                                        <StatusBadge tone="gold">
+                                          Redeemed Cycle
+                                        </StatusBadge>
+                                      ) : isExpired ? (
+                                        <StatusBadge tone="neutral">
+                                          Expired
+                                        </StatusBadge>
+                                      ) : (
+                                        <StatusBadge tone="success">
+                                          Active
+                                        </StatusBadge>
+                                      )}
+                                    </td>
+                                    <td className="px-3 py-3 text-xs">
+                                      {st.billSummary ? (
+                                        <button
+                                          type="button"
+                                          onClick={() => setInspectedBadge(st)}
+                                          className="inline-flex cursor-pointer items-center gap-1.5 rounded-lg border border-[#063D2E]/25 bg-[#F8F5EC] px-2.5 py-1 font-mono text-[11px] font-semibold text-[#063D2E] transition-colors hover:bg-[#063D2E] hover:text-[#F8F5EC]"
+                                        >
+                                          <ReceiptText className="size-3" />
+                                          <span>{st.billSummary.billCode}</span>
+                                        </button>
+                                      ) : st.billCode ? (
+                                        <span className="font-mono text-[11px] text-[#5B6662]">
+                                          {st.billCode}
+                                        </span>
+                                      ) : (
+                                        <span className="text-[#8A928E]">
+                                          —
+                                        </span>
+                                      )}
+                                    </td>
+                                    <td className="px-3 py-3 text-xs text-[#5B6662]">
+                                      {st.staffName}
+                                    </td>
+                                    <td className="px-3 py-3 text-center text-xs text-[#5B6662] tabular-nums">
+                                      {st.cycleNumber
+                                        ? `#${st.cycleNumber}`
+                                        : "—"}
+                                    </td>
+                                    <td className="py-3 pl-3 text-right">
+                                      <StatusBadge
+                                        tone={
+                                          isExpired ? "neutral" : "success"
+                                        }
+                                      >
+                                        +{st.stampsDelta}
+                                      </StatusBadge>
+                                    </td>
+                                  </tr>
+                                )
+                              })}
+                            </tbody>
+                          </table>
+                        </div>
+                      )}
+                    </>
+                  )
+                })()}
+              </>
             )}
           </TabsContent>
 
@@ -874,6 +1044,51 @@ export function CustomerProfileView({ customerId }: CustomerProfileViewProps) {
         onOpenChange={setDeleteOpen}
         onConfirmDelete={handleConfirmDelete}
       />
+
+      {/* Admin Badge & Associated Bill Inspection Modal */}
+      <VastraModal
+        open={Boolean(inspectedBadge)}
+        onOpenChange={(open) => {
+          if (!open) setInspectedBadge(null)
+        }}
+        title={
+          inspectedBadge?.isExpired
+            ? "Expired Badge · Associated Bill"
+            : "Active Badge · Associated Bill"
+        }
+        description={
+          inspectedBadge
+            ? `Earned ${formatIsoDate(inspectedBadge.earnedDateIso ?? inspectedBadge.date)} · ${
+                inspectedBadge.isExpired ? "Expired" : "Expires"
+              } ${
+                inspectedBadge.expiryDateIso
+                  ? formatIsoDate(inspectedBadge.expiryDateIso)
+                  : "—"
+              } · Processed by ${inspectedBadge.staffName}`
+            : undefined
+        }
+        footer={
+          <Button
+            type="button"
+            variant="outline"
+            onClick={() => setInspectedBadge(null)}
+          >
+            Close
+          </Button>
+        }
+      >
+        {inspectedBadge && (
+          <div className="space-y-3">
+            {inspectedBadge.isExpired && (
+              <div className="rounded-xl border border-amber-400/60 bg-amber-50 px-3 py-2 text-xs text-amber-950">
+                This badge expired after 1 calendar year and is excluded from
+                the customer&apos;s active 8-badge reward progress.
+              </div>
+            )}
+            <BadgeBillSummaryCard bill={inspectedBadge.billSummary} />
+          </div>
+        )}
+      </VastraModal>
     </div>
   )
 }

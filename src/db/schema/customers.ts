@@ -96,6 +96,10 @@ export const loyaltyMemberships = pgTable(
       () => users.id,
       { onDelete: "set null" }
     ),
+    lastQualifyingActivityAt: timestamp("last_qualifying_activity_at", {
+      withTimezone: true,
+    }),
+    inactivatedAt: timestamp("inactivated_at", { withTimezone: true }),
     createdAt: timestamp("created_at", { withTimezone: true })
       .defaultNow()
       .notNull(),

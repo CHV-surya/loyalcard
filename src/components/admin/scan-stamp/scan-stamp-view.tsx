@@ -138,8 +138,11 @@ export function ScanStampView() {
       offerItemsAmountInr: number
       originalAmountInr: number
       manharOfferDiscountInr: number
+      offerItemDiscountInr: number
       applyVoucherCode?: string
+      applyNinthPurchaseReward?: boolean
       applyBirthdayBenefit?: boolean
+      isExchangePurchase?: boolean
       idempotencyKey: string
     }): Promise<ConfirmBillResult> => {
       if (!verifiedCustomer) {
@@ -158,8 +161,11 @@ export function ScanStampView() {
         offerItemsAmountInr: params.offerItemsAmountInr,
         originalAmountInr: params.originalAmountInr,
         manharOfferDiscountInr: params.manharOfferDiscountInr,
+        offerItemDiscountInr: params.offerItemDiscountInr,
         applyVoucherCode: params.applyVoucherCode,
+        applyNinthPurchaseReward: params.applyNinthPurchaseReward,
         applyBirthdayBenefit: params.applyBirthdayBenefit,
+        isExchangePurchase: params.isExchangePurchase,
         source: verificationSource === "manual" ? "manual_lookup" : "qr_scan",
         idempotencyKey: params.idempotencyKey,
       })
@@ -182,6 +188,9 @@ export function ScanStampView() {
               ...prev,
               currentStamps: result.currentStamps,
               stampsPerCard: result.stampsPerCard,
+              isEligibleForNinthReward:
+                result.isEligibleForNinthReward ??
+                result.currentStamps >= result.stampsPerCard,
               totalStampsEarned:
                 prev.totalStampsEarned + (result.badgeEarned ? 1 : 0),
               totalRewardsRedeemed:

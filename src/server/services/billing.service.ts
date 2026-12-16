@@ -9,6 +9,7 @@ import {
   customerProfiles,
   loyaltyMemberships,
   notificationPreferences,
+  rewardDefinitions,
   rewardRedemptions,
   rewardVouchers,
   stampTransactions,
@@ -30,9 +31,17 @@ import {
 import {
   buildRedemptionCode,
   buildTransactionCode,
+  buildVoucherCode,
   mintEligibleVouchersInTx,
 } from "@/server/services/loyalty-transaction.service"
-import { membershipService } from "@/server/services/membership.service"
+import {
+  ensureMembershipTierDefaults,
+  getTierRewardSlug,
+  membershipService,
+} from "@/server/services/membership.service"
+import { computeBadgeExpiryDateIso } from "@/lib/badge-expiry"
+import { badgeExpiryService } from "@/server/services/badge-expiry.service"
+import { membershipInactivityService } from "@/server/services/membership-inactivity.service"
 import { pushNotificationService } from "@/server/services/push-notification.service"
 import {
   mapEligibleVoucherSummary,
@@ -61,6 +70,9 @@ export class BillingServiceError extends Error {
       | "DISCOUNT_EXCEEDS_BILL"
       | "CANNOT_COMBINE_OFFER_DISCOUNT_AND_VOUCHER"
       | "DUPLICATE_RECENT"
+      | "MEMBERSHIP_INACTIVE"
+      | "NINTH_REWARD_NOT_ELIGIBLE"
+      | "NINTH_REWARD_ALREADY_REDEEMED"
       | "VOUCHER_NOT_FOUND"
       | "VOUCHER_ALREADY_REDEEMED"
       | "VOUCHER_EXPIRED"
@@ -119,9 +131,12 @@ export const billingService = {
     offerItemsAmountInr?: number
     originalAmountInr?: number
     manharOfferDiscountInr?: number
+    offerItemDiscountInr?: number
     itemDescription?: string
     applyVoucherCode?: string
+    applyNinthPurchaseReward?: boolean
     applyBirthdayBenefit?: boolean
+    isExchangePurchase?: boolean
     staffUserId?: string
     staffName: string
     staffRole: "admin" | "staff"
@@ -185,26 +200,43 @@ export const billingService = {
       )
     }
     const manharOfferDiscount = roundCurrencyInr(rawOfferDiscount)
-    if (manharOfferDiscount > originalAmount) {
+
+    const rawOfferItemDiscount = params.offerItemDiscountInr ?? 0
+    if (!Number.isFinite(rawOfferItemDiscount) || rawOfferItemDiscount < 0) {
+      throw new BillingServiceError(
+        "INVALID_DISCOUNT",
+        "Offer Discount cannot be negative."
+      )
+    }
+    const offerItemDiscount = roundCurrencyInr(rawOfferItemDiscount)
+
+    if (manharOfferDiscount + offerItemDiscount > originalAmount) {
       throw new BillingServiceError(
         "DISCOUNT_EXCEEDS_BILL",
-        "MANHAR Offer Discount cannot exceed Total Bill."
+        "Combined manual discounts cannot exceed Total Bill."
       )
     }
 
+    const isExchangePurchase = Boolean(params.isExchangePurchase)
     const normalizedVoucherCodeInput = params.applyVoucherCode
       ?.trim()
       .toUpperCase()
-    if (normalizedVoucherCodeInput && params.applyBirthdayBenefit) {
+    const wantsCycleReward = Boolean(
+      params.applyNinthPurchaseReward || normalizedVoucherCodeInput
+    )
+    if (wantsCycleReward && params.applyBirthdayBenefit) {
       throw new BillingServiceError(
         "CANNOT_COMBINE_BIRTHDAY_AND_VOUCHER",
-        "Birthday benefit and 8-badge completion voucher cannot be combined on the same bill. Select one benefit per bill."
+        "Birthday benefit and 9th-purchase / loyalty reward cannot be combined on the same bill. Select one benefit per bill."
       )
     }
-    if (normalizedVoucherCodeInput && manharOfferDiscount > 0) {
+    if (
+      wantsCycleReward &&
+      (manharOfferDiscount > 0 || offerItemDiscount > 0)
+    ) {
       throw new BillingServiceError(
         "CANNOT_COMBINE_OFFER_DISCOUNT_AND_VOUCHER",
-        "Manual MANHAR Offer Discount cannot be combined with an 8-badge reward voucher on the same bill."
+        "Manual discounts cannot be combined with a 9th-purchase / loyalty reward on the same bill."
       )
     }
 
@@ -327,18 +359,58 @@ export const billingService = {
         }
       }
 
-      // 5. Load customer's assigned membership tier config (never auto-upgrades)
+      // 5. Evaluate 6-calendar-month inactivity automatically under row lock
+      const now = new Date()
+      const activitySync =
+        await membershipInactivityService.evaluateAndSyncForCustomer({
+          customerId: customer.id,
+          now,
+          timeZone: storeTimezone,
+          dbOrTx: tx,
+        })
+      const isMembershipActive = activitySync
+        ? activitySync.isMembershipActive
+        : membership.status === "active"
+
+      if (
+        !isMembershipActive &&
+        (params.applyNinthPurchaseReward ||
+          normalizedVoucherCodeInput ||
+          params.applyBirthdayBenefit)
+      ) {
+        throw new BillingServiceError(
+          "MEMBERSHIP_INACTIVE",
+          "Membership is inactive (no qualifying activity for more than 6 calendar months). Active membership rewards and birthday benefits cannot be applied."
+        )
+      }
+
+      // 6. Load customer's assigned membership tier config (never auto-upgrades)
       const tierCode = normalizeTierCode(membership.tier)
       const tierConfig = await membershipService.getTierConfig(tierCode, tx)
       const effectiveBadgesRequired =
         membership.stampsPerCard || tierConfig.badgesRequired
+
+      // 6b. Enforce individual 1-calendar-year badge expiry under row lock
+      const badgeSync =
+        await badgeExpiryService.computeAndSyncActiveStampsForCustomer({
+          customerId: customer.id,
+          membership: {
+            id: membership.id,
+            currentStamps: membership.currentStamps,
+            stampsPerCard: effectiveBadgesRequired,
+            currentCycleNumber: membership.currentCycleNumber,
+          },
+          now,
+          timeZone: storeTimezone,
+          dbOrTx: tx,
+        })
+      const activeCurrentStamps = badgeSync.activeStamps
       const itemDesc =
         params.itemDescription?.trim() ||
         (offerItems > 0
           ? `Regular ₹${regularItems.toLocaleString("en-IN")} + Offer ₹${offerItems.toLocaleString("en-IN")}`
           : "Regular Items Bill")
       const billCode = buildBillCode()
-      const now = new Date()
 
       const [prefs] = await tx
         .select()
@@ -346,6 +418,251 @@ export const billingService = {
         .where(eq(notificationPreferences.customerId, customer.id))
         .limit(1)
       const allowLoyaltyNotifs = prefs?.loyaltyUpdates !== false
+
+      // =========================================================================
+      // BRANCH A0: 9th-Purchase Reward Redemption (9-Position Loyalty Card)
+      // Earned & recorded atomically ON the 9th purchase (never on the 8th).
+      // Silver: ₹300 credit | Gold: ₹800 credit | Platinum: ₹1,000 credit.
+      // =========================================================================
+      if (params.applyNinthPurchaseReward) {
+        if (activeCurrentStamps < effectiveBadgesRequired) {
+          throw new BillingServiceError(
+            activeCurrentStamps === 0 &&
+              badgeSync.expiredStampsCount === 0 &&
+              membership.lifetimeRewardsRedeemed > 0
+              ? "NINTH_REWARD_ALREADY_REDEEMED"
+              : "NINTH_REWARD_NOT_ELIGIBLE",
+            activeCurrentStamps === 0 &&
+              badgeSync.expiredStampsCount === 0 &&
+              membership.lifetimeRewardsRedeemed > 0
+              ? "The 9th-purchase reward for the completed cycle was already redeemed and the card has been reset."
+              : badgeSync.expiredStampsCount > 0
+                ? `Customer has ${activeCurrentStamps}/${effectiveBadgesRequired} active badges (${badgeSync.expiredStampsCount} expired). Expired badges cannot be used toward the 9th-purchase reward.`
+                : `Customer has ${activeCurrentStamps}/${effectiveBadgesRequired} qualifying purchases. Complete all ${effectiveBadgesRequired} outer badges first to unlock the 9th-purchase reward.`
+          )
+        }
+
+        await ensureMembershipTierDefaults(tx)
+        const tierRewardSlug = getTierRewardSlug(tierCode)
+        const [tierRewardDef] = await tx
+          .select()
+          .from(rewardDefinitions)
+          .where(eq(rewardDefinitions.slug, tierRewardSlug))
+          .limit(1)
+
+        if (!tierRewardDef) {
+          throw new BillingServiceError(
+            "VOUCHER_NOT_FOUND",
+            `Tier reward definition (${tierRewardSlug}) not configured.`
+          )
+        }
+
+        const calc = calculateRewardRedemption({
+          originalPurchaseAmountInr: originalAmount,
+          rewardType: tierConfig.rewardType,
+          rewardPercent: tierConfig.rewardPercent,
+          rewardMaxValueInr: tierConfig.rewardMaxValueInr,
+        })
+
+        const rewardDisplayName = `${tierConfig.displayName} · ${tierConfig.rewardTitle}`
+        const voucherCode = buildVoucherCode(
+          rewardDisplayName,
+          membership.membershipCode,
+          membership.currentCycleNumber
+        )
+
+        // Atomically record the cycle voucher as redeemed on this 9th purchase.
+        // UNIQUE(customer_id, reward_id, cycle_number) makes duplicate 9th-purchase rewards impossible.
+        const insertedVouchers = await tx
+          .insert(rewardVouchers)
+          .values({
+            voucherCode,
+            rewardId: tierRewardDef.id,
+            customerId: customer.id,
+            membershipId: membership.id,
+            cycleNumber: membership.currentCycleNumber,
+            rewardNameSnapshot: rewardDisplayName,
+            rewardCategorySnapshot: tierRewardDef.category,
+            requiredStampsSnapshot: effectiveBadgesRequired,
+            resetsLoyaltyCycleSnapshot: true,
+            membershipTierSnapshot: tierCode,
+            rewardTypeSnapshot: tierConfig.rewardType,
+            rewardPercentSnapshot:
+              tierConfig.rewardType === "percentage_discount" &&
+              tierConfig.rewardPercent !== null
+                ? tierConfig.rewardPercent.toFixed(2)
+                : null,
+            rewardMaxValueSnapshotInr:
+              tierConfig.rewardType === "free_purchase_cap" &&
+              tierConfig.rewardMaxValueInr !== null
+                ? tierConfig.rewardMaxValueInr.toFixed(2)
+                : null,
+            status: "redeemed",
+            issuedDate: todayIso,
+            expiryDate: todayIso,
+            redeemedAt: now,
+          })
+          .onConflictDoNothing({
+            target: [
+              rewardVouchers.customerId,
+              rewardVouchers.rewardId,
+              rewardVouchers.cycleNumber,
+            ],
+          })
+          .returning()
+
+        const ninthVoucher = insertedVouchers[0]
+        if (!ninthVoucher) {
+          throw new BillingServiceError(
+            "NINTH_REWARD_ALREADY_REDEEMED",
+            `Cycle #${membership.currentCycleNumber} 9th-purchase reward was already redeemed for ${customer.fullName}.`
+          )
+        }
+
+        const redemptionCode = buildRedemptionCode()
+        const [redemptionRow] = await tx
+          .insert(rewardRedemptions)
+          .values({
+            redemptionCode,
+            voucherId: ninthVoucher.id,
+            voucherCodeSnapshot: ninthVoucher.voucherCode,
+            rewardId: tierRewardDef.id,
+            rewardNameSnapshot: rewardDisplayName,
+            customerId: customer.id,
+            membershipId: membership.id,
+            membershipCodeSnapshot: membership.membershipCode,
+            customerNameSnapshot: customer.fullName,
+            stampsUsedSnapshot: effectiveBadgesRequired,
+            cycleNumber: membership.currentCycleNumber,
+            cycleResetApplied: true,
+            membershipTierSnapshot: tierCode,
+            rewardTypeSnapshot: tierConfig.rewardType,
+            originalPurchaseAmountInr: calc.originalPurchaseAmountInr.toFixed(2),
+            discountOrRewardValueInr: calc.discountOrRewardValueInr.toFixed(2),
+            finalPayableAmountInr: calc.finalPayableAmountInr.toFixed(2),
+            staffUserId: params.staffUserId ?? null,
+            staffNameSnapshot: params.staffName,
+            staffRoleSnapshot: params.staffRole,
+            notes: `9th-purchase reward redeemed on ${billCode}${itemDesc ? ` · ${itemDesc}` : ""}`,
+            redeemedAt: now,
+          })
+          .returning()
+
+        const nextStampsPerCard = tierConfig.badgesRequired
+        await tx
+          .update(loyaltyMemberships)
+          .set({
+            currentStamps: 0,
+            stampsPerCard: nextStampsPerCard,
+            currentCycleNumber: sql`${loyaltyMemberships.currentCycleNumber} + 1`,
+            lifetimeRewardsRedeemed: sql`${loyaltyMemberships.lifetimeRewardsRedeemed} + 1`,
+            lastQualifyingActivityAt: now,
+            updatedAt: now,
+          })
+          .where(eq(loyaltyMemberships.id, membership.id))
+
+        await tx
+          .update(customerProfiles)
+          .set({
+            totalVisits: sql`${customerProfiles.totalVisits} + 1`,
+            lastVisitDate: todayIso,
+            status: customer.status === "inactive" ? "active" : customer.status,
+            updatedAt: now,
+          })
+          .where(eq(customerProfiles.id, customer.id))
+
+        const [billRow] = await tx
+          .insert(storeBills)
+          .values({
+            billCode,
+            customerId: customer.id,
+            membershipId: membership.id,
+            membershipCodeSnapshot: membership.membershipCode,
+            customerNameSnapshot: customer.fullName,
+            membershipTierSnapshot: tierCode,
+            qualifyingThresholdSnapshotInr:
+              tierConfig.minQualifyingPurchaseInr.toFixed(2),
+            originalAmountInr: calc.originalPurchaseAmountInr.toFixed(2),
+            regularItemsAmountInr: regularItems.toFixed(2),
+            offerItemsAmountInr: offerItems.toFixed(2),
+            manharOfferDiscountInr: "0.00",
+            offerItemDiscountInr: "0.00",
+            itemDescription: itemDesc,
+            appliedVoucherId: ninthVoucher.id,
+            appliedVoucherCodeSnapshot: ninthVoucher.voucherCode,
+            appliedRewardNameSnapshot: rewardDisplayName,
+            manharDiscountPercentSnapshot: "0.00",
+            membershipBenefitSharePercentSnapshot: "0.00",
+            manharBaseDiscountInr: "0.00",
+            manharMemberDiscountInr: "0.00",
+            birthdayBenefitApplied: false,
+            birthdayBenefitModeSnapshot: null,
+            birthdayBenefitAmountInr: "0.00",
+            voucherDiscountAmountInr: calc.discountOrRewardValueInr.toFixed(2),
+            discountAmountInr: calc.discountOrRewardValueInr.toFixed(2),
+            finalPayableAmountInr: calc.finalPayableAmountInr.toFixed(2),
+            isExchangePurchase,
+            badgeEarned: false,
+            stampTransactionId: null,
+            rewardRedemptionId: redemptionRow.id,
+            staffUserId: params.staffUserId ?? null,
+            staffNameSnapshot: params.staffName,
+            staffRoleSnapshot: params.staffRole,
+            idempotencyKey: params.idempotencyKey ?? null,
+            billedAt: now,
+          })
+          .returning()
+
+        if (allowLoyaltyNotifs) {
+          const insertedRedeemNotif = await tx
+            .insert(customerNotifications)
+            .values({
+              customerId: customer.id,
+              category: "loyalty_updates",
+              categoryLabel: "9th Purchase Reward Redeemed",
+              title: `9th-Purchase Reward Applied on ${billCode}!`,
+              preview: `${rewardDisplayName} saved ₹${calc.discountOrRewardValueInr.toLocaleString("en-IN")} · Final payable ₹${calc.finalPayableAmountInr.toLocaleString("en-IN")}. Cycle reset to 0/${nextStampsPerCard}.`,
+              details: `Your 9th-purchase ${rewardDisplayName} was redeemed on bill ${billCode} by ${params.staffName}. Original bill: ₹${calc.originalPurchaseAmountInr.toLocaleString("en-IN")} · Credit applied: ₹${calc.discountOrRewardValueInr.toLocaleString("en-IN")} · Final paid: ₹${calc.finalPayableAmountInr.toLocaleString("en-IN")}. Your loyalty card is now reset to 0/${nextStampsPerCard} for your next cycle.`,
+              actionLabel: "Open Loyalty Card",
+              actionHref: "/customer/card",
+              isRead: false,
+              dedupeKey: `redemption:${redemptionRow.id}`,
+            })
+            .onConflictDoNothing({ target: customerNotifications.dedupeKey })
+            .returning({ id: customerNotifications.id })
+          if (insertedRedeemNotif[0]?.id) {
+            createdNotificationIds.push(insertedRedeemNotif[0].id)
+          }
+        }
+
+        const remainingVouchers = await tx
+          .select()
+          .from(rewardVouchers)
+          .where(
+            and(
+              eq(rewardVouchers.customerId, customer.id),
+              eq(rewardVouchers.status, "eligible"),
+              gte(rewardVouchers.expiryDate, todayIso)
+            )
+          )
+
+        return {
+          bill: mapStoreBillToDto(billRow),
+          badgeEarned: false,
+          statusMessage: `9th-purchase reward applied (${rewardDisplayName} · saved ₹${calc.discountOrRewardValueInr.toLocaleString("en-IN")}). Card cycle reset to 0/${nextStampsPerCard} for the next round.`,
+          rewardRedeemed: true,
+          birthdayBenefitRedeemed: false,
+          cycleResetApplied: true,
+          rewardJustCompleted: false,
+          mintedVoucherCodes: [] as string[],
+          currentStamps: 0,
+          stampsPerCard: nextStampsPerCard,
+          isEligibleForNinthReward: false,
+          isMembershipActive: true,
+          eligibleVouchers: remainingVouchers.map(mapEligibleVoucherSummary),
+          idempotentReplay: false,
+        }
+      }
 
       // =========================================================================
       // BRANCH A: Staff explicitly applied an available reward voucher to this bill
@@ -446,7 +763,7 @@ export const billingService = {
           })
           .returning()
 
-        const nextStamps = shouldResetCycle ? 0 : membership.currentStamps
+        const nextStamps = shouldResetCycle ? 0 : activeCurrentStamps
         const nextStampsPerCard = shouldResetCycle
           ? tierConfig.badgesRequired
           : effectiveBadgesRequired
@@ -460,6 +777,7 @@ export const billingService = {
               ? sql`${loyaltyMemberships.currentCycleNumber} + 1`
               : membership.currentCycleNumber,
             lifetimeRewardsRedeemed: sql`${loyaltyMemberships.lifetimeRewardsRedeemed} + 1`,
+            lastQualifyingActivityAt: now,
             updatedAt: now,
           })
           .where(eq(loyaltyMemberships.id, membership.id))
@@ -489,6 +807,7 @@ export const billingService = {
             regularItemsAmountInr: regularItems.toFixed(2),
             offerItemsAmountInr: offerItems.toFixed(2),
             manharOfferDiscountInr: "0.00",
+            offerItemDiscountInr: "0.00",
             itemDescription: itemDesc,
             appliedVoucherId: voucher.id,
             appliedVoucherCodeSnapshot: voucher.voucherCode,
@@ -503,6 +822,7 @@ export const billingService = {
             voucherDiscountAmountInr: calc.discountOrRewardValueInr.toFixed(2),
             discountAmountInr: calc.discountOrRewardValueInr.toFixed(2),
             finalPayableAmountInr: calc.finalPayableAmountInr.toFixed(2),
+            isExchangePurchase,
             badgeEarned: false,
             stampTransactionId: null,
             rewardRedemptionId: redemptionRow.id,
@@ -575,19 +895,40 @@ export const billingService = {
 
       // =========================================================================
       // BRANCH B: Category-Based Bill (Manual MANHAR Offer Discount + Membership Share + Optional Birthday Benefit)
-      // Preserves any existing 8-badge voucher untouched.
+      // Inactive memberships receive 0% active membership discount and no badges, while bill is still recorded.
       // =========================================================================
-      const categoryCalc = calculateCategoryBill({
-        regularItemsAmountInr: regularItems,
-        offerItemsAmountInr: offerItems,
-        manharOfferDiscountInr: manharOfferDiscount,
-        tier: tierCode,
-      })
+      const categoryCalc = isMembershipActive
+        ? calculateCategoryBill({
+            regularItemsAmountInr: regularItems,
+            offerItemsAmountInr: offerItems,
+            manharOfferDiscountInr: manharOfferDiscount,
+            offerItemDiscountInr: offerItemDiscount,
+            tier: tierCode,
+          })
+        : {
+            regularItemsAmountInr: regularItems,
+            offerItemsAmountInr: offerItems,
+            totalBillInr: originalAmount,
+            manharOfferDiscountInr: manharOfferDiscount,
+            offerItemDiscountInr: offerItemDiscount,
+            membershipTier: tierCode,
+            membershipSharePercent: 0,
+            membershipDiscountInr: 0,
+            totalSavedInr: roundCurrencyInr(
+              manharOfferDiscount + offerItemDiscount
+            ),
+            finalPayableInr: roundCurrencyInr(
+              Math.max(
+                0,
+                originalAmount - (manharOfferDiscount + offerItemDiscount)
+              )
+            ),
+          }
 
       if (categoryCalc.totalSavedInr > originalAmount) {
         throw new BillingServiceError(
           "DISCOUNT_EXCEEDS_BILL",
-          `Total discount (MANHAR Offer ₹${categoryCalc.manharOfferDiscountInr.toLocaleString("en-IN")} + ${tierConfig.displayName} Membership ₹${categoryCalc.membershipDiscountInr.toLocaleString("en-IN")} = ₹${categoryCalc.totalSavedInr.toLocaleString("en-IN")}) cannot exceed Total Bill (₹${originalAmount.toLocaleString("en-IN")}).`
+          `Combined discounts (MANHAR Offer ₹${categoryCalc.manharOfferDiscountInr.toLocaleString("en-IN")} + ${tierConfig.displayName} Membership ₹${categoryCalc.membershipDiscountInr.toLocaleString("en-IN")}${categoryCalc.offerItemDiscountInr > 0 ? ` + Offer Discount ₹${categoryCalc.offerItemDiscountInr.toLocaleString("en-IN")}` : ""} = ₹${categoryCalc.totalSavedInr.toLocaleString("en-IN")}) cannot exceed Total Bill (₹${originalAmount.toLocaleString("en-IN")}).`
         )
       }
 
@@ -647,26 +988,27 @@ export const billingService = {
         Math.max(0, originalAmount - totalDiscountInr)
       )
 
-      const qualifiesForBadge = isQualifyingPurchase(
-        originalAmount,
-        tierConfig.minQualifyingPurchaseInr
-      )
-      const hasCardRoom = membership.currentStamps < effectiveBadgesRequired
+      const qualifiesForBadge =
+        !isExchangePurchase &&
+        isMembershipActive &&
+        isQualifyingPurchase(originalAmount, tierConfig.minQualifyingPurchaseInr)
+      const hasCardRoom = activeCurrentStamps < effectiveBadgesRequired
 
       let badgeEarned = false
       let stampTransactionId: string | null = null
-      let newStamps = membership.currentStamps
+      let newStamps = activeCurrentStamps
       let cardCompleted = false
       let mintedVouchers: (typeof rewardVouchers.$inferSelect)[] = []
       let statusMessage = ""
 
       if (qualifiesForBadge && hasCardRoom) {
-        const previousStamps = membership.currentStamps
+        const previousStamps = activeCurrentStamps
         const stampsDelta = 1
         newStamps = previousStamps + stampsDelta
         cardCompleted = newStamps >= effectiveBadgesRequired
         const transactionCode = buildTransactionCode()
         const completionRewardTitle = `${tierConfig.displayName} · ${tierConfig.rewardTitle}`
+        const badgeExpiryDateIso = computeBadgeExpiryDateIso(now, storeTimezone)
 
         const [txnRow] = await tx
           .insert(stampTransactions)
@@ -699,6 +1041,7 @@ export const billingService = {
               ? `bill-stamp:${params.idempotencyKey}`
               : null,
             issuedAt: now,
+            expiryDate: badgeExpiryDateIso,
           })
           .returning()
 
@@ -710,10 +1053,13 @@ export const billingService = {
           .set({
             currentStamps: newStamps,
             lifetimeStampsEarned: sql`${loyaltyMemberships.lifetimeStampsEarned} + 1`,
+            lastQualifyingActivityAt: now,
             updatedAt: now,
           })
           .where(eq(loyaltyMemberships.id, membership.id))
 
+        // Only mint non-tier custom catalogue rewards here; the 9th-purchase tier reward is
+        // earned & recorded atomically ON the 9th purchase, never automatically on the 8th!
         mintedVouchers = await mintEligibleVouchersInTx(tx, {
           customer,
           membership: {
@@ -725,6 +1071,7 @@ export const billingService = {
           },
           notifyCustomer: true,
           createdNotificationIds,
+          includeTierCompletionRewards: false,
         })
 
         if (allowLoyaltyNotifs) {
@@ -736,15 +1083,15 @@ export const billingService = {
               category: "loyalty_updates",
               categoryLabel: "Loyalty Update",
               title: cardCompleted
-                ? `Reward Unlocked: ${tierConfig.rewardTitle}!`
+                ? `8/8 Badges Complete! 9th Purchase Unlocks ${tierConfig.rewardTitle}`
                 : `Badge #${newStamps} Earned on ${billCode}`,
               preview: cardCompleted
-                ? `All ${effectiveBadgesRequired} ${tierConfig.displayName} badges completed! Your reward is ready for your next bill.`
-                : `Bill ₹${originalAmount.toLocaleString("en-IN")} earned 1 badge (${newStamps}/${effectiveBadgesRequired}). ${remaining} more qualifying ${remaining === 1 ? "purchase" : "purchases"} (min ₹${tierConfig.minQualifyingPurchaseInr.toLocaleString("en-IN")}) to unlock ${tierConfig.rewardTitle}.`,
+                ? `All ${effectiveBadgesRequired} outer badges collected! Your 9th purchase is now eligible for ${tierConfig.rewardTitle}.`
+                : `Bill ₹${originalAmount.toLocaleString("en-IN")} earned 1 badge (${newStamps}/${effectiveBadgesRequired}). ${remaining} more qualifying ${remaining === 1 ? "purchase" : "purchases"} (min ₹${tierConfig.minQualifyingPurchaseInr.toLocaleString("en-IN")}) to unlock your 9th-purchase ${tierConfig.rewardTitle}.`,
               details: `${itemDesc} (₹${originalAmount.toLocaleString("en-IN")}) billed by ${params.staffName} (${billCode}). ${
                 cardCompleted
-                  ? `You completed all ${effectiveBadgesRequired} ${tierConfig.displayName} badges and unlocked ${tierConfig.rewardTitle}!`
-                  : `Progress: ${newStamps}/${effectiveBadgesRequired} badges.`
+                  ? `You have filled all ${effectiveBadgesRequired} outer badges! Present your QR pass on your 9th purchase to redeem ${tierConfig.rewardTitle}.`
+                  : `Progress: ${newStamps}/${effectiveBadgesRequired} outer badges.`
               }`,
               actionLabel: "Open Loyalty Card",
               actionHref: "/customer/card",
@@ -759,13 +1106,17 @@ export const billingService = {
         }
 
         statusMessage = cardCompleted
-          ? `Bill confirmed & Badge ${newStamps}/${effectiveBadgesRequired} issued — ${tierConfig.rewardTitle} is now unlocked!`
+          ? `Bill confirmed & Badge ${newStamps}/${effectiveBadgesRequired} issued — customer is now eligible for the 9th-purchase ${tierConfig.rewardTitle}!`
           : `Bill confirmed & +1 ${tierConfig.displayName} badge issued (${newStamps}/${effectiveBadgesRequired}).`
+      } else if (isExchangePurchase) {
+        statusMessage = `Exchange bill recorded (₹${originalAmount.toLocaleString("en-IN")}). Exchange purchases are not eligible for loyalty badges and do not count toward the next loyalty reward cycle.`
+      } else if (!isMembershipActive) {
+        statusMessage = `Bill recorded (₹${originalAmount.toLocaleString("en-IN")}). Membership is inactive (6+ months without qualifying activity), so active membership discounts and badges were not applied.`
       } else if (!qualifiesForBadge) {
         statusMessage = `Bill recorded (₹${originalAmount.toLocaleString("en-IN")}). Minimum qualifying purchase for ${tierConfig.displayName} is ₹${tierConfig.minQualifyingPurchaseInr.toLocaleString("en-IN")}, so no badge was earned.`
       } else {
-        // Card is already full (8/8) and customer chose not to redeem yet
-        statusMessage = `Bill recorded (₹${originalAmount.toLocaleString("en-IN")}). Badge card is already full (${membership.currentStamps}/${effectiveBadgesRequired}) — existing reward remains available.`
+        // Card already has 8/8 outer badges filled and customer chose not to redeem 9th-purchase reward yet
+        statusMessage = `Bill recorded (₹${originalAmount.toLocaleString("en-IN")}). All ${effectiveBadgesRequired} outer badges are already collected — 9th-purchase ${tierConfig.rewardTitle} remains eligible for redemption.`
       }
 
       await tx
@@ -773,7 +1124,11 @@ export const billingService = {
         .set({
           totalVisits: sql`${customerProfiles.totalVisits} + 1`,
           lastVisitDate: todayIso,
-          status: customer.status === "inactive" ? "active" : customer.status,
+          status: isMembershipActive
+            ? customer.status === "inactive"
+              ? "active"
+              : customer.status
+            : "inactive",
           updatedAt: now,
         })
         .where(eq(customerProfiles.id, customer.id))
@@ -793,6 +1148,7 @@ export const billingService = {
           regularItemsAmountInr: regularItems.toFixed(2),
           offerItemsAmountInr: offerItems.toFixed(2),
           manharOfferDiscountInr: categoryCalc.manharOfferDiscountInr.toFixed(2),
+          offerItemDiscountInr: categoryCalc.offerItemDiscountInr.toFixed(2),
           itemDescription: itemDesc,
           appliedVoucherId: null,
           appliedVoucherCodeSnapshot: null,
@@ -811,6 +1167,7 @@ export const billingService = {
           voucherDiscountAmountInr: "0.00",
           discountAmountInr: totalDiscountInr.toFixed(2),
           finalPayableAmountInr: finalPayableInr.toFixed(2),
+          isExchangePurchase,
           badgeEarned,
           stampTransactionId,
           rewardRedemptionId: null,
@@ -895,6 +1252,9 @@ export const billingService = {
         mintedVoucherCodes: mintedVouchers.map((v) => v.voucherCode),
         currentStamps: newStamps,
         stampsPerCard: effectiveBadgesRequired,
+        isEligibleForNinthReward:
+          isMembershipActive && newStamps >= effectiveBadgesRequired,
+        isMembershipActive,
         eligibleVouchers: currentVouchers.map(mapEligibleVoucherSummary),
         birthdayBenefit: updatedBirthdayEligibility,
         idempotentReplay: false,

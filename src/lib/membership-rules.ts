@@ -28,10 +28,10 @@ export const DEFAULT_MEMBERSHIP_TIER_CONFIGS: Record<
     membershipFeeInr: 250,
     minQualifyingPurchaseInr: 1000,
     badgesRequired: 8,
-    rewardType: "percentage_discount",
-    rewardPercent: 50,
-    rewardMaxValueInr: null,
-    rewardTitle: "50% Discount Reward",
+    rewardType: "free_purchase_cap",
+    rewardPercent: null,
+    rewardMaxValueInr: 300,
+    rewardTitle: "₹300 Free Purchase Credit",
     rewardValidityDays: 90,
   },
   gold: {
@@ -43,7 +43,7 @@ export const DEFAULT_MEMBERSHIP_TIER_CONFIGS: Record<
     rewardType: "free_purchase_cap",
     rewardPercent: null,
     rewardMaxValueInr: 800,
-    rewardTitle: "Free Purchase up to ₹800",
+    rewardTitle: "₹800 Free Purchase Credit",
     rewardValidityDays: 90,
   },
   platinum: {
@@ -55,7 +55,7 @@ export const DEFAULT_MEMBERSHIP_TIER_CONFIGS: Record<
     rewardType: "free_purchase_cap",
     rewardPercent: null,
     rewardMaxValueInr: 1000,
-    rewardTitle: "Free Purchase up to ₹1,000",
+    rewardTitle: "₹1,000 Free Purchase Credit",
     rewardValidityDays: 90,
   },
 }
@@ -167,8 +167,8 @@ export function formatTierRewardDescription(
     const pct = config.rewardPercent ?? 50
     return `Unlock a flat ${pct}% discount on your purchase after collecting ${config.badgesRequired} badges.`
   }
-  const cap = config.rewardMaxValueInr ?? 800
-  return `Enjoy a free purchase up to ₹${cap.toLocaleString("en-IN")} after collecting ${config.badgesRequired} badges. If your purchase exceeds ₹${cap.toLocaleString("en-IN")}, pay only the difference.`
+  const cap = config.rewardMaxValueInr ?? 300
+  return `Complete ${config.badgesRequired} qualifying purchases to unlock a ₹${cap.toLocaleString("en-IN")} free purchase credit on your 9th purchase. If your 9th purchase exceeds ₹${cap.toLocaleString("en-IN")}, pay only the difference.`
 }
 
 export function getTierBadgeStyle(tier: MembershipTierLabel | MembershipTierCode) {

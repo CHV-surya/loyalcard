@@ -28,16 +28,26 @@ import type { MembershipTierCode, MembershipTierLabel } from "@/types/membership
 import type { MembershipUpgradeRequestDto } from "@/types/upgrade"
 import { cn } from "@/lib/utils"
 
+interface AvailableUpgradeOption extends MemberPrivilegeCardData {
+  existingFeePaidInr: number
+  existingPaymentAdjustmentInr: number
+  upgradePayableInr: number
+}
+
 interface UpgradeContextPayload {
   customerName: string
   membershipCode: string
   currentTier: MembershipTierCode
   currentTierLabel: MembershipTierLabel
+  membershipStatus: "active" | "inactive" | "suspended" | "archived"
+  isMembershipActive: boolean
+  inactivityReason: string | null
+  existingFeePaidInr: number
   manharDiscountPercent: number
   phonepeQrImageUrl: string | null
   adminWhatsappNumber: string
   allPrivileges: MemberPrivilegeCardData[]
-  availableUpgrades: MemberPrivilegeCardData[]
+  availableUpgrades: AvailableUpgradeOption[]
   requests: MembershipUpgradeRequestDto[]
 }
 
@@ -211,8 +221,34 @@ export default function CustomerPaymentPage() {
         </div>
       )}
 
-      {/* Upgrade Selection or Highest Membership Message */}
-      {ctx.availableUpgrades.length === 0 ? (
+      {/* Inactive Membership Notice vs Upgrade Selection vs Highest Membership */}
+      {!ctx.isMembershipActive ? (
+        <SurfaceCard
+          tone="white"
+          padding="md"
+          className="space-y-2 border-[#D8D0BE] bg-[#FDFBF7]"
+        >
+          <div className="flex items-start gap-2.5">
+            <span className="flex size-10 shrink-0 items-center justify-center rounded-xl bg-[#EFEADE] text-[#063D2E]">
+              <AlertCircle className="size-5" />
+            </span>
+            <div className="space-y-1">
+              <h2 className="font-serif text-base font-semibold text-[#1C2321]">
+                Membership Inactive (6+ Months)
+              </h2>
+              <p className="text-xs leading-relaxed text-[#5B6662]">
+                {ctx.inactivityReason ||
+                  "Your membership became inactive after more than 6 calendar months without a qualifying transaction."}
+              </p>
+              <p className="text-xs leading-relaxed text-[#5B6662]">
+                Online tier upgrades require an active membership. Please
+                contact MANHAR Store Admin ({ctx.adminWhatsappNumber}) regarding
+                membership reactivation.
+              </p>
+            </div>
+          </div>
+        </SurfaceCard>
+      ) : ctx.availableUpgrades.length === 0 ? (
         <SurfaceCard
           tone="white"
           padding="md"
@@ -280,7 +316,7 @@ export default function CustomerPaymentPage() {
                         active ? "text-[#D9AD52]" : "text-[#063D2E]"
                       )}
                     >
-                      ₹{plan.membershipFeeInr.toLocaleString("en-IN")}
+                      Pay ₹{plan.upgradePayableInr.toLocaleString("en-IN")}
                     </span>
                   </div>
                   <p
@@ -289,8 +325,9 @@ export default function CustomerPaymentPage() {
                       active ? "text-[#F8F5EC]/80" : "text-[#5B6662]"
                     )}
                   >
-                    {plan.discountSharePercent}% of MANHAR discount · ₹
-                    {plan.birthdayBenefitInr} birthday benefit ·{" "}
+                    New ₹{plan.membershipFeeInr.toLocaleString("en-IN")} − Paid ₹
+                    {plan.existingFeePaidInr.toLocaleString("en-IN")} ·{" "}
+                    {plan.discountSharePercent}% discount share ·{" "}
                     {plan.eightBadgeRewardTitle}
                   </p>
                 </button>
@@ -370,9 +407,56 @@ export default function CustomerPaymentPage() {
                 </div>
                 <div className="text-right">
                   <p className="font-serif text-xl font-bold text-[#063D2E] tabular-nums">
-                    ₹{targetPlanDetails.membershipFeeInr.toLocaleString("en-IN")}
+                    ₹{targetPlanDetails.upgradePayableInr.toLocaleString("en-IN")}
                   </p>
-                  <p className="text-[10px] text-[#7A847F]">Upgrade Fee</p>
+                  <p className="text-[10px] text-[#7A847F]">
+                    Upgrade Difference Payable
+                  </p>
+                </div>
+              </div>
+
+              {/* Explicit Upgrade Fee Difference Breakdown */}
+              <div className="divide-y divide-[#EFEADE] rounded-xl border border-[#D9AD52]/55 bg-[#FDFBF7] px-3.5 text-xs">
+                <div className="flex items-center justify-between py-2">
+                  <span className="text-[#5B6662]">Current Membership</span>
+                  <span className="font-semibold text-[#1C2321]">
+                    {ctx.currentTierLabel}
+                  </span>
+                </div>
+                <div className="flex items-center justify-between py-2">
+                  <span className="text-[#5B6662]">
+                    Previously Paid Membership Amount
+                  </span>
+                  <span className="font-medium text-[#1C2321] tabular-nums">
+                    ₹{targetPlanDetails.existingFeePaidInr.toLocaleString("en-IN")}
+                  </span>
+                </div>
+                <div className="flex items-center justify-between py-2">
+                  <span className="text-[#5B6662]">
+                    New Membership Fee ({targetPlanDetails.displayName})
+                  </span>
+                  <span className="font-medium text-[#1C2321] tabular-nums">
+                    ₹{targetPlanDetails.membershipFeeInr.toLocaleString("en-IN")}
+                  </span>
+                </div>
+                <div className="flex items-center justify-between py-2">
+                  <span className="text-[#5B6662]">
+                    Existing Payment Adjustment
+                  </span>
+                  <span className="font-semibold text-[#063D2E] tabular-nums">
+                    -₹
+                    {targetPlanDetails.existingPaymentAdjustmentInr.toLocaleString(
+                      "en-IN"
+                    )}
+                  </span>
+                </div>
+                <div className="flex items-center justify-between py-2.5 text-sm">
+                  <span className="font-bold text-[#1C2321]">
+                    Final Upgrade Amount Payable
+                  </span>
+                  <span className="font-serif text-lg font-bold text-[#063D2E] tabular-nums">
+                    ₹{targetPlanDetails.upgradePayableInr.toLocaleString("en-IN")}
+                  </span>
                 </div>
               </div>
 
@@ -421,11 +505,11 @@ export default function CustomerPaymentPage() {
                 </div>
               </div>
 
-              {/* PhonePe / UPI QR Code Display */}
+              {/* PhonePe / UPI QR Code Display (Uses Exact Upgrade Difference Payable) */}
               <div className="space-y-3 rounded-2xl border border-[#E5DFCF] bg-[#FDFBF7] p-4 text-center">
                 <p className="text-xs font-semibold text-[#063D2E]">
                   Scan &amp; Pay ₹
-                  {targetPlanDetails.membershipFeeInr.toLocaleString("en-IN")}{" "}
+                  {targetPlanDetails.upgradePayableInr.toLocaleString("en-IN")}{" "}
                   via PhonePe / UPI
                 </p>
 
@@ -456,9 +540,9 @@ export default function CustomerPaymentPage() {
                   <li>
                     2. Pay exactly{" "}
                     <strong className="text-[#1C2321]">
-                      ₹{targetPlanDetails.membershipFeeInr.toLocaleString("en-IN")}
+                      ₹{targetPlanDetails.upgradePayableInr.toLocaleString("en-IN")}
                     </strong>{" "}
-                    and take a screenshot of the payment receipt.
+                    (upgrade difference) and take a screenshot of the payment receipt.
                   </li>
                   <li>
                     3. Tap <strong>&ldquo;I Have Paid&rdquo;</strong> below, then

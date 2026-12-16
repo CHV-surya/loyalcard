@@ -4,6 +4,7 @@ import { getVerifiedServerSession } from "@/lib/server-auth"
 import { isAdminRole } from "@/lib/rbac"
 import { checkApiRateLimit, getClientIp } from "@/lib/api-rate-limit"
 import { campaignsService } from "@/server/services/campaigns.service"
+import { membershipInactivityService } from "@/server/services/membership-inactivity.service"
 
 const FORBIDDEN_QUERY_SECRET_KEYS = [
   "secret",
@@ -88,13 +89,17 @@ async function handleCronExecution(request: Request) {
   }
 
   try {
-    const summary = await campaignsService.executeScheduledCampaigns(triggerType)
+    const [summary, inactivitySweep] = await Promise.all([
+      campaignsService.executeScheduledCampaigns(triggerType),
+      membershipInactivityService.sweepInactiveMemberships(),
+    ])
     return NextResponse.json(
       {
         ok: true,
         triggerType,
         skipped: summary.skipped,
         summary,
+        inactivitySweep,
       },
       { headers: NO_STORE_HEADERS }
     )

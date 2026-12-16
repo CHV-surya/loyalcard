@@ -4,6 +4,7 @@ import type {
   MembershipTierLabel,
 } from "@/types/membership"
 import type { StoreBillRecord } from "@/types/billing"
+import type { BadgeBillSummary } from "@/types/loyalty"
 
 export type CustomerStatus = "active" | "vip" | "inactive"
 
@@ -36,6 +37,13 @@ export interface PurchaseRecord {
 export interface StampTransaction {
   id: string
   date: string
+  earnedDateIso?: string
+  expiryDateIso?: string
+  isExpired?: boolean
+  isCurrentCycle?: boolean
+  cycleNumber?: number
+  billCode?: string
+  billSummary?: BadgeBillSummary | null
   stampsDelta: number
   balanceAfter: number
   reason: string
@@ -84,10 +92,18 @@ export interface Customer {
   registrationDate: string // YYYY-MM-DD
   status: CustomerStatus
   tier: CustomerTier
+  membershipStatus?: "active" | "inactive" | "suspended" | "archived"
+  isMembershipActive?: boolean
+  lastQualifyingActivityDate?: string | null
+  membershipExpiryCutoffDate?: string | null
+  inactivatedAt?: string | null
+  membershipFeePaidInr?: number
+  isEligibleForNinthReward?: boolean
   membershipTier?: MembershipTierConfig
   tierAssignments?: MembershipTierAssignmentRecord[]
   totalVisits: number
   currentStamps: number
+  expiredStampsCount?: number
   stampsPerCard: number
   totalStampsEarned: number
   availableRewards: number

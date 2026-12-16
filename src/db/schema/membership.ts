@@ -146,6 +146,18 @@ export const membershipUpgradeRequests = pgTable(
     }).notNull(),
     currentTier: membershipTierCodeEnum("current_tier").notNull(),
     requestedTier: membershipTierCodeEnum("requested_tier").notNull(),
+    newMembershipFeeInr: numeric("new_membership_fee_inr", {
+      precision: 10,
+      scale: 2,
+    })
+      .notNull()
+      .default("0.00"),
+    existingFeePaidInr: numeric("existing_fee_paid_inr", {
+      precision: 10,
+      scale: 2,
+    })
+      .notNull()
+      .default("0.00"),
     amountInr: numeric("amount_inr", { precision: 10, scale: 2 }).notNull(),
     status: varchar("status", { length: 24 }).notNull().default("pending"), // "pending" | "approved" | "rejected"
     paymentMethod: varchar("payment_method", { length: 32 })

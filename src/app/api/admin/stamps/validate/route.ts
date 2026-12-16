@@ -21,6 +21,8 @@ import {
 import { parseVastraQrPayload } from "@/lib/qr-utils"
 import { mapCustomerToDto, mapEligibleVoucherSummary } from "@/server/mappers"
 import { membershipService } from "@/server/services/membership.service"
+import { badgeExpiryService } from "@/server/services/badge-expiry.service"
+import { membershipInactivityService } from "@/server/services/membership-inactivity.service"
 
 const validateQrSchema = z.object({
   payload: z.string().trim().min(1, "Enter or scan a MANHAR membership ID"),
@@ -67,6 +69,27 @@ export async function POST(request: Request) {
         },
         { status: 404 }
       )
+    }
+
+    // Automatically evaluate 6-month inactivity before returning counter billing details
+    const activitySync =
+      await membershipInactivityService.evaluateAndSyncForCustomer({
+        customerId: membership.customer.id,
+        dbOrTx: db,
+      })
+    const membershipStatus = activitySync?.membershipStatus ?? membership.status
+    const isMembershipActive = membershipStatus === "active"
+    const syncedMembership = {
+      ...membership,
+      status: membershipStatus,
+      inactivatedAt: activitySync?.inactivatedAt ?? membership.inactivatedAt,
+      lastQualifyingActivityAt:
+        activitySync?.lastQualifyingActivityAt ??
+        membership.lastQualifyingActivityAt,
+    }
+    const syncedProfile = {
+      ...membership.customer,
+      status: isMembershipActive ? membership.customer.status : ("inactive" as const),
     }
 
     const [
@@ -121,18 +144,47 @@ export async function POST(request: Request) {
         ? "discount"
         : "capped_credit"
 
-    const birthdayBenefit = evaluateBirthdayBenefitWindow({
+    const rawBirthdayBenefit = evaluateBirthdayBenefitWindow({
       birthdayIso: membership.customer.birthday,
       tier: membership.tier,
       timeZone: storeTimezone,
       benefitMode: birthdayBenefitMode,
       redeemedYears: bdayRedemptions.map((r) => r.birthdayYear),
     })
+    const birthdayBenefit = isMembershipActive
+      ? rawBirthdayBenefit
+      : {
+          ...rawBirthdayBenefit,
+          isEligibleNow: false,
+          statusMessage:
+            "Membership is inactive (6+ months without qualifying activity). Active birthday benefits are disabled.",
+        }
 
     const todayIso = new Date().toISOString().slice(0, 10)
-    const eligibleVouchers = vouchers
-      .filter((v) => v.status === "eligible" && v.expiryDate >= todayIso)
-      .map(mapEligibleVoucherSummary)
+    const eligibleVouchers = isMembershipActive
+      ? vouchers
+          .filter((v) => v.status === "eligible" && v.expiryDate >= todayIso)
+          .map(mapEligibleVoucherSummary)
+      : []
+
+    const stampsPerCard =
+      syncedMembership.stampsPerCard || tierConfig.badgesRequired || 8
+    const badgeSync =
+      await badgeExpiryService.computeAndSyncActiveStampsForCustomer({
+        customerId: membership.customer.id,
+        membership: {
+          id: syncedMembership.id,
+          currentStamps: syncedMembership.currentStamps,
+          stampsPerCard,
+          currentCycleNumber: syncedMembership.currentCycleNumber,
+        },
+        timeZone: storeTimezone,
+        dbOrTx: db,
+      })
+    syncedMembership.currentStamps = badgeSync.activeStamps
+
+    const isEligibleForNinthReward =
+      isMembershipActive && badgeSync.activeStamps >= stampsPerCard
 
     const latestStamp = stamps.find((s) => s.status !== "rejected")
     const secondsSinceLastStamp = latestStamp
@@ -144,8 +196,8 @@ export async function POST(request: Request) {
 
     return NextResponse.json({
       customer: mapCustomerToDto({
-        profile: membership.customer,
-        membership,
+        profile: syncedProfile,
+        membership: syncedMembership,
         stamps,
         vouchers,
         redemptions,
@@ -153,6 +205,12 @@ export async function POST(request: Request) {
         tierConfig,
       }),
       tierConfig,
+      isMembershipActive,
+      membershipStatus,
+      inactivityReason: !isMembershipActive
+        ? activitySync?.evaluation.reason ?? null
+        : null,
+      isEligibleForNinthReward,
       manharDiscountPercent,
       birthdayBenefit,
       eligibleVouchers,

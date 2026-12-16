@@ -1,7 +1,13 @@
 "use client"
 
 import * as React from "react"
-import { AlertCircle, RefreshCw, UserPlus } from "lucide-react"
+import {
+  AlertCircle,
+  MessageCircle,
+  RefreshCw,
+  UserPlus,
+  X,
+} from "lucide-react"
 import { PageHeader } from "@/components/shared/page-header"
 import { Button } from "@/components/ui/button"
 import { CustomerSummaryCards } from "@/components/admin/customers/customer-summary-cards"
@@ -15,6 +21,7 @@ import {
 import { CustomerFormModal } from "@/components/admin/customers/customer-form-modal"
 import { DeleteCustomerModal } from "@/components/admin/customers/delete-customer-modal"
 import { UpgradeRequestsPanel } from "@/components/admin/customers/upgrade-requests-panel"
+import { WhatsAppMessagingModal } from "@/components/admin/customers/whatsapp-messaging-modal"
 import { useCustomers } from "@/hooks/use-customers"
 import { useStoreAuth } from "@/hooks/use-auth"
 import {
@@ -53,10 +60,59 @@ export function CustomersManagementView() {
   const [currentPage, setCurrentPage] = React.useState(1)
   const [pageSize, setPageSize] = React.useState(8)
 
-  // Modal states
+  // Modal & WhatsApp selection states
   const [addOpen, setAddOpen] = React.useState(false)
   const [editingCustomer, setEditingCustomer] = React.useState<Customer | null>(null)
   const [deletingCustomer, setDeletingCustomer] = React.useState<Customer | null>(null)
+  const [selectedIds, setSelectedIds] = React.useState<Set<string>>(
+    () => new Set()
+  )
+  const [whatsappTargets, setWhatsappTargets] = React.useState<Customer[]>([])
+  const [whatsappOpen, setWhatsappOpen] = React.useState(false)
+
+  const handleToggleSelect = React.useCallback((customerId: string) => {
+    setSelectedIds((prev) => {
+      const next = new Set(prev)
+      if (next.has(customerId)) next.delete(customerId)
+      else next.add(customerId)
+      return next
+    })
+  }, [])
+
+  const handleToggleSelectAllVisible = React.useCallback(
+    (visibleIds: string[], selectAll: boolean) => {
+      setSelectedIds((prev) => {
+        const next = new Set(prev)
+        if (selectAll) {
+          for (const id of visibleIds) next.add(id)
+        } else {
+          for (const id of visibleIds) next.delete(id)
+        }
+        return next
+      })
+    },
+    []
+  )
+
+  const handleClearSelection = React.useCallback(() => {
+    setSelectedIds(new Set())
+  }, [])
+
+  const selectedCustomers = React.useMemo(
+    () => customers.filter((c) => selectedIds.has(c.id)),
+    [customers, selectedIds]
+  )
+
+  const handleOpenWhatsAppSingle = React.useCallback((customer: Customer) => {
+    setWhatsappTargets([customer])
+    setWhatsappOpen(true)
+  }, [])
+
+  const handleOpenWhatsAppBulk = React.useCallback(() => {
+    if (selectedCustomers.length === 0) return
+    setWhatsappTargets(selectedCustomers)
+    setWhatsappOpen(true)
+  }, [selectedCustomers])
 
   const normalizedQuery = searchQuery.trim().toLowerCase()
 
@@ -244,10 +300,52 @@ export function CustomersManagementView() {
         onResetAll={handleResetAll}
       />
 
+      {/* Bulk WhatsApp Selection Action Bar */}
+      {selectedCustomers.length > 0 && (
+        <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-[#128C7E]/35 bg-[#E7F3EE] px-4 py-3 text-xs shadow-vastra-sm">
+          <div className="flex items-center gap-2.5 text-[#022B20]">
+            <span className="inline-flex size-6 items-center justify-center rounded-full bg-[#063D2E] font-mono text-[11px] font-bold text-[#D9AD52]">
+              {selectedCustomers.length}
+            </span>
+            <span className="font-semibold">
+              {selectedCustomers.length}{" "}
+              {selectedCustomers.length === 1 ? "customer" : "customers"}{" "}
+              selected
+            </span>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2">
+            <Button
+              type="button"
+              size="sm"
+              onClick={handleOpenWhatsAppBulk}
+              className="rounded-xl bg-[#128C7E] text-white hover:bg-[#0E7468]"
+            >
+              <MessageCircle className="size-3.5" />
+              <span>Message Selected on WhatsApp</span>
+            </Button>
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              onClick={handleClearSelection}
+              className="rounded-xl"
+            >
+              <X className="size-3.5" />
+              <span>Deselect All</span>
+            </Button>
+          </div>
+        </div>
+      )}
+
       {/* Section 2: Sortable & Paginated Table */}
       <CustomerTable
         customers={filteredAndSorted}
         totalUnfilteredCount={customers.length}
+        selectedIds={selectedIds}
+        onToggleSelect={handleToggleSelect}
+        onToggleSelectAllVisible={handleToggleSelectAllVisible}
+        onWhatsAppCustomer={handleOpenWhatsAppSingle}
         sortField={sortField}
         sortDirection={sortDirection}
         currentPage={currentPage}
@@ -292,6 +390,13 @@ export function CustomersManagementView() {
           if (!open) setDeletingCustomer(null)
         }}
         onConfirmDelete={handleConfirmDelete}
+      />
+
+      {/* Individual & Bulk WhatsApp Messaging Queue Modal */}
+      <WhatsAppMessagingModal
+        open={whatsappOpen}
+        onOpenChange={setWhatsappOpen}
+        customers={whatsappTargets}
       />
     </div>
   )

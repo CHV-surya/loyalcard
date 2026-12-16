@@ -1,0 +1,1 @@
+ALTER TABLE "stamp_transactions" ADD COLUMN "expiry_date" date;

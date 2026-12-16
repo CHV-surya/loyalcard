@@ -21,6 +21,12 @@ import {
   normalizeTierCode,
   tierCodeToLabel,
 } from "@/lib/membership-rules"
+import {
+  evaluateBadgeExpiry,
+  partitionCurrentCycleBadges,
+  toStoreCalendarDateIso,
+} from "@/lib/badge-expiry"
+import { DEFAULT_STORE_TIMEZONE } from "@/lib/manhar-benefits"
 import type {
   MembershipRewardType,
   MembershipTierAssignmentRecord,
@@ -54,6 +60,7 @@ import type {
   CampaignBannerPreset,
 } from "@/types/campaign"
 import type {
+  BadgeBillSummary,
   CustomerNotification,
   NotificationPreferences,
 } from "@/types/loyalty"
@@ -250,6 +257,7 @@ export function mapStoreBillToDto(
     regularItemsAmountInr: hasCategoryBreakdown ? storedRegular : originalAmount,
     offerItemsAmountInr: hasCategoryBreakdown ? storedOffer : 0,
     manharOfferDiscountInr: Number(row.manharOfferDiscountInr ?? 0),
+    offerItemDiscountInr: Number(row.offerItemDiscountInr ?? 0),
     itemDescription: row.itemDescription ?? undefined,
     appliedVoucherCode: row.appliedVoucherCodeSnapshot ?? undefined,
     appliedRewardName: row.appliedRewardNameSnapshot ?? undefined,
@@ -271,6 +279,7 @@ export function mapStoreBillToDto(
     discountAmountInr: discountAmount,
     totalSavedInr: discountAmount,
     finalPayableAmountInr: Number(row.finalPayableAmountInr),
+    isExchangePurchase: Boolean(row.isExchangePurchase),
     badgeEarned: row.badgeEarned,
     staffName: row.staffNameSnapshot,
     staffRole: row.staffRoleSnapshot,
@@ -341,14 +350,76 @@ export function mapCustomerToDto(params: {
     stampsEarned: st.stampsIssued,
   }))
 
-  const stampHistory: CustomerStampHistoryItem[] = stamps.map((st) => ({
-    id: st.id,
-    date: toIsoDate(st.issuedAt),
-    stampsDelta: st.stampsIssued,
-    balanceAfter: st.newStamps,
-    reason: st.purchaseNote ?? "Flagship Boutique Purchase",
-    staffName: st.staffNameSnapshot,
-  }))
+  const bills = params.bills ?? []
+  const now = new Date()
+  const currentCycleNumber = membership?.currentCycleNumber ?? 1
+  const billByStampId = new Map<string, typeof storeBills.$inferSelect>()
+  const billByCode = new Map<string, typeof storeBills.$inferSelect>()
+  for (const b of bills) {
+    if (b.customerId !== profile.id) continue
+    if (b.stampTransactionId && !billByStampId.has(b.stampTransactionId)) {
+      billByStampId.set(b.stampTransactionId, b)
+    }
+    if (b.billCode && !billByCode.has(b.billCode.toUpperCase())) {
+      billByCode.set(b.billCode.toUpperCase(), b)
+    }
+  }
+
+  const toBillSummary = (
+    b: typeof storeBills.$inferSelect | undefined
+  ): BadgeBillSummary | null => {
+    if (!b || b.customerId !== profile.id) return null
+    const originalAmount = Number(b.originalAmountInr)
+    const storedRegular = Number(b.regularItemsAmountInr ?? 0)
+    const storedOffer = Number(b.offerItemsAmountInr ?? 0)
+    const hasCategoryBreakdown = storedRegular > 0 || storedOffer > 0
+    return {
+      billId: b.id,
+      billCode: b.billCode,
+      purchaseDate: toStoreCalendarDateIso(b.billedAt, DEFAULT_STORE_TIMEZONE),
+      purchaseTime: toTimeLabel(b.billedAt),
+      regularItemsAmountInr: hasCategoryBreakdown ? storedRegular : originalAmount,
+      manharOfferDiscountInr: Number(b.manharOfferDiscountInr ?? 0),
+      offerItemsAmountInr: hasCategoryBreakdown ? storedOffer : 0,
+      offerItemDiscountInr: Number(b.offerItemDiscountInr ?? 0),
+      membershipDiscountInr: Number(b.manharMemberDiscountInr ?? 0),
+      totalBillInr: originalAmount,
+      totalSavedInr: Number(b.discountAmountInr ?? 0),
+      finalPayableAmountInr: Number(b.finalPayableAmountInr),
+      membershipTier: b.membershipTierSnapshot,
+      birthdayBenefitAmountInr: Number(b.birthdayBenefitAmountInr ?? 0),
+    }
+  }
+
+  const stampHistory: CustomerStampHistoryItem[] = stamps.map((st) => {
+    const expiryEval = evaluateBadgeExpiry({
+      issuedAt: st.issuedAt,
+      storedExpiryDateIso: st.expiryDate,
+      now,
+      timeZone: DEFAULT_STORE_TIMEZONE,
+    })
+    const linkedBill =
+      billByStampId.get(st.id) ??
+      (st.invoiceNumber
+        ? billByCode.get(st.invoiceNumber.trim().toUpperCase())
+        : undefined)
+    const summary = toBillSummary(linkedBill)
+    return {
+      id: st.id,
+      date: expiryEval.earnedDateIso,
+      earnedDateIso: expiryEval.earnedDateIso,
+      expiryDateIso: expiryEval.expiryDateIso,
+      isExpired: expiryEval.isExpired,
+      isCurrentCycle: st.cycleNumber === currentCycleNumber,
+      cycleNumber: st.cycleNumber,
+      billCode: summary?.billCode ?? st.invoiceNumber ?? undefined,
+      billSummary: summary,
+      stampsDelta: st.stampsIssued,
+      balanceAfter: st.newStamps,
+      reason: st.purchaseNote ?? "Flagship Boutique Purchase",
+      staffName: st.staffNameSnapshot,
+    }
+  })
 
   const rewardHistory: CustomerRewardHistoryItem[] = redemptions.map((rdm) => ({
     id: rdm.id,
@@ -427,6 +498,25 @@ export function mapCustomerToDto(params: {
     assignedAt: new Date(a.assignedAt).toISOString(),
   }))
 
+  const membershipStatus = membership?.status ?? "active"
+  const isMembershipActive = membershipStatus === "active"
+  const stampsPerCard =
+    membership?.stampsPerCard ?? resolvedTierConfig.badgesRequired
+  const evaluatedCurrentCycle = partitionCurrentCycleBadges({
+    stamps,
+    currentCycleNumber,
+    stampsPerCard,
+    now,
+    timeZone: DEFAULT_STORE_TIMEZONE,
+  })
+  const currentStamps =
+    evaluatedCurrentCycle.totalCycleCount > 0
+      ? evaluatedCurrentCycle.activeCount
+      : membership?.currentStamps ?? 0
+  const expiredStampsCount = evaluatedCurrentCycle.expiredCount
+  const isEligibleForNinthReward =
+    isMembershipActive && currentStamps >= stampsPerCard
+
   return {
     id: profile.id,
     customerId: membership?.membershipCode ?? "VST-PENDING",
@@ -437,15 +527,32 @@ export function mapCustomerToDto(params: {
     gender: dbGenderToUi(profile.gender),
     address: profile.address ?? undefined,
     registrationDate: toIsoDate(profile.registrationDate),
-    status: profile.status,
+    status: isMembershipActive ? profile.status : "inactive",
     tier: dbTierToUi(membership?.tier),
+    membershipStatus,
+    isMembershipActive,
+    lastQualifyingActivityDate: membership?.lastQualifyingActivityAt
+      ? toIsoDate(membership.lastQualifyingActivityAt)
+      : null,
+    inactivatedAt: membership?.inactivatedAt
+      ? new Date(membership.inactivatedAt).toISOString()
+      : null,
+    membershipFeePaidInr:
+      membership?.membershipFeeInr !== null &&
+      membership?.membershipFeeInr !== undefined
+        ? Number(membership.membershipFeeInr)
+        : resolvedTierConfig.membershipFeeInr,
+    isEligibleForNinthReward,
     membershipTier: resolvedTierConfig,
     tierAssignments,
     totalVisits: profile.totalVisits,
-    currentStamps: membership?.currentStamps ?? 0,
-    stampsPerCard: membership?.stampsPerCard ?? resolvedTierConfig.badgesRequired,
+    currentStamps,
+    expiredStampsCount,
+    stampsPerCard,
     totalStampsEarned: membership?.lifetimeStampsEarned ?? 0,
-    availableRewards: eligibleVoucherCount,
+    availableRewards: isEligibleForNinthReward
+      ? Math.max(1, eligibleVoucherCount)
+      : eligibleVoucherCount,
     totalRewardsRedeemed: membership?.lifetimeRewardsRedeemed ?? redemptions.length,
     lastVisitDate: toIsoDate(profile.lastVisitDate ?? profile.registrationDate),
     purchases,

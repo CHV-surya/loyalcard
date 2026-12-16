@@ -29,9 +29,16 @@ const confirmBillSchema = z.object({
     .min(0, "MANHAR Offer Discount cannot be negative")
     .max(5_000_000, "MANHAR Offer Discount exceeds limit")
     .optional(),
+  offerItemDiscountInr: z
+    .number()
+    .min(0, "Offer Discount cannot be negative")
+    .max(5_000_000, "Offer Discount exceeds limit")
+    .optional(),
   itemDescription: z.string().trim().max(255).optional(),
   applyVoucherCode: z.string().trim().max(48).optional(),
+  applyNinthPurchaseReward: z.boolean().optional(),
   applyBirthdayBenefit: z.boolean().optional(),
+  isExchangePurchase: z.boolean().optional(),
   source: z.enum(["qr_scan", "manual_lookup"]).optional(),
   idempotencyKey: z.string().trim().max(128).optional(),
   bypassDuplicateCooldown: z.boolean().optional(),
@@ -87,9 +94,12 @@ export async function POST(request: Request) {
       offerItemsAmountInr: parsed.data.offerItemsAmountInr,
       originalAmountInr: parsed.data.originalAmountInr,
       manharOfferDiscountInr: parsed.data.manharOfferDiscountInr,
+      offerItemDiscountInr: parsed.data.offerItemDiscountInr,
       itemDescription: parsed.data.itemDescription,
       applyVoucherCode: parsed.data.applyVoucherCode || undefined,
+      applyNinthPurchaseReward: Boolean(parsed.data.applyNinthPurchaseReward),
       applyBirthdayBenefit: Boolean(parsed.data.applyBirthdayBenefit),
+      isExchangePurchase: Boolean(parsed.data.isExchangePurchase),
       staffUserId: guard.context.user.id,
       staffName: guard.context.user.name,
       staffRole,
@@ -112,6 +122,9 @@ export async function POST(request: Request) {
         DISCOUNT_EXCEEDS_BILL: 400,
         CANNOT_COMBINE_OFFER_DISCOUNT_AND_VOUCHER: 400,
         DUPLICATE_RECENT: 409,
+        MEMBERSHIP_INACTIVE: 400,
+        NINTH_REWARD_NOT_ELIGIBLE: 409,
+        NINTH_REWARD_ALREADY_REDEEMED: 409,
         VOUCHER_NOT_FOUND: 404,
         VOUCHER_ALREADY_REDEEMED: 409,
         VOUCHER_EXPIRED: 409,

@@ -26,15 +26,15 @@ export const MEMBERSHIP_DISCOUNT_SHARE_PERCENT: Record<
 
 /**
  * Annual birthday benefit cap (INR) for each membership category:
- * - Silver:   ₹0 (no birthday benefit)
- * - Gold:     ₹500
- * - Platinum: ₹700
+ * - Silver:   ₹300 (birthday + previous 2 calendar days)
+ * - Gold:     ₹500 (birthday + previous 6 calendar days)
+ * - Platinum: ₹700 (1 calendar month before birthday through birthday)
  */
 export const MEMBERSHIP_BIRTHDAY_BENEFIT_INR: Record<
   MembershipTierCode,
   number
 > = {
-  silver: 0,
+  silver: 300,
   gold: 500,
   platinum: 700,
 }
@@ -53,6 +53,7 @@ export interface CategoryBillCalculation {
   offerItemsAmountInr: number
   totalBillInr: number
   manharOfferDiscountInr: number
+  offerItemDiscountInr: number
   membershipTier: MembershipTierCode
   membershipSharePercent: number
   membershipDiscountInr: number
@@ -61,45 +62,47 @@ export interface CategoryBillCalculation {
 }
 
 /**
- * Category-based MANHAR counter billing calculation (manual offer discount):
+ * Category-based MANHAR counter billing calculation (separate manual discounts):
  *   Total Bill          = Regular Items + Offer Items
  *   Membership Discount = MANHAR Offer Discount * Membership Share %
  *                         (Silver 50%, Gold 80%, Platinum 100%)
- *   Total Saved         = MANHAR Offer Discount + Membership Discount
+ *                         Computed strictly from MANHAR Offer Discount ONLY —
+ *                         never from Offer Discount (prevents double calculation).
+ *   Total Saved         = MANHAR Offer Discount + Membership Discount + Offer Discount
  *   Final Payable       = Total Bill - Total Saved
- *
- * Example (Silver):
- *   Regular ₹6,500 + Offer ₹3,000 = Total Bill ₹9,500
- *   MANHAR Offer Discount = ₹650
- *   Membership Discount   = ₹650 * 50% = ₹325
- *   Total Saved           = ₹650 + ₹325 = ₹975
- *   Final Payable         = ₹9,500 - ₹975 = ₹8,525
  */
 export function calculateCategoryBill(params: {
   regularItemsAmountInr: number
   offerItemsAmountInr: number
   manharOfferDiscountInr: number
+  offerItemDiscountInr?: number
   tier: MembershipTierCode | MembershipTierLabel | string | null | undefined
 }): CategoryBillCalculation {
   const regular = roundCurrencyInr(Math.max(0, params.regularItemsAmountInr))
   const offer = roundCurrencyInr(Math.max(0, params.offerItemsAmountInr))
   const totalBill = roundCurrencyInr(regular + offer)
-  const offerDiscount = roundCurrencyInr(
+  const manharOfferDiscount = roundCurrencyInr(
     Math.max(0, params.manharOfferDiscountInr)
+  )
+  const offerItemDiscount = roundCurrencyInr(
+    Math.max(0, params.offerItemDiscountInr ?? 0)
   )
   const tierCode = normalizeTierCode(params.tier)
   const sharePct = MEMBERSHIP_DISCOUNT_SHARE_PERCENT[tierCode]
   const membershipDiscount = roundCurrencyInr(
-    (offerDiscount * sharePct) / 100
+    (manharOfferDiscount * sharePct) / 100
   )
-  const totalSaved = roundCurrencyInr(offerDiscount + membershipDiscount)
+  const totalSaved = roundCurrencyInr(
+    manharOfferDiscount + membershipDiscount + offerItemDiscount
+  )
   const finalPayable = roundCurrencyInr(Math.max(0, totalBill - totalSaved))
 
   return {
     regularItemsAmountInr: regular,
     offerItemsAmountInr: offer,
     totalBillInr: totalBill,
-    manharOfferDiscountInr: offerDiscount,
+    manharOfferDiscountInr: manharOfferDiscount,
+    offerItemDiscountInr: offerItemDiscount,
     membershipTier: tierCode,
     membershipSharePercent: sharePct,
     membershipDiscountInr: membershipDiscount,
@@ -299,7 +302,7 @@ export interface BirthdayBenefitEligibility {
 /**
  * Evaluates tier-specific, backward-looking calendar-date birthday eligibility
  * in the store timezone (`Asia/Kolkata` default):
- * - Silver:   [birthday - 2 calendar days, birthday]  (no ₹ benefit)
+ * - Silver:   [birthday - 2 calendar days, birthday]  (₹300 benefit)
  * - Gold:     [birthday - 6 calendar days, birthday]  (₹500 benefit)
  * - Platinum: [birthday - 1 calendar month, birthday] (₹700 benefit)
  *
@@ -349,7 +352,7 @@ export function evaluateBirthdayBenefitWindow(params: {
       timezone: tz,
       statusMessage: hasTierBenefit
         ? `Add your birthday in Profile to unlock your ₹${cap} ${tierLabel} birthday benefit.`
-        : "Silver membership does not include a birthday benefit. Upgrade to Gold (₹500) or Platinum (₹700) to unlock annual birthday privileges.",
+        : "No birthday benefit is configured for this membership tier.",
     }
   }
 
@@ -402,8 +405,7 @@ export function evaluateBirthdayBenefitWindow(params: {
 
   let statusMessage: string
   if (!hasTierBenefit) {
-    statusMessage =
-      "Silver membership does not include a birthday benefit. Upgrade to Gold (₹500) or Platinum (₹700) to unlock annual birthday privileges."
+    statusMessage = "No birthday benefit is configured for this membership tier."
   } else if (alreadyRedeemed) {
     statusMessage = `Your ₹${cap} ${tierLabel} birthday benefit for ${targetBirthday.year} has already been redeemed.`
   } else if (isEligibleNow) {
@@ -512,17 +514,70 @@ export function sanitizeWhatsappDigits(phone: string): string {
   return digits
 }
 
+export interface UpgradePricingBreakdown {
+  currentTier: MembershipTierCode
+  requestedTier: MembershipTierCode
+  existingFeePaidInr: number
+  newMembershipFeeInr: number
+  existingPaymentAdjustmentInr: number
+  finalUpgradeAmountPayableInr: number
+}
+
+/**
+ * Computes the server-authoritative membership upgrade difference:
+ *   Upgrade Amount = New Membership Fee - Existing Membership Fee Already Paid
+ * Examples:
+ * - Silver (₹250) -> Gold (₹500)     = ₹250
+ * - Silver (₹250) -> Platinum (₹700) = ₹450
+ * - Gold   (₹500) -> Platinum (₹700) = ₹200
+ */
+export function calculateUpgradePricing(params: {
+  currentTier: MembershipTierCode | MembershipTierLabel | string
+  requestedTier: MembershipTierCode | MembershipTierLabel | string
+  existingFeePaidInr: number
+  newMembershipFeeInr: number
+}): UpgradePricingBreakdown {
+  const currentTier = normalizeTierCode(params.currentTier)
+  const requestedTier = normalizeTierCode(params.requestedTier)
+  const existingPaid = roundCurrencyInr(Math.max(0, params.existingFeePaidInr))
+  const newFee = roundCurrencyInr(Math.max(0, params.newMembershipFeeInr))
+  const adjustment = roundCurrencyInr(Math.min(existingPaid, newFee))
+  const finalPayable = roundCurrencyInr(Math.max(0, newFee - existingPaid))
+
+  return {
+    currentTier,
+    requestedTier,
+    existingFeePaidInr: existingPaid,
+    newMembershipFeeInr: newFee,
+    existingPaymentAdjustmentInr: adjustment,
+    finalUpgradeAmountPayableInr: finalPayable,
+  }
+}
+
 export function buildUpgradeWhatsAppMessage(params: {
   customerName: string
   membershipId: string
   currentTier: MembershipTierLabel | MembershipTierCode
   requestedTier: MembershipTierLabel | MembershipTierCode
   amountInr: number
+  newMembershipFeeInr?: number
+  existingFeePaidInr?: number
   paymentDateFormatted: string
   requestCode: string
 }): string {
   const currentLabel = tierCodeToLabel(params.currentTier)
   const requestedLabel = tierCodeToLabel(params.requestedTier)
+  const feeBreakdownLines =
+    params.newMembershipFeeInr &&
+    params.existingFeePaidInr !== undefined &&
+    params.existingFeePaidInr > 0
+      ? [
+          `New Plan Fee: ₹${params.newMembershipFeeInr.toLocaleString("en-IN")}`,
+          `Previously Paid (${currentLabel}): -₹${params.existingFeePaidInr.toLocaleString("en-IN")}`,
+          `Upgrade Difference Paid: ₹${params.amountInr.toLocaleString("en-IN")}`,
+        ]
+      : [`Amount: ₹${params.amountInr.toLocaleString("en-IN")}`]
+
   return [
     "Hello MANHAR Admin,",
     "",
@@ -532,7 +587,7 @@ export function buildUpgradeWhatsAppMessage(params: {
     `Membership ID: ${params.membershipId}`,
     `Current Plan: ${currentLabel}`,
     `Requested Plan: ${requestedLabel}`,
-    `Amount: ₹${params.amountInr.toLocaleString("en-IN")}`,
+    ...feeBreakdownLines,
     `Payment Date: ${params.paymentDateFormatted}`,
     `Request ID: ${params.requestCode}`,
     "",
@@ -547,6 +602,8 @@ export function buildUpgradeWhatsAppUrl(params: {
   currentTier: MembershipTierLabel | MembershipTierCode
   requestedTier: MembershipTierLabel | MembershipTierCode
   amountInr: number
+  newMembershipFeeInr?: number
+  existingFeePaidInr?: number
   paymentDateFormatted: string
   requestCode: string
 }): string {
