@@ -124,6 +124,7 @@ interface CustomerAuthContextValue {
     name: string
     email?: string
     phone: string
+    birthday?: string
     password: string
   }) => Promise<CustomerUser>
   updateProfile: (
@@ -266,11 +267,13 @@ export function CustomerAuthProvider({
       name,
       email,
       phone,
+      birthday,
       password,
     }: {
       name: string
       email?: string
       phone: string
+      birthday?: string
       password: string
     }) => {
       setIsMutating(true)
@@ -283,6 +286,7 @@ export function CustomerAuthProvider({
             fullName: name.trim(),
             ...(email?.trim() ? { email: email.trim().toLowerCase() } : {}),
             phone: phone.trim(),
+            ...(birthday?.trim() ? { birthday: birthday.trim() } : {}),
             password,
           }),
         })

@@ -17,8 +17,10 @@ import { buttonVariants } from "@/components/ui/button"
 import { ROUTES } from "@/constants/routes"
 import {
   buildMemberPrivilegesList,
+  evaluateUpgradeUnlockEligibility,
   isValidUpgradeTransition,
   type MemberPrivilegeCardData,
+  type UpgradeUnlockEvaluation,
 } from "@/lib/manhar-benefits"
 import { normalizeTierCode } from "@/lib/membership-rules"
 import type { MembershipTierLabel } from "@/types/membership"
@@ -27,6 +29,8 @@ import { cn } from "@/lib/utils"
 interface MemberPrivilegesSectionProps {
   currentTier: MembershipTierLabel
   isMembershipActive?: boolean
+  activeBadges?: number
+  upgradeEligibility?: UpgradeUnlockEvaluation
   existingFeePaidInr?: number
   privileges?: MemberPrivilegeCardData[]
 }
@@ -64,6 +68,8 @@ const TIER_CARD_THEMES = {
 export function MemberPrivilegesSection({
   currentTier,
   isMembershipActive = true,
+  activeBadges = 0,
+  upgradeEligibility,
   existingFeePaidInr,
   privileges,
 }: MemberPrivilegesSectionProps) {
@@ -76,6 +82,13 @@ export function MemberPrivilegesSection({
     existingFeePaidInr ??
     list.find((p) => p.tierCode === currentCode)?.membershipFeeInr ??
     250
+  const eligibility =
+    upgradeEligibility ??
+    evaluateUpgradeUnlockEligibility({
+      currentTier: currentCode,
+      activeQualifyingBadges: activeBadges,
+      isMembershipActive,
+    })
 
   return (
     <section className="space-y-3" aria-label="Member Privileges">
@@ -105,12 +118,36 @@ export function MemberPrivilegesSection({
         </div>
       )}
 
+      {isMembershipActive &&
+        currentCode === "silver" &&
+        !eligibility.isUpgradeUnlocked && (
+          <div
+            data-upgrade-unlock-notice="locked"
+            className="flex items-start gap-2.5 rounded-2xl border border-[#D6CEBA] bg-white px-3.5 py-3 text-xs text-[#1C2321] shadow-xs"
+          >
+            <Award className="mt-0.5 size-4 shrink-0 text-[#063D2E]" />
+            <div className="space-y-0.5">
+              <p className="font-semibold text-[#1C2321]">
+                Earn {eligibility.requiredBadges} active badges to unlock upgrades (
+                {eligibility.activeQualifyingBadges}/{eligibility.requiredBadges})
+              </p>
+              <p className="text-[11px] leading-relaxed text-[#5B6662]">
+                Collect {eligibility.remainingBadgesToUnlock} more active
+                qualifying{" "}
+                {eligibility.remainingBadgesToUnlock === 1 ? "badge" : "badges"}{" "}
+                to unlock Gold and Platinum upgrade options.
+              </p>
+            </div>
+          </div>
+        )}
+
       <div className="space-y-3">
         {list.map((plan) => {
           const theme = TIER_CARD_THEMES[plan.tierCode]
           const isCurrent = isMembershipActive && plan.tierCode === currentCode
           const canUpgrade =
             isMembershipActive &&
+            eligibility.isUpgradeUnlocked &&
             isValidUpgradeTransition(currentCode, plan.tierCode)
           const upgradeDiff = Math.max(0, plan.membershipFeeInr - currentPlanFee)
 

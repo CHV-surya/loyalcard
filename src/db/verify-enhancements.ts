@@ -803,6 +803,11 @@ async function main() {
     )
 
     // 5. Membership Upgrade Workflow: Customer Request -> Pending -> Admin Approve/Reject
+    // Silver upgrades unlock only after 4 active qualifying badges — seed them for this test
+    const { seedActiveBadgesForTest } = await import(
+      "./test-helpers/seed-active-badges"
+    )
+    const undoSilverSeed = await seedActiveBadgesForTest(silverCust.id, 4)
     const custUpgradesRes = await fetch(`${BASE_URL}/api/customer/upgrades`, {
       headers: { Cookie: silverCust.cookie },
     })
@@ -948,6 +953,7 @@ async function main() {
       headers: adminHeaders,
       body: JSON.stringify({ tier: "Silver", reason: "Reset for test" }),
     })
+    await undoSilverSeed()
     console.log(
       "5. [PASS] Membership upgrade request, WhatsApp link, duplicate block, RBAC, Admin approve & reject verified"
     )

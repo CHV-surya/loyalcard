@@ -1,12 +1,14 @@
 "use client"
 
 import * as React from "react"
+import Link from "next/link"
 import {
   AlertCircle,
   ArrowRight,
   Award,
   CheckCircle2,
   Clock,
+  CreditCard,
   Crown,
   ExternalLink,
   Loader2,
@@ -19,11 +21,16 @@ import { Button, buttonVariants } from "@/components/ui/button"
 import { SurfaceCard } from "@/components/shared/surface-card"
 import { StatusBadge } from "@/components/shared/status-badge"
 import { EmptyState } from "@/components/shared/empty-state"
+import { ROUTES } from "@/constants/routes"
 import { formatCurrencyInr } from "@/lib/customer-utils"
 import { getTierBadgeStyle } from "@/lib/membership-rules"
 import { notifyCustomerWalletRefresh } from "@/hooks/use-customer-wallet"
 import { vastraToast } from "@/lib/toast"
-import type { MemberPrivilegeCardData } from "@/lib/manhar-benefits"
+import {
+  SILVER_UPGRADE_MIN_ACTIVE_BADGES,
+  type MemberPrivilegeCardData,
+  type UpgradeUnlockEvaluation,
+} from "@/lib/manhar-benefits"
 import type { MembershipTierCode, MembershipTierLabel } from "@/types/membership"
 import type { MembershipUpgradeRequestDto } from "@/types/upgrade"
 import { cn } from "@/lib/utils"
@@ -46,6 +53,12 @@ interface UpgradeContextPayload {
   manharDiscountPercent: number
   phonepeQrImageUrl: string | null
   adminWhatsappNumber: string
+  activeQualifyingBadges: number
+  badgesPerCard: number
+  upgradeMinBadgesRequired: number
+  remainingBadgesForUpgrade: number
+  isUpgradeUnlocked: boolean
+  upgradeEligibility?: UpgradeUnlockEvaluation
   allPrivileges: MemberPrivilegeCardData[]
   availableUpgrades: AvailableUpgradeOption[]
   requests: MembershipUpgradeRequestDto[]
@@ -234,6 +247,8 @@ export default function CustomerPaymentPage() {
 
   React.useEffect(() => {
     let cancelled = false
+    let inFlight = false
+    let lastSyncAt = 0
     const requestedPlanParam =
       typeof window !== "undefined"
         ? (
@@ -241,24 +256,79 @@ export default function CustomerPaymentPage() {
           ).toLowerCase()
         : ""
 
-    loadUpgradeContext().then(({ data, err }) => {
-      if (cancelled) return
-      if (err) {
-        setError(err)
-      } else if (data) {
-        setCtx(data)
-        const matchingParam = data.availableUpgrades.find(
-          (u) => u.tierCode === requestedPlanParam
-        )
-        // Only pre-select when explicitly navigated with ?plan=gold or ?plan=platinum;
-        // otherwise default to no upgrade selected so the customer's current membership theme is shown.
-        setSelectedPlan(matchingParam ? matchingParam.tierCode : null)
+    const syncContext = (isInitial: boolean, force = false) => {
+      if (cancelled || inFlight) return
+      const now = Date.now()
+      if (!force && !isInitial && now - lastSyncAt < 1_500) return
+      inFlight = true
+      lastSyncAt = now
+      loadUpgradeContext()
+        .then(({ data, err }) => {
+          if (cancelled) return
+          if (err) {
+            if (isInitial) setError(err)
+          } else if (data) {
+            setCtx(data)
+            if (isInitial) {
+              const matchingParam = data.availableUpgrades.find(
+                (u) => u.tierCode === requestedPlanParam
+              )
+              // Only pre-select when explicitly navigated with ?plan=gold or ?plan=platinum
+              // AND the requested tier is actually unlocked/available from the server.
+              setSelectedPlan(matchingParam ? matchingParam.tierCode : null)
+            } else {
+              // Keep selectedPlan valid if badge progress changed (e.g., expiry or tier change)
+              setSelectedPlan((prev) =>
+                prev && data.availableUpgrades.some((u) => u.tierCode === prev)
+                  ? prev
+                  : null
+              )
+            }
+          }
+          if (isInitial) setLoading(false)
+        })
+        .finally(() => {
+          inFlight = false
+        })
+    }
+
+    syncContext(true, true)
+
+    const onForceRefresh = () => syncContext(false, true)
+    const onVisibility = () => {
+      if (document.visibilityState === "visible") syncContext(false, false)
+    }
+    const onFocus = () => syncContext(false, false)
+    const onSwMessage = (event: MessageEvent) => {
+      const msgType = (event.data as { type?: string } | null)?.type
+      if (
+        msgType === "MANHAR_PUSH_RECEIVED" ||
+        msgType === "MANHAR_NOTIFICATIONS_REFRESH"
+      ) {
+        syncContext(false, true)
       }
-      setLoading(false)
-    })
+    }
+
+    window.addEventListener("vastra:api-wallet-refresh", onForceRefresh)
+    window.addEventListener("vastra:api-customer-notifs-refresh", onForceRefresh)
+    document.addEventListener("visibilitychange", onVisibility)
+    window.addEventListener("focus", onFocus)
+    const swContainer =
+      typeof navigator !== "undefined" && "serviceWorker" in navigator
+        ? navigator.serviceWorker
+        : null
+    swContainer?.addEventListener("message", onSwMessage)
 
     return () => {
       cancelled = true
+      window.removeEventListener("vastra:api-wallet-refresh", onForceRefresh)
+      window.removeEventListener(
+        "vastra:api-customer-notifs-refresh",
+        onForceRefresh
+      )
+      document.removeEventListener("visibilitychange", onVisibility)
+      window.removeEventListener("focus", onFocus)
+      swContainer?.removeEventListener("message", onSwMessage)
     }
   }, [loadUpgradeContext])
 
@@ -327,14 +397,27 @@ export default function CustomerPaymentPage() {
     (p) => uTierMatches(p.tierCode, selectedPlan)
   )
   const activePendingRequest = ctx.requests.find((r) => r.status === "pending")
+  const activeQualifyingBadges = ctx.activeQualifyingBadges ?? 0
+  const upgradeMinBadgesRequired =
+    ctx.upgradeMinBadgesRequired ?? SILVER_UPGRADE_MIN_ACTIVE_BADGES
+  const remainingBadgesForUpgrade =
+    ctx.remainingBadgesForUpgrade ??
+    Math.max(0, upgradeMinBadgesRequired - activeQualifyingBadges)
+  const isSilverUpgradeLocked =
+    ctx.isMembershipActive &&
+    ctx.currentTier === "silver" &&
+    !ctx.isUpgradeUnlocked
 
   // Active Payment Page Theme:
+  // - If Silver member has < 4 active badges -> Silver cream theme (upgrade options hidden)
   // - If customer selects Upgrade to Gold -> Gold deep forest green theme
   // - If customer selects Upgrade to Platinum -> Platinum premium maroon theme
   // - If no upgrade is selected -> customer's current membership theme (or Silver cream when inactive)
   const activeThemeTier: MembershipTierCode = !ctx.isMembershipActive
     ? "silver"
-    : selectedPlan ?? activePendingRequest?.requestedTier ?? ctx.currentTier
+    : isSilverUpgradeLocked
+      ? "silver"
+      : selectedPlan ?? activePendingRequest?.requestedTier ?? ctx.currentTier
   const theme = getPaymentTheme(activeThemeTier)
 
   return (
@@ -420,7 +503,7 @@ export default function CustomerPaymentPage() {
             </div>
           </div>
         </SurfaceCard>
-      ) : ctx.availableUpgrades.length === 0 ? (
+      ) : ctx.currentTier === "platinum" ? (
         <div
           className={cn(
             "space-y-2 rounded-2xl border p-4 transition-colors duration-300",
@@ -448,6 +531,155 @@ export default function CustomerPaymentPage() {
               </p>
             </div>
           </div>
+        </div>
+      ) : isSilverUpgradeLocked ? (
+        <section className="space-y-3" data-upgrade-locked="true">
+          <div
+            className={cn(
+              "space-y-3.5 rounded-2xl border p-4 transition-colors duration-300",
+              theme.surfaceCard
+            )}
+          >
+            <div className="flex items-start gap-3">
+              <span className="flex size-10 shrink-0 items-center justify-center rounded-xl bg-[#063D2E] text-[#D9AD52]">
+                <Award className="size-5" />
+              </span>
+              <div className="min-w-0 flex-1 space-y-1">
+                <p
+                  className={cn(
+                    "text-[10px] font-semibold tracking-[0.16em] uppercase",
+                    theme.accentText
+                  )}
+                >
+                  Membership Upgrade Progress
+                </p>
+                <h2
+                  className={cn(
+                    "font-serif text-base font-semibold",
+                    theme.headingText
+                  )}
+                >
+                  Earn {upgradeMinBadgesRequired} Active Badges to Unlock
+                  Upgrades
+                </h2>
+                <p className={cn("text-xs leading-relaxed", theme.mutedText)}>
+                  Complete{" "}
+                  <strong className={theme.strongText}>
+                    {remainingBadgesForUpgrade} more active qualifying{" "}
+                    {remainingBadgesForUpgrade === 1 ? "purchase" : "purchases"}
+                  </strong>{" "}
+                  (min ₹
+                  {(
+                    currentPlanDetails?.minQualifyingPurchaseInr ?? 1000
+                  ).toLocaleString("en-IN")}{" "}
+                  each) to unlock higher membership upgrade options. Only
+                  active, non-expired regular badges count; exchange purchases
+                  do not qualify.
+                </p>
+              </div>
+            </div>
+
+            <div className={cn("space-y-1.5 rounded-xl border p-3", theme.innerBox)}>
+              <div className="flex items-center justify-between text-xs">
+                <span className={cn("font-medium", theme.mutedText)}>
+                  Active Qualifying Badges
+                </span>
+                <span
+                  className={cn(
+                    "font-serif font-bold tabular-nums",
+                    theme.accentText
+                  )}
+                >
+                  {activeQualifyingBadges} / {upgradeMinBadgesRequired} required
+                </span>
+              </div>
+              <div className="h-2 w-full overflow-hidden rounded-full bg-[#E5DFCF]">
+                <div
+                  className="h-full rounded-full bg-[#063D2E] transition-all duration-300"
+                  style={{
+                    width: `${Math.min(
+                      100,
+                      Math.round(
+                        (activeQualifyingBadges /
+                          Math.max(1, upgradeMinBadgesRequired)) *
+                          100
+                      )
+                    )}%`,
+                  }}
+                />
+              </div>
+            </div>
+
+            <Link
+              href={ROUTES.customer.card}
+              className={cn(
+                buttonVariants({ variant: "default", size: "lg" }),
+                "h-11 w-full rounded-xl text-xs font-semibold",
+                theme.ctaButton
+              )}
+            >
+              <CreditCard className="size-4" />
+              <span>View My Loyalty Card</span>
+            </Link>
+          </div>
+
+          {activePendingRequest && (
+            <div
+              className={cn(
+                "space-y-3 rounded-2xl border-2 border-[#D9AD52]/75 p-4 transition-colors duration-300",
+                theme.surfaceCard
+              )}
+            >
+              <div className="flex items-start justify-between gap-2">
+                <div>
+                  <StatusBadge tone="gold">
+                    <Clock className="size-3" />
+                    <span>Pending Admin Verification</span>
+                  </StatusBadge>
+                  <h3
+                    className={cn(
+                      "mt-1.5 font-serif text-base font-semibold",
+                      theme.headingText
+                    )}
+                  >
+                    Request {activePendingRequest.requestCode}
+                  </h3>
+                  <p className={cn("text-xs", theme.mutedText)}>
+                    {activePendingRequest.currentTierLabel} →{" "}
+                    <strong className={theme.strongText}>
+                      {activePendingRequest.requestedTierLabel}
+                    </strong>{" "}
+                    · {formatCurrencyInr(activePendingRequest.amountInr)}
+                  </p>
+                </div>
+              </div>
+              <a
+                href={activePendingRequest.whatsappUrl}
+                target="_blank"
+                rel="noopener noreferrer"
+                className={cn(
+                  buttonVariants({ variant: "default", size: "lg" }),
+                  "h-11 w-full rounded-xl text-xs",
+                  theme.whatsappButton
+                )}
+              >
+                <MessageCircle className="size-4" />
+                <span>Send Screenshot on WhatsApp to Admin</span>
+                <ExternalLink className="size-3.5" />
+              </a>
+            </div>
+          )}
+        </section>
+      ) : ctx.availableUpgrades.length === 0 ? (
+        <div
+          className={cn(
+            "space-y-2 rounded-2xl border p-4 transition-colors duration-300",
+            theme.surfaceCard
+          )}
+        >
+          <p className={cn("text-xs", theme.mutedText)}>
+            No upgrade options are currently available for your membership.
+          </p>
         </div>
       ) : (
         <section className="space-y-3">

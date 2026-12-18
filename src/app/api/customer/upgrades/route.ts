@@ -90,6 +90,7 @@ export async function POST(request: Request) {
       const statusMap: Record<UpgradeRequestError["code"], number> = {
         CUSTOMER_NOT_FOUND: 404,
         MEMBERSHIP_INACTIVE: 400,
+        INSUFFICIENT_BADGES_FOR_UPGRADE: 403,
         INVALID_UPGRADE_TIER: 400,
         DUPLICATE_PENDING_REQUEST: 409,
         REQUEST_NOT_FOUND: 404,

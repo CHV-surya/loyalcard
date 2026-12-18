@@ -17,7 +17,9 @@ import {
   buildUpgradeWhatsAppUrl,
   calculateUpgradePricing,
   DEFAULT_MANHAR_DISCOUNT_PERCENT,
-  getAvailableUpgradeTiers,
+  DEFAULT_STORE_TIMEZONE,
+  evaluateUpgradeUnlockEligibility,
+  getEligibleUpgradeTiers,
   isValidUpgradeTransition,
 } from "@/lib/manhar-benefits"
 import {
@@ -25,6 +27,7 @@ import {
   normalizeTierCode,
   tierCodeToLabel,
 } from "@/lib/membership-rules"
+import { badgeExpiryService } from "@/server/services/badge-expiry.service"
 import { ensureMembershipTierDefaults } from "@/server/services/membership.service"
 import { membershipInactivityService } from "@/server/services/membership-inactivity.service"
 import { pushNotificationService } from "@/server/services/push-notification.service"
@@ -109,6 +112,7 @@ export class UpgradeRequestError extends Error {
     public readonly code:
       | "CUSTOMER_NOT_FOUND"
       | "MEMBERSHIP_INACTIVE"
+      | "INSUFFICIENT_BADGES_FOR_UPGRADE"
       | "INVALID_UPGRADE_TIER"
       | "DUPLICATE_PENDING_REQUEST"
       | "REQUEST_NOT_FOUND"
@@ -168,9 +172,24 @@ export const upgradeRequestsService = {
     const manharDiscountPercent = settings
       ? Number(settings.manharDiscountPercent)
       : DEFAULT_MANHAR_DISCOUNT_PERCENT
+    const storeTimezone = settings?.storeTimezone || DEFAULT_STORE_TIMEZONE
     const adminWhatsappNumber =
       settings?.adminWhatsappNumber || settings?.supportPhone || "+918041289400"
     const phonepeQrImageUrl = settings?.phonepeQrImageUrl ?? null
+
+    // Authoritative server-side active (non-expired) qualifying badge progress
+    const activeBadgeSync =
+      await badgeExpiryService.computeAndSyncActiveStampsForCustomer({
+        customerId,
+        membership: {
+          id: membership.id,
+          currentStamps: membership.currentStamps,
+          stampsPerCard: membership.stampsPerCard,
+          currentCycleNumber: membership.currentCycleNumber,
+        },
+        timeZone: storeTimezone,
+        dbOrTx: db,
+      })
 
     const tierConfigs = Array.from(tierMap.values())
     const currentConfig =
@@ -185,9 +204,16 @@ export const upgradeRequestsService = {
       tierConfigs,
       manharDiscountPercent
     )
-    const availableUpgradeCodes = isMembershipActive
-      ? getAvailableUpgradeTiers(currentTier)
-      : []
+    const upgradeEligibility = evaluateUpgradeUnlockEligibility({
+      currentTier,
+      activeQualifyingBadges: activeBadgeSync.activeStamps,
+      isMembershipActive,
+    })
+    const availableUpgradeCodes = getEligibleUpgradeTiers({
+      currentTier,
+      activeQualifyingBadges: activeBadgeSync.activeStamps,
+      isMembershipActive,
+    })
     const availableUpgrades = allPrivileges
       .filter((p) => availableUpgradeCodes.includes(p.tierCode))
       .map((plan) => {
@@ -217,6 +243,12 @@ export const upgradeRequestsService = {
       manharDiscountPercent,
       phonepeQrImageUrl,
       adminWhatsappNumber,
+      activeQualifyingBadges: upgradeEligibility.activeQualifyingBadges,
+      badgesPerCard: activeBadgeSync.stampsPerCard,
+      upgradeMinBadgesRequired: upgradeEligibility.requiredBadges,
+      remainingBadgesForUpgrade: upgradeEligibility.remainingBadgesToUnlock,
+      isUpgradeUnlocked: upgradeEligibility.isUpgradeUnlocked,
+      upgradeEligibility,
       allPrivileges,
       availableUpgrades,
       requests: requestRows.map((r) =>
@@ -282,6 +314,41 @@ export const upgradeRequestsService = {
         )
       }
 
+      const [settings] = await tx
+        .select()
+        .from(storeSettings)
+        .where(eq(storeSettings.storeKey, "vastra_flagship"))
+        .limit(1)
+      const storeTimezone = settings?.storeTimezone || DEFAULT_STORE_TIMEZONE
+
+      // Enforce authoritative server-side 4-badge unlock requirement for Silver members
+      // (only active, non-expired regular badges count; Gold/Platinum members unaffected).
+      const activeBadgeSync =
+        await badgeExpiryService.computeAndSyncActiveStampsForCustomer({
+          customerId: customer.id,
+          membership: {
+            id: membership.id,
+            currentStamps: membership.currentStamps,
+            stampsPerCard: membership.stampsPerCard,
+            currentCycleNumber: membership.currentCycleNumber,
+          },
+          timeZone: storeTimezone,
+          dbOrTx: tx,
+        })
+
+      const upgradeEligibility = evaluateUpgradeUnlockEligibility({
+        currentTier,
+        activeQualifyingBadges: activeBadgeSync.activeStamps,
+        isMembershipActive: true,
+      })
+
+      if (!upgradeEligibility.isUpgradeUnlocked) {
+        throw new UpgradeRequestError(
+          "INSUFFICIENT_BADGES_FOR_UPGRADE",
+          `Earn at least ${upgradeEligibility.requiredBadges} active qualifying badges to unlock Gold and Platinum membership upgrades. You currently have ${upgradeEligibility.activeQualifyingBadges} of ${upgradeEligibility.requiredBadges} active badges.`
+        )
+      }
+
       // Check duplicate pending request for this customer (any pending request for same or higher plan)
       const existingPending = await tx
         .select()
@@ -329,12 +396,6 @@ export const upgradeRequestsService = {
           `Recorded membership fee paid (₹${pricing.existingFeePaidInr}) already covers ${targetConfig.displayName} (₹${pricing.newMembershipFeeInr}). Please contact MANHAR Store Admin.`
         )
       }
-
-      const [settings] = await tx
-        .select()
-        .from(storeSettings)
-        .where(eq(storeSettings.storeKey, "vastra_flagship"))
-        .limit(1)
 
       const adminWhatsappNumber =
         settings?.adminWhatsappNumber || settings?.supportPhone || "+918041289400"

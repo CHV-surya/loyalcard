@@ -2,9 +2,11 @@
 
 import * as React from "react"
 import { useCustomerAuth } from "@/hooks/use-customer-auth"
-import type {
-  BirthdayBenefitEligibility,
-  MemberPrivilegeCardData,
+import {
+  evaluateUpgradeUnlockEligibility,
+  type BirthdayBenefitEligibility,
+  type MemberPrivilegeCardData,
+  type UpgradeUnlockEvaluation,
 } from "@/lib/manhar-benefits"
 import type {
   CustomerLoyaltyCard,
@@ -369,10 +371,13 @@ export function useCustomerWallet() {
     manharDiscountPercent: number
     birthdayBenefit?: BirthdayBenefitEligibility
     memberPrivileges: MemberPrivilegeCardData[]
+    upgradeEligibility?: UpgradeUnlockEvaluation
     storeInfo?: WalletStoreInfo
   } | null>(null)
   const [isLoading, setIsLoading] = React.useState(true)
   const [error, setError] = React.useState<string | null>(null)
+  const walletInFlightRef = React.useRef(false)
+  const walletLastFetchAtRef = React.useRef(0)
 
   const fetchWallet = React.useCallback(async () => {
     try {
@@ -388,6 +393,7 @@ export function useCustomerWallet() {
         manharDiscountPercent?: number
         birthdayBenefit?: BirthdayBenefitEligibility
         memberPrivileges?: MemberPrivilegeCardData[]
+        upgradeEligibility?: UpgradeUnlockEvaluation
         storeInfo?: WalletStoreInfo
         error?: string
       } | null
@@ -406,6 +412,7 @@ export function useCustomerWallet() {
           manharDiscountPercent: data.manharDiscountPercent ?? 10,
           birthdayBenefit: data.birthdayBenefit,
           memberPrivileges: data.memberPrivileges ?? [],
+          upgradeEligibility: data.upgradeEligibility,
           storeInfo: data.storeInfo,
         },
         err: null,
@@ -430,28 +437,64 @@ export function useCustomerWallet() {
   React.useEffect(() => {
     if (!isAuthenticated) return
     let cancelled = false
-    fetchWallet().then(({ wallet, err }) => {
-      if (cancelled) return
-      if (err) setError(err)
-      else if (wallet) setWalletData(wallet)
-      setIsLoading(false)
-    })
 
-    const onSync = () => {
-      fetchWallet().then(({ wallet, err }) => {
-        if (cancelled) return
-        if (err) setError(err)
-        else if (wallet) {
-          setError(null)
-          setWalletData(wallet)
-        }
-      })
+    const syncWallet = (force = false) => {
+      if (cancelled || walletInFlightRef.current) return
+      const now = Date.now()
+      if (!force && now - walletLastFetchAtRef.current < NOTIFICATION_MIN_GAP_MS) {
+        return
+      }
+      walletInFlightRef.current = true
+      walletLastFetchAtRef.current = now
+      fetchWallet()
+        .then(({ wallet, err }) => {
+          if (cancelled) return
+          if (err) setError(err)
+          else if (wallet) {
+            setError(null)
+            setWalletData(wallet)
+          }
+        })
+        .finally(() => {
+          walletInFlightRef.current = false
+          if (!cancelled) setIsLoading(false)
+        })
     }
 
-    window.addEventListener(WALLET_SYNC_EVENT, onSync)
+    syncWallet(true)
+
+    const onForceSync = () => syncWallet(true)
+    const onVisibility = () => {
+      if (document.visibilityState === "visible") syncWallet(false)
+    }
+    const onFocus = () => syncWallet(false)
+    const onSwMessage = (event: MessageEvent) => {
+      const msgType = (event.data as { type?: string } | null)?.type
+      if (
+        msgType === "MANHAR_PUSH_RECEIVED" ||
+        msgType === "MANHAR_NOTIFICATIONS_REFRESH"
+      ) {
+        syncWallet(true)
+      }
+    }
+
+    window.addEventListener(WALLET_SYNC_EVENT, onForceSync)
+    window.addEventListener(NOTIF_SYNC_EVENT, onForceSync)
+    document.addEventListener("visibilitychange", onVisibility)
+    window.addEventListener("focus", onFocus)
+    const swContainer =
+      typeof navigator !== "undefined" && "serviceWorker" in navigator
+        ? navigator.serviceWorker
+        : null
+    swContainer?.addEventListener("message", onSwMessage)
+
     return () => {
       cancelled = true
-      window.removeEventListener(WALLET_SYNC_EVENT, onSync)
+      window.removeEventListener(WALLET_SYNC_EVENT, onForceSync)
+      window.removeEventListener(NOTIF_SYNC_EVENT, onForceSync)
+      document.removeEventListener("visibilitychange", onVisibility)
+      window.removeEventListener("focus", onFocus)
+      swContainer?.removeEventListener("message", onSwMessage)
     }
   }, [isAuthenticated, fetchWallet])
 
@@ -484,6 +527,16 @@ export function useCustomerWallet() {
     [customer]
   )
 
+  const fallbackUpgradeEligibility = React.useMemo(
+    () =>
+      evaluateUpgradeUnlockEligibility({
+        currentTier: customer.tier,
+        activeQualifyingBadges: 0,
+        isMembershipActive: true,
+      }),
+    [customer.tier]
+  )
+
   return {
     loyaltyCard: walletData?.loyaltyCard ?? fallbackCard,
     rewards: walletData?.rewards ?? [],
@@ -492,6 +545,8 @@ export function useCustomerWallet() {
     manharDiscountPercent: walletData?.manharDiscountPercent ?? 10,
     birthdayBenefit: walletData?.birthdayBenefit,
     memberPrivileges: walletData?.memberPrivileges ?? [],
+    upgradeEligibility:
+      walletData?.upgradeEligibility ?? fallbackUpgradeEligibility,
     storeInfo: walletData?.storeInfo,
     isLoading,
     error,

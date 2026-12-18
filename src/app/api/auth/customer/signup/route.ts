@@ -16,6 +16,7 @@ import {
   normalizePhone,
 } from "@/lib/server-auth-helpers"
 import { checkApiRateLimit, getClientIp } from "@/lib/api-rate-limit"
+import { isValidBirthdayIso } from "@/lib/validations/auth"
 
 const customerSignupBodySchema = z.object({
   fullName: z
@@ -40,7 +41,12 @@ const customerSignupBodySchema = z.object({
     .max(128, "Password is too long"),
   birthday: z
     .string()
+    .trim()
     .regex(/^\d{4}-\d{2}-\d{2}$/, "Use YYYY-MM-DD date format")
+    .refine(
+      isValidBirthdayIso,
+      "Enter a valid date of birth (not in the future)"
+    )
     .optional(),
 })
 
@@ -70,7 +76,9 @@ export async function POST(request: Request) {
     const phone = parsed.data.phone
     const phoneNormalized = normalizePhone(phone)
     const password = parsed.data.password
-    const birthday = parsed.data.birthday ?? "1995-01-01"
+    const providedBirthday = parsed.data.birthday
+    // Legacy fallback only for API clients that omit birthday (the signup UI requires it)
+    const birthday = providedBirthday ?? "1995-01-01"
 
     if (phoneNormalized.length < 10) {
       return NextResponse.json(
@@ -221,6 +229,7 @@ export async function POST(request: Request) {
               email: providedEmail || unlinkedProfile.email || email,
               phone,
               phoneNormalized,
+              ...(providedBirthday ? { birthday: providedBirthday } : {}),
               updatedAt: new Date(),
             })
             .where(eq(customerProfiles.id, unlinkedProfile.id))

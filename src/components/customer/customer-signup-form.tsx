@@ -5,7 +5,7 @@ import Link from "next/link"
 import { useRouter } from "next/navigation"
 import { useForm } from "react-hook-form"
 import { zodResolver } from "@hookform/resolvers/zod"
-import { AlertCircle, Loader2, Lock, Phone, User } from "lucide-react"
+import { AlertCircle, Cake, Loader2, Lock, Phone, User } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { FormInput } from "@/components/shared/form-input"
 import {
@@ -30,6 +30,7 @@ export function CustomerSignupForm() {
     defaultValues: {
       fullName: "",
       phone: "",
+      birthday: "",
       password: "",
     },
   })
@@ -40,6 +41,7 @@ export function CustomerSignupForm() {
       const customer = await signup({
         name: values.fullName,
         phone: values.phone,
+        birthday: values.birthday,
         password: values.password,
       })
       vastraToast.success(
@@ -89,6 +91,22 @@ export function CustomerSignupForm() {
         error={errors.phone?.message}
         required
         {...register("phone")}
+      />
+
+      <FormInput
+        label="Date of Birth"
+        type="date"
+        min="1900-01-01"
+        onFocus={(e) => {
+          // Prevent picking future dates (also enforced by client & server validation)
+          e.currentTarget.max = new Date().toISOString().slice(0, 10)
+        }}
+        autoComplete="bday"
+        leftIcon={<Cake className="size-4" />}
+        hint="Used to unlock your annual MANHAR birthday benefit."
+        error={errors.birthday?.message}
+        required
+        {...register("birthday")}
       />
 
       <FormInput

@@ -443,7 +443,24 @@ export function getTierRank(
 }
 
 /**
- * Returns strictly higher upgrade tiers for the customer's current membership:
+ * Minimum number of active, non-expired qualifying regular badges (out of 8)
+ * required for Silver members before Gold and Platinum upgrade options unlock.
+ * Does NOT apply to existing Gold or Platinum members.
+ */
+export const SILVER_UPGRADE_MIN_ACTIVE_BADGES = 4
+
+export interface UpgradeUnlockEvaluation {
+  currentTier: MembershipTierCode
+  isSilverRuleApplicable: boolean
+  activeQualifyingBadges: number
+  requiredBadges: number
+  remainingBadgesToUnlock: number
+  isUpgradeUnlocked: boolean
+}
+
+/**
+ * Returns strictly higher upgrade tiers for the customer's current membership
+ * based on tier hierarchy alone:
  * - Silver -> ["gold", "platinum"]
  * - Gold -> ["platinum"]
  * - Platinum -> []
@@ -455,6 +472,65 @@ export function getAvailableUpgradeTiers(
   if (rank === 1) return ["gold", "platinum"]
   if (rank === 2) return ["platinum"]
   return []
+}
+
+/**
+ * Evaluates whether a member has unlocked membership upgrade options based on
+ * authoritative active (non-expired) qualifying regular badge progress (0..8):
+ * - Silver: 0..3 active badges -> hidden/locked; 4..8 active badges -> Gold & Platinum unlocked.
+ * - Gold:   never gated by the Silver 4-badge rule -> Platinum upgrade always available when active.
+ * - Platinum: already highest tier -> no upgrades.
+ */
+export function evaluateUpgradeUnlockEligibility(params: {
+  currentTier: MembershipTierCode | MembershipTierLabel | string | null | undefined
+  activeQualifyingBadges: number
+  isMembershipActive?: boolean
+}): UpgradeUnlockEvaluation {
+  const currentTier = normalizeTierCode(params.currentTier)
+  const safeActive = Number.isFinite(params.activeQualifyingBadges)
+    ? Math.max(0, Math.min(8, Math.floor(params.activeQualifyingBadges)))
+    : 0
+  const isMembershipActive = params.isMembershipActive !== false
+
+  if (currentTier === "silver") {
+    const remaining = Math.max(0, SILVER_UPGRADE_MIN_ACTIVE_BADGES - safeActive)
+    return {
+      currentTier,
+      isSilverRuleApplicable: true,
+      activeQualifyingBadges: safeActive,
+      requiredBadges: SILVER_UPGRADE_MIN_ACTIVE_BADGES,
+      remainingBadgesToUnlock: remaining,
+      isUpgradeUnlocked:
+        isMembershipActive && safeActive >= SILVER_UPGRADE_MIN_ACTIVE_BADGES,
+    }
+  }
+
+  return {
+    currentTier,
+    isSilverRuleApplicable: false,
+    activeQualifyingBadges: safeActive,
+    requiredBadges: 0,
+    remainingBadgesToUnlock: 0,
+    isUpgradeUnlocked:
+      isMembershipActive && getAvailableUpgradeTiers(currentTier).length > 0,
+  }
+}
+
+/**
+ * Returns the upgrade tiers currently visible and eligible for a customer:
+ * - Silver with 0..3 active regular badges -> []
+ * - Silver with 4..8 active regular badges -> ["gold", "platinum"]
+ * - Gold (active, any badge count)         -> ["platinum"]
+ * - Platinum or inactive membership        -> []
+ */
+export function getEligibleUpgradeTiers(params: {
+  currentTier: MembershipTierCode | MembershipTierLabel | string | null | undefined
+  activeQualifyingBadges: number
+  isMembershipActive?: boolean
+}): MembershipTierCode[] {
+  const evaluation = evaluateUpgradeUnlockEligibility(params)
+  if (!evaluation.isUpgradeUnlocked) return []
+  return getAvailableUpgradeTiers(evaluation.currentTier)
 }
 
 export function isValidUpgradeTransition(

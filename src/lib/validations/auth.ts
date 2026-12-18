@@ -85,6 +85,36 @@ export const customerLoginSchema = z.object({
     .min(4, "Password must be at least 4 characters"),
 })
 
+/**
+ * Validates a `YYYY-MM-DD` birthday string as a real calendar date that is not
+ * in the future and not more than 120 years in the past.
+ */
+export function isValidBirthdayIso(value: string): boolean {
+  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(value.trim())
+  if (!match) return false
+  const year = Number(match[1])
+  const month = Number(match[2])
+  const day = Number(match[3])
+  const dt = new Date(Date.UTC(year, month - 1, day))
+  if (
+    dt.getUTCFullYear() !== year ||
+    dt.getUTCMonth() !== month - 1 ||
+    dt.getUTCDate() !== day
+  ) {
+    return false
+  }
+  const todayIso = new Date().toISOString().slice(0, 10)
+  const currentYear = Number(todayIso.slice(0, 4))
+  return value <= todayIso && year >= currentYear - 120
+}
+
+export const birthdayIsoSchema = z
+  .string()
+  .trim()
+  .min(1, "Please enter your date of birth")
+  .regex(/^\d{4}-\d{2}-\d{2}$/, "Use a valid date of birth")
+  .refine(isValidBirthdayIso, "Enter a valid date of birth (not in the future)")
+
 export const customerSignupSchema = z.object({
   fullName: z
     .string()
@@ -96,6 +126,7 @@ export const customerSignupSchema = z.object({
     .trim()
     .min(10, "Enter a valid 10-digit mobile number")
     .regex(/^\+?[0-9\s-]{10,15}$/, "Enter a valid mobile number"),
+  birthday: birthdayIsoSchema,
   password: z
     .string()
     .min(4, "Password must be at least 4 characters")

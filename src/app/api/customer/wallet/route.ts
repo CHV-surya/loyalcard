@@ -17,6 +17,7 @@ import {
   DEFAULT_MANHAR_DISCOUNT_PERCENT,
   DEFAULT_STORE_TIMEZONE,
   evaluateBirthdayBenefitWindow,
+  evaluateUpgradeUnlockEligibility,
   type BirthdayBenefitMode,
 } from "@/lib/manhar-benefits"
 import {
@@ -209,6 +210,11 @@ export async function GET(request: Request) {
     const progressPercent = Math.round((stampsCollected / stampsRequired) * 100)
     const isEligibleForNinthReward =
       isMembershipActive && stampsCollected >= stampsRequired
+    const upgradeEligibility = evaluateUpgradeUnlockEligibility({
+      currentTier: tierCode,
+      activeQualifyingBadges: stampsCollected,
+      isMembershipActive,
+    })
 
     // Build customer-scoped badge -> actual store_bills lookup (never exposes another customer's bill)
     const billLookup = createCustomerBillLookup(profile.id, bills, storeTimezone)
@@ -453,6 +459,7 @@ export async function GET(request: Request) {
       manharDiscountPercent,
       birthdayBenefit,
       memberPrivileges,
+      upgradeEligibility,
       storeInfo: {
         storeTitle,
         location:

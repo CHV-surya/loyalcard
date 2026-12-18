@@ -195,19 +195,29 @@ async function main() {
       "Admin upgrade request notification components/wiring missing required elements"
     )
 
-    // Frontend Zod validation checks (customer signup 3 fields + min 4 chars; store login remains min 8)
+    // Frontend Zod validation checks (customer signup: Full Name + Mobile + Birthday + min 4-char password without email; store login remains min 8)
     assert(
       customerSignupSchema.safeParse({
         fullName: "Meera Nair",
         phone: "9880123456",
+        birthday: "1996-05-14",
         password: "1234",
       }).success === true,
-      "Frontend customerSignupSchema must accept Full Name + Mobile + 4-char password without email"
+      "Frontend customerSignupSchema must accept Full Name + Mobile + Birthday + 4-char password without email"
     )
     assert(
       customerSignupSchema.safeParse({
         fullName: "Meera Nair",
         phone: "9880123456",
+        password: "1234",
+      }).success === false,
+      "Frontend customerSignupSchema must require birthday date"
+    )
+    assert(
+      customerSignupSchema.safeParse({
+        fullName: "Meera Nair",
+        phone: "9880123456",
+        birthday: "1996-05-14",
         password: "123",
       }).success === false,
       "Frontend customerSignupSchema must reject <4-char password"
@@ -633,6 +643,12 @@ async function main() {
     ).json()
     const basePending = baselineUpgrades.pendingCount as number
 
+    // Silver upgrades unlock only after 4 active qualifying badges — seed Cust B for this test
+    const { seedActiveBadgesForTest } = await import(
+      "./test-helpers/seed-active-badges"
+    )
+    const undoCustBSeed = await seedActiveBadgesForTest(custBId, 4)
+
     // Cust A (Gold) requests Platinum -> pendingCount = base + 1
     const reqA = await (
       await fetch(`${BASE_URL}/api/customer/upgrades`, {
@@ -709,6 +725,7 @@ async function main() {
       afterReject.pendingCount === basePending,
       `Expected pendingCount ${basePending} after reject, got ${afterReject.pendingCount}`
     )
+    await undoCustBSeed()
     console.log(
       "5. [PASS] Admin pending upgrade request notification counts (+1, +2, approve -1, reject -1) verified"
     )

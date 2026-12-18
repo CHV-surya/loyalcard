@@ -478,6 +478,12 @@ async function main() {
       `p10.upgb.${suffix}@example.com`,
       "Silver"
     )
+    // Silver upgrades unlock only after 4 active qualifying badges — seed them for upgrade tests
+    const { seedActiveBadgesForTest } = await import(
+      "./test-helpers/seed-active-badges"
+    )
+    await seedActiveBadgesForTest(upgCustA.id, 4)
+    await seedActiveBadgesForTest(upgCustB.id, 4)
     const inactiveCust = await signupAndAssignTier(
       "P10 Inactive Gold",
       `9816${suffix}`,
