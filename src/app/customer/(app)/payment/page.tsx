@@ -51,6 +51,152 @@ interface UpgradeContextPayload {
   requests: MembershipUpgradeRequestDto[]
 }
 
+interface PaymentThemeTokens {
+  tier: MembershipTierCode
+  isDark: boolean
+  pageBg: string
+  headingText: string
+  mutedText: string
+  accentText: string
+  heroCard: string
+  surfaceCard: string
+  innerBox: string
+  innerHighlightBox: string
+  divider: string
+  optionUnselected: string
+  optionSelectedGold: string
+  optionSelectedPlatinum: string
+  ctaButton: string
+  whatsappButton: string
+  historyCard: string
+  qrContainer: string
+  qrPlaceholder: string
+  strongText: string
+  listText: string
+  errorBanner: string
+}
+
+function getPaymentTheme(tier: MembershipTierCode): PaymentThemeTokens {
+  if (tier === "gold") {
+    return {
+      tier: "gold",
+      isDark: true,
+      pageBg:
+        "bg-gradient-to-b from-[#063D2E] via-[#043225] to-[#022B20] text-[#F8F5EC]",
+      headingText: "text-[#F8F5EC]",
+      mutedText: "text-[#F8F5EC]/75",
+      accentText: "text-[#D9AD52]",
+      heroCard:
+        "border-[#D9AD52]/65 bg-gradient-to-br from-[#0B4F3C] via-[#063D2E] to-[#022B20] text-[#F8F5EC]",
+      surfaceCard:
+        "border-[#D9AD52]/45 bg-[#022B20]/85 text-[#F8F5EC] shadow-vastra-md",
+      innerBox: "border-[#D9AD52]/30 bg-[#063D2E]/80 text-[#F8F5EC]",
+      innerHighlightBox:
+        "border-[#D9AD52]/65 bg-[#0A4A38]/90 text-[#F8F5EC]",
+      divider: "border-[#F8F5EC]/15",
+      optionUnselected:
+        "border-[#F8F5EC]/22 bg-[#022B20]/55 text-[#F8F5EC] hover:border-[#D9AD52]/60",
+      optionSelectedGold:
+        "border-2 border-[#D9AD52] bg-[#0B4F3C] text-[#F8F5EC] shadow-vastra-md ring-2 ring-[#D9AD52]/30",
+      optionSelectedPlatinum:
+        "border-2 border-[#D9AD52] bg-[#4A1021] text-[#FCF6F7] shadow-vastra-md ring-2 ring-[#D9AD52]/30",
+      ctaButton:
+        "bg-[#D9AD52] text-[#022B20] hover:bg-[#E4BD68] shadow-vastra-sm",
+      whatsappButton:
+        "bg-[#D9AD52] text-[#022B20] hover:bg-[#E4BD68] font-semibold",
+      historyCard:
+        "border-[#D9AD52]/30 bg-[#022B20]/70 text-[#F8F5EC]",
+      qrContainer:
+        "border-[#D9AD52]/40 bg-[#063D2E]/75 text-[#F8F5EC]",
+      qrPlaceholder:
+        "border-[#D9AD52]/45 bg-[#022B20]/80 text-[#F8F5EC]/75",
+      strongText: "text-[#F8F5EC]",
+      listText: "text-[#F8F5EC]/85",
+      errorBanner:
+        "border-[#FCA5A5]/45 bg-[#450A0A]/80 text-[#FEE2E2]",
+    }
+  }
+
+  if (tier === "platinum") {
+    return {
+      tier: "platinum",
+      isDark: true,
+      pageBg:
+        "bg-gradient-to-b from-[#521326] via-[#3C0C1B] to-[#24060F] text-[#FCF6F7]",
+      headingText: "text-[#FCF6F7]",
+      mutedText: "text-[#FCF6F7]/75",
+      accentText: "text-[#D9AD52]",
+      heroCard:
+        "border-[#D9AD52]/60 bg-gradient-to-br from-[#63182F] via-[#481022] to-[#2A0812] text-[#FCF6F7]",
+      surfaceCard:
+        "border-[#D9AD52]/45 bg-[#24060F]/88 text-[#FCF6F7] shadow-vastra-md",
+      innerBox: "border-[#D9AD52]/30 bg-[#3B0C1B]/80 text-[#FCF6F7]",
+      innerHighlightBox:
+        "border-[#D9AD52]/65 bg-[#541427]/90 text-[#FCF6F7]",
+      divider: "border-[#FCF6F7]/15",
+      optionUnselected:
+        "border-[#FCF6F7]/22 bg-[#24060F]/55 text-[#FCF6F7] hover:border-[#D9AD52]/60",
+      optionSelectedGold:
+        "border-2 border-[#D9AD52] bg-[#063D2E] text-[#F8F5EC] shadow-vastra-md ring-2 ring-[#D9AD52]/30",
+      optionSelectedPlatinum:
+        "border-2 border-[#D9AD52] bg-[#63182F] text-[#FCF6F7] shadow-vastra-md ring-2 ring-[#D9AD52]/30",
+      ctaButton:
+        "bg-[#D9AD52] text-[#24060F] hover:bg-[#E4BD68] shadow-vastra-sm",
+      whatsappButton:
+        "bg-[#D9AD52] text-[#24060F] hover:bg-[#E4BD68] font-semibold",
+      historyCard:
+        "border-[#D9AD52]/30 bg-[#24060F]/72 text-[#FCF6F7]",
+      qrContainer:
+        "border-[#D9AD52]/40 bg-[#3B0C1B]/75 text-[#FCF6F7]",
+      qrPlaceholder:
+        "border-[#D9AD52]/45 bg-[#24060F]/80 text-[#FCF6F7]/75",
+      strongText: "text-[#FCF6F7]",
+      listText: "text-[#FCF6F7]/85",
+      errorBanner:
+        "border-[#FCA5A5]/50 bg-[#450A0A]/85 text-[#FEE2E2]",
+    }
+  }
+
+  // Silver: White / Warm Cream appearance
+  return {
+    tier: "silver",
+    isDark: false,
+    pageBg:
+      "bg-gradient-to-b from-[#FDFBF7] via-[#F8F5EC] to-[#F2ECE0] text-[#1C2321]",
+    headingText: "text-[#1C2321]",
+    mutedText: "text-[#5B6662]",
+    accentText: "text-[#063D2E]",
+    heroCard:
+      "border-[#D6CEBA] bg-gradient-to-br from-[#FFFFFF] via-[#FBF8F0] to-[#F2ECE0] text-[#1C2321]",
+    surfaceCard:
+      "border-[#E5DFCF] bg-white text-[#1C2321] shadow-vastra-sm",
+    innerBox: "border-[#EFEADE] bg-[#FDFBF7] text-[#1C2321]",
+    innerHighlightBox:
+      "border-[#D9AD52]/60 bg-[#F3E8CE]/35 text-[#1C2321]",
+    divider: "border-[#EFEADE]",
+    optionUnselected:
+      "border-[#E5DFCF] bg-white text-[#1C2321] hover:border-[#063D2E]/40",
+    optionSelectedGold:
+      "border-2 border-[#063D2E] bg-[#063D2E] text-[#F8F5EC] shadow-vastra-sm",
+    optionSelectedPlatinum:
+      "border-2 border-[#561428] bg-[#4A1021] text-[#FCF6F7] shadow-vastra-sm",
+    ctaButton:
+      "bg-[#063D2E] text-[#F8F5EC] hover:bg-[#022B20] shadow-vastra-sm",
+    whatsappButton:
+      "bg-[#063D2E] text-[#F8F5EC] hover:bg-[#022B20] font-semibold",
+    historyCard:
+      "border-[#E5DFCF] bg-white text-[#1C2321]",
+    qrContainer:
+      "border-[#E5DFCF] bg-[#FDFBF7] text-[#1C2321]",
+    qrPlaceholder:
+      "border-[#D8D0BE] bg-white text-[#7A847F]",
+    strongText: "text-[#1C2321]",
+    listText: "text-[#5B6662]",
+    errorBanner:
+      "border-destructive/25 bg-destructive/5 text-destructive",
+  }
+}
+
 export default function CustomerPaymentPage() {
   const [ctx, setCtx] = React.useState<UpgradeContextPayload | null>(null)
   const [selectedPlan, setSelectedPlan] = React.useState<
@@ -104,13 +250,9 @@ export default function CustomerPaymentPage() {
         const matchingParam = data.availableUpgrades.find(
           (u) => u.tierCode === requestedPlanParam
         )
-        if (matchingParam) {
-          setSelectedPlan(matchingParam.tierCode)
-        } else if (data.availableUpgrades.length > 0) {
-          setSelectedPlan(data.availableUpgrades[0].tierCode)
-        } else {
-          setSelectedPlan(null)
-        }
+        // Only pre-select when explicitly navigated with ?plan=gold or ?plan=platinum;
+        // otherwise default to no upgrade selected so the customer's current membership theme is shown.
+        setSelectedPlan(matchingParam ? matchingParam.tierCode : null)
       }
       setLoading(false)
     })
@@ -182,22 +324,33 @@ export default function CustomerPaymentPage() {
     (p) => p.tierCode === ctx.currentTier
   )
   const targetPlanDetails = ctx.availableUpgrades.find(
-    (p) => p.tierCode === selectedPlan
+    (p) => uTierMatches(p.tierCode, selectedPlan)
   )
   const activePendingRequest = ctx.requests.find((r) => r.status === "pending")
 
+  // Active Payment Page Theme:
+  // - If customer selects Upgrade to Gold -> Gold deep forest green theme
+  // - If customer selects Upgrade to Platinum -> Platinum premium maroon theme
+  // - If no upgrade is selected -> customer's current membership theme (or Silver cream when inactive)
+  const activeThemeTier: MembershipTierCode = !ctx.isMembershipActive
+    ? "silver"
+    : selectedPlan ?? activePendingRequest?.requestedTier ?? ctx.currentTier
+  const theme = getPaymentTheme(activeThemeTier)
+
   return (
-    <div className="space-y-5">
-      {/* Current Plan Summary (Tier-Based Colour Theme) */}
+    <div
+      data-payment-theme={activeThemeTier}
+      className={cn(
+        "-mx-4 -mt-4 -mb-6 min-h-[calc(100dvh-8rem)] space-y-5 px-4 pt-4 pb-8 transition-colors duration-300 md:min-h-[692px]",
+        theme.pageBg
+      )}
+    >
+      {/* Current Plan Summary */}
       <div
         data-membership-tier={ctx.currentTier}
         className={cn(
-          "space-y-2 rounded-2xl border p-4 shadow-vastra-sm",
-          ctx.currentTier === "platinum"
-            ? "border-[#E0B8BE]/45 bg-gradient-to-br from-[#561428] via-[#3F0D1D] to-[#260711] text-[#FCF6F7]"
-            : ctx.currentTier === "gold"
-              ? "border-[#D9AD52]/70 bg-gradient-to-br from-[#063D2E] via-[#0A4A38] to-[#022B20] text-[#F8F5EC]"
-              : "border-[#D6CEBA] bg-gradient-to-br from-[#FFFFFF] via-[#FBF8F0] to-[#F2ECE0] text-[#1C2321]"
+          "space-y-2 rounded-2xl border p-4 shadow-vastra-sm transition-colors duration-300",
+          theme.heroCard
         )}
       >
         <div className="flex items-center justify-between gap-2">
@@ -205,11 +358,7 @@ export default function CustomerPaymentPage() {
             <p
               className={cn(
                 "text-[10px] font-semibold tracking-[0.18em] uppercase",
-                ctx.currentTier === "platinum"
-                  ? "text-[#E8C39E]"
-                  : ctx.currentTier === "gold"
-                    ? "text-[#D9AD52]"
-                    : "text-[#063D2E]"
+                theme.accentText
               )}
             >
               MANHAR Shopping Mall · Current Membership
@@ -218,26 +367,12 @@ export default function CustomerPaymentPage() {
               {ctx.currentTierLabel} Membership
             </h1>
           </div>
-          <span
-            className={cn(
-              "font-mono text-xs font-semibold",
-              ctx.currentTier === "platinum"
-                ? "text-[#E8C39E]"
-                : ctx.currentTier === "gold"
-                  ? "text-[#D9AD52]"
-                  : "text-[#063D2E]"
-            )}
-          >
+          <span className={cn("font-mono text-xs font-semibold", theme.accentText)}>
             {ctx.membershipCode}
           </span>
         </div>
         {currentPlanDetails && (
-          <p
-            className={cn(
-              "text-xs",
-              ctx.currentTier === "silver" ? "text-[#5B6662]" : "opacity-85"
-            )}
-          >
+          <p className={cn("text-xs", theme.mutedText)}>
             {currentPlanDetails.discountSharePercent}% of MANHAR Discount ·{" "}
             {currentPlanDetails.birthdayBenefitInr > 0
               ? `₹${currentPlanDetails.birthdayBenefitInr} Birthday Benefit`
@@ -247,7 +382,12 @@ export default function CustomerPaymentPage() {
       </div>
 
       {error && (
-        <div className="flex items-start gap-2 rounded-xl border border-destructive/25 bg-destructive/5 p-3 text-xs text-destructive">
+        <div
+          className={cn(
+            "flex items-start gap-2 rounded-xl border p-3 text-xs",
+            theme.errorBanner
+          )}
+        >
           <AlertCircle className="mt-0.5 size-4 shrink-0" />
           <span>{error}</span>
         </div>
@@ -281,37 +421,66 @@ export default function CustomerPaymentPage() {
           </div>
         </SurfaceCard>
       ) : ctx.availableUpgrades.length === 0 ? (
-        <SurfaceCard
-          tone="white"
-          padding="md"
-          className="space-y-2 border-[#D9AD52]/60 bg-[#FDFBF7]"
+        <div
+          className={cn(
+            "space-y-2 rounded-2xl border p-4 transition-colors duration-300",
+            theme.surfaceCard
+          )}
         >
           <div className="flex items-center gap-2.5">
-            <span className="flex size-10 items-center justify-center rounded-xl bg-[#063D2E] text-[#D9AD52]">
+            <span className="flex size-10 shrink-0 items-center justify-center rounded-xl border border-[#D9AD52]/50 bg-[#3B0C1B] text-[#D9AD52]">
               <Crown className="size-5" />
             </span>
             <div>
-              <h2 className="font-serif text-base font-semibold text-[#1C2321]">
+              <h2
+                className={cn(
+                  "font-serif text-base font-semibold",
+                  theme.headingText
+                )}
+              >
                 Highest Membership Active
               </h2>
-              <p className="text-xs text-[#5B6662]">
+              <p className={cn("text-xs", theme.mutedText)}>
                 You already hold our highest tier —{" "}
-                <strong>Platinum Membership</strong> with 100% of the MANHAR
-                discount and ₹700 annual birthday benefit.
+                <strong className={theme.strongText}>Platinum Membership</strong>{" "}
+                with 100% of the MANHAR Discount and ₹700 annual birthday
+                benefit.
               </p>
             </div>
           </div>
-        </SurfaceCard>
+        </div>
       ) : (
         <section className="space-y-3">
-          <div>
-            <h2 className="font-serif text-base font-semibold text-[#1C2321]">
-              Select an Upgrade Plan
-            </h2>
-            <p className="text-[11px] text-[#5B6662]">
-              Upgrade via PhonePe / UPI QR and share your payment screenshot on
-              WhatsApp for MANHAR Admin verification.
-            </p>
+          <div className="flex items-end justify-between gap-2">
+            <div>
+              <h2
+                className={cn(
+                  "font-serif text-base font-semibold",
+                  theme.headingText
+                )}
+              >
+                Select an Upgrade Plan
+              </h2>
+              <p className={cn("text-[11px]", theme.mutedText)}>
+                Upgrade via PhonePe / UPI QR and share your payment screenshot
+                on WhatsApp for MANHAR Admin verification.
+              </p>
+            </div>
+            {selectedPlan && !activePendingRequest && (
+              <button
+                type="button"
+                onClick={() => {
+                  setSelectedPlan(null)
+                  setError(null)
+                }}
+                className={cn(
+                  "shrink-0 cursor-pointer text-[11px] font-semibold underline-offset-4 hover:underline",
+                  theme.accentText
+                )}
+              >
+                Reset
+              </button>
+            )}
           </div>
 
           {/* Available Higher Plans */}
@@ -322,15 +491,20 @@ export default function CustomerPaymentPage() {
                 <button
                   key={plan.tierCode}
                   type="button"
+                  aria-pressed={active}
                   onClick={() => {
-                    setSelectedPlan(plan.tierCode)
+                    setSelectedPlan((prev) =>
+                      prev === plan.tierCode ? null : plan.tierCode
+                    )
                     setError(null)
                   }}
                   className={cn(
-                    "flex cursor-pointer flex-col gap-1 rounded-2xl border p-3.5 text-left transition-all",
+                    "flex cursor-pointer flex-col gap-1 rounded-2xl border p-3.5 text-left transition-all duration-200",
                     active
-                      ? "border-[#063D2E] bg-[#063D2E] text-[#F8F5EC] shadow-vastra-sm"
-                      : "border-[#E5DFCF] bg-white text-[#1C2321] hover:border-[#063D2E]/40"
+                      ? plan.tierCode === "platinum"
+                        ? theme.optionSelectedPlatinum
+                        : theme.optionSelectedGold
+                      : theme.optionUnselected
                   )}
                 >
                   <div className="flex items-center justify-between gap-2">
@@ -345,7 +519,9 @@ export default function CustomerPaymentPage() {
                     <span
                       className={cn(
                         "font-serif text-base font-bold tabular-nums",
-                        active ? "text-[#D9AD52]" : "text-[#063D2E]"
+                        active || theme.isDark
+                          ? "text-[#D9AD52]"
+                          : "text-[#063D2E]"
                       )}
                     >
                       Pay ₹{plan.upgradePayableInr.toLocaleString("en-IN")}
@@ -354,7 +530,11 @@ export default function CustomerPaymentPage() {
                   <p
                     className={cn(
                       "text-[11px]",
-                      active ? "text-[#F8F5EC]/80" : "text-[#5B6662]"
+                      active
+                        ? "text-[#F8F5EC]/85"
+                        : theme.isDark
+                          ? "text-[#F8F5EC]/75"
+                          : "text-[#5B6662]"
                     )}
                   >
                     New ₹{plan.membershipFeeInr.toLocaleString("en-IN")} − Paid ₹
@@ -367,12 +547,34 @@ export default function CustomerPaymentPage() {
             })}
           </div>
 
+          {/* Prompt when no upgrade option is currently selected */}
+          {!targetPlanDetails && !activePendingRequest && (
+            <div
+              className={cn(
+                "rounded-2xl border border-dashed p-4 text-center text-xs transition-colors duration-300",
+                theme.surfaceCard
+              )}
+            >
+              <p className={cn("font-semibold", theme.headingText)}>
+                Choose an upgrade tier above to view payment details
+              </p>
+              <p className={cn("mt-1 text-[11px]", theme.mutedText)}>
+                Select{" "}
+                {ctx.availableUpgrades
+                  .map((p) => `Upgrade to ${p.displayName}`)
+                  .join(" or ")}{" "}
+                to preview your upgrade fee adjustment and PhonePe UPI QR code.
+              </p>
+            </div>
+          )}
+
           {/* Active Pending Request / Post-"I Have Paid" WhatsApp Card */}
           {(justSubmitted || activePendingRequest) && (
-            <SurfaceCard
-              tone="white"
-              padding="md"
-              className="space-y-3 border-2 border-[#D9AD52]/70 bg-[#FDFBF7]"
+            <div
+              className={cn(
+                "space-y-3 rounded-2xl border-2 border-[#D9AD52]/75 p-4 transition-colors duration-300",
+                theme.surfaceCard
+              )}
             >
               {(() => {
                 const pending = justSubmitted ?? activePendingRequest!
@@ -384,18 +586,30 @@ export default function CustomerPaymentPage() {
                           <Clock className="size-3" />
                           <span>Pending Admin Verification</span>
                         </StatusBadge>
-                        <h3 className="mt-1.5 font-serif text-base font-semibold text-[#1C2321]">
+                        <h3
+                          className={cn(
+                            "mt-1.5 font-serif text-base font-semibold",
+                            theme.headingText
+                          )}
+                        >
                           Request {pending.requestCode}
                         </h3>
-                        <p className="text-xs text-[#5B6662]">
+                        <p className={cn("text-xs", theme.mutedText)}>
                           {pending.currentTierLabel} →{" "}
-                          <strong>{pending.requestedTierLabel}</strong> ·{" "}
-                          {formatCurrencyInr(pending.amountInr)}
+                          <strong className={theme.strongText}>
+                            {pending.requestedTierLabel}
+                          </strong>{" "}
+                          · {formatCurrencyInr(pending.amountInr)}
                         </p>
                       </div>
                     </div>
 
-                    <div className="rounded-xl border border-[#D9AD52]/40 bg-white p-3 text-xs leading-relaxed text-[#1C2321]">
+                    <div
+                      className={cn(
+                        "rounded-xl border p-3 text-xs leading-relaxed",
+                        theme.innerBox
+                      )}
+                    >
                       <strong>Important:</strong> WhatsApp cannot automatically
                       attach your screenshot. Tap the button below to open our
                       prefilled message, then{" "}
@@ -412,70 +626,109 @@ export default function CustomerPaymentPage() {
                       rel="noopener noreferrer"
                       className={cn(
                         buttonVariants({ variant: "default", size: "lg" }),
-                        "h-11 w-full rounded-xl bg-[#063D2E] text-xs font-semibold text-[#F8F5EC] hover:bg-[#022B20]"
+                        "h-11 w-full rounded-xl text-xs",
+                        theme.whatsappButton
                       )}
                     >
-                      <MessageCircle className="size-4 text-[#D9AD52]" />
+                      <MessageCircle className="size-4" />
                       <span>Send Screenshot on WhatsApp to Admin</span>
-                      <ExternalLink className="size-3.5 text-[#D9AD52]" />
+                      <ExternalLink className="size-3.5" />
                     </a>
                   </>
                 )
               })()}
-            </SurfaceCard>
+            </div>
           )}
 
           {/* Selected Plan Comparison + PhonePe QR Payment Card */}
           {targetPlanDetails && !activePendingRequest && (
-            <SurfaceCard tone="white" padding="md" className="space-y-4">
-              <div className="flex items-center justify-between gap-2 border-b border-[#EFEADE] pb-3">
+            <div
+              data-selected-upgrade={targetPlanDetails.tierCode}
+              className={cn(
+                "space-y-4 rounded-2xl border p-4 transition-colors duration-300",
+                theme.surfaceCard
+              )}
+            >
+              <div
+                className={cn(
+                  "flex items-center justify-between gap-2 border-b pb-3",
+                  theme.divider
+                )}
+              >
                 <div>
-                  <p className="text-[10px] font-semibold tracking-wider text-[#063D2E] uppercase">
+                  <p
+                    className={cn(
+                      "text-[10px] font-semibold tracking-wider uppercase",
+                      theme.accentText
+                    )}
+                  >
                     Selected Upgrade
                   </p>
-                  <h3 className="font-serif text-lg font-semibold text-[#1C2321]">
+                  <h3
+                    className={cn(
+                      "font-serif text-lg font-semibold",
+                      theme.headingText
+                    )}
+                  >
                     {ctx.currentTierLabel} → {targetPlanDetails.displayName}
                   </h3>
                 </div>
                 <div className="text-right">
-                  <p className="font-serif text-xl font-bold text-[#063D2E] tabular-nums">
+                  <p
+                    className={cn(
+                      "font-serif text-xl font-bold tabular-nums",
+                      theme.accentText
+                    )}
+                  >
                     ₹{targetPlanDetails.upgradePayableInr.toLocaleString("en-IN")}
                   </p>
-                  <p className="text-[10px] text-[#7A847F]">
+                  <p className={cn("text-[10px]", theme.mutedText)}>
                     Upgrade Difference Payable
                   </p>
                 </div>
               </div>
 
               {/* Explicit Upgrade Fee Difference Breakdown */}
-              <div className="divide-y divide-[#EFEADE] rounded-xl border border-[#D9AD52]/55 bg-[#FDFBF7] px-3.5 text-xs">
+              <div
+                className={cn(
+                  "divide-y rounded-xl border px-3.5 text-xs",
+                  theme.innerBox,
+                  theme.isDark ? "divide-white/12" : "divide-[#EFEADE]"
+                )}
+              >
                 <div className="flex items-center justify-between py-2">
-                  <span className="text-[#5B6662]">Current Membership</span>
-                  <span className="font-semibold text-[#1C2321]">
+                  <span className={theme.mutedText}>Current Membership</span>
+                  <span className={cn("font-semibold", theme.strongText)}>
                     {ctx.currentTierLabel}
                   </span>
                 </div>
                 <div className="flex items-center justify-between py-2">
-                  <span className="text-[#5B6662]">
+                  <span className={theme.mutedText}>
                     Previously Paid Membership Amount
                   </span>
-                  <span className="font-medium text-[#1C2321] tabular-nums">
+                  <span
+                    className={cn("font-medium tabular-nums", theme.strongText)}
+                  >
                     ₹{targetPlanDetails.existingFeePaidInr.toLocaleString("en-IN")}
                   </span>
                 </div>
                 <div className="flex items-center justify-between py-2">
-                  <span className="text-[#5B6662]">
+                  <span className={theme.mutedText}>
                     New Membership Fee ({targetPlanDetails.displayName})
                   </span>
-                  <span className="font-medium text-[#1C2321] tabular-nums">
+                  <span
+                    className={cn("font-medium tabular-nums", theme.strongText)}
+                  >
                     ₹{targetPlanDetails.membershipFeeInr.toLocaleString("en-IN")}
                   </span>
                 </div>
                 <div className="flex items-center justify-between py-2">
-                  <span className="text-[#5B6662]">
+                  <span className={theme.mutedText}>
                     Existing Payment Adjustment
                   </span>
-                  <span className="font-semibold text-[#063D2E] tabular-nums">
+                  <span
+                    className={cn("font-semibold tabular-nums", theme.accentText)}
+                  >
                     -₹
                     {targetPlanDetails.existingPaymentAdjustmentInr.toLocaleString(
                       "en-IN"
@@ -483,10 +736,15 @@ export default function CustomerPaymentPage() {
                   </span>
                 </div>
                 <div className="flex items-center justify-between py-2.5 text-sm">
-                  <span className="font-bold text-[#1C2321]">
+                  <span className={cn("font-bold", theme.headingText)}>
                     Final Upgrade Amount Payable
                   </span>
-                  <span className="font-serif text-lg font-bold text-[#063D2E] tabular-nums">
+                  <span
+                    className={cn(
+                      "font-serif text-lg font-bold tabular-nums",
+                      theme.accentText
+                    )}
+                  >
                     ₹{targetPlanDetails.upgradePayableInr.toLocaleString("en-IN")}
                   </span>
                 </div>
@@ -494,14 +752,19 @@ export default function CustomerPaymentPage() {
 
               {/* Current vs New Benefits Comparison */}
               <div className="grid grid-cols-2 gap-2.5 text-xs">
-                <div className="rounded-xl border border-[#EFEADE] bg-[#FDFBF7] p-3">
-                  <p className="text-[10px] font-semibold text-[#7A847F] uppercase">
+                <div className={cn("rounded-xl border p-3", theme.innerBox)}>
+                  <p
+                    className={cn(
+                      "text-[10px] font-semibold uppercase",
+                      theme.mutedText
+                    )}
+                  >
                     Current ({ctx.currentTierLabel})
                   </p>
-                  <ul className="mt-1.5 space-y-1 text-[11px] text-[#5B6662]">
+                  <ul className={cn("mt-1.5 space-y-1 text-[11px]", theme.listText)}>
                     <li>
                       • {currentPlanDetails?.discountSharePercent ?? 50}% of
-                      MANHAR discount
+                      MANHAR Discount
                     </li>
                     <li>
                       •{" "}
@@ -509,20 +772,33 @@ export default function CustomerPaymentPage() {
                         ? `₹${currentPlanDetails?.birthdayBenefitInr} birthday benefit`
                         : "No birthday benefit"}
                     </li>
-                    <li>
-                      • {currentPlanDetails?.eightBadgeRewardTitle}
-                    </li>
+                    <li>• {currentPlanDetails?.eightBadgeRewardTitle}</li>
                   </ul>
                 </div>
 
-                <div className="rounded-xl border border-[#D9AD52]/60 bg-[#F3E8CE]/35 p-3">
-                  <p className="text-[10px] font-semibold text-[#063D2E] uppercase">
+                <div
+                  className={cn(
+                    "rounded-xl border p-3",
+                    theme.innerHighlightBox
+                  )}
+                >
+                  <p
+                    className={cn(
+                      "text-[10px] font-semibold uppercase",
+                      theme.accentText
+                    )}
+                  >
                     New ({targetPlanDetails.displayName})
                   </p>
-                  <ul className="mt-1.5 space-y-1 text-[11px] font-medium text-[#1C2321]">
+                  <ul
+                    className={cn(
+                      "mt-1.5 space-y-1 text-[11px] font-medium",
+                      theme.strongText
+                    )}
+                  >
                     <li>
                       • {targetPlanDetails.discountSharePercent}% of MANHAR
-                      Offer Discount
+                      Discount
                     </li>
                     <li>
                       • ₹{targetPlanDetails.birthdayBenefitInr} annual birthday
@@ -538,15 +814,20 @@ export default function CustomerPaymentPage() {
               </div>
 
               {/* PhonePe / UPI QR Code Display (Uses Exact Upgrade Difference Payable) */}
-              <div className="space-y-3 rounded-2xl border border-[#E5DFCF] bg-[#FDFBF7] p-4 text-center">
-                <p className="text-xs font-semibold text-[#063D2E]">
+              <div
+                className={cn(
+                  "space-y-3 rounded-2xl border p-4 text-center transition-colors duration-300",
+                  theme.qrContainer
+                )}
+              >
+                <p className={cn("text-xs font-semibold", theme.accentText)}>
                   Scan &amp; Pay ₹
                   {targetPlanDetails.upgradePayableInr.toLocaleString("en-IN")}{" "}
                   via PhonePe / UPI
                 </p>
 
                 {ctx.phonepeQrImageUrl ? (
-                  <div className="mx-auto w-fit rounded-2xl border border-[#D9AD52]/60 bg-white p-3 shadow-xs">
+                  <div className="mx-auto w-fit rounded-2xl border-2 border-[#D9AD52] bg-white p-3 shadow-xs">
                     {/* eslint-disable-next-line @next/next/no-img-element */}
                     <img
                       src={ctx.phonepeQrImageUrl}
@@ -555,8 +836,13 @@ export default function CustomerPaymentPage() {
                     />
                   </div>
                 ) : (
-                  <div className="mx-auto flex size-44 flex-col items-center justify-center gap-2 rounded-2xl border border-dashed border-[#D8D0BE] bg-white p-4 text-[#7A847F]">
-                    <QrCode className="size-10 text-[#063D2E]/40" />
+                  <div
+                    className={cn(
+                      "mx-auto flex size-44 flex-col items-center justify-center gap-2 rounded-2xl border border-dashed p-4",
+                      theme.qrPlaceholder
+                    )}
+                  >
+                    <QrCode className="size-10 text-[#D9AD52]/70" />
                     <p className="text-[11px] leading-snug">
                       PhonePe QR not uploaded yet by Store Admin. Pay at counter
                       or contact {ctx.adminWhatsappNumber}.
@@ -564,21 +850,27 @@ export default function CustomerPaymentPage() {
                   </div>
                 )}
 
-                <ol className="space-y-1 text-left text-[11px] text-[#5B6662]">
+                <ol className={cn("space-y-1 text-left text-[11px]", theme.listText)}>
                   <li>
-                    1. Scan the QR code above using <strong>PhonePe</strong>,
+                    1. Scan the QR code above using{" "}
+                    <strong className={theme.strongText}>PhonePe</strong>,
                     Google Pay, Paytm, or any UPI app.
                   </li>
                   <li>
                     2. Pay exactly{" "}
-                    <strong className="text-[#1C2321]">
+                    <strong className={theme.accentText}>
                       ₹{targetPlanDetails.upgradePayableInr.toLocaleString("en-IN")}
                     </strong>{" "}
-                    (upgrade difference) and take a screenshot of the payment receipt.
+                    (upgrade difference) and take a screenshot of the payment
+                    receipt.
                   </li>
                   <li>
-                    3. Tap <strong>&ldquo;I Have Paid&rdquo;</strong> below, then
-                    send your screenshot on WhatsApp for Admin verification.
+                    3. Tap{" "}
+                    <strong className={theme.strongText}>
+                      &ldquo;I Have Paid&rdquo;
+                    </strong>{" "}
+                    below, then send your screenshot on WhatsApp for Admin
+                    verification.
                   </li>
                 </ol>
               </div>
@@ -588,7 +880,10 @@ export default function CustomerPaymentPage() {
                 size="lg"
                 disabled={submitting}
                 onClick={() => void handleConfirmPaid()}
-                className="h-12 w-full rounded-xl text-sm font-semibold"
+                className={cn(
+                  "h-12 w-full rounded-xl text-sm font-semibold",
+                  theme.ctaButton
+                )}
               >
                 {submitting ? (
                   <>
@@ -597,34 +892,55 @@ export default function CustomerPaymentPage() {
                   </>
                 ) : (
                   <>
-                    <CheckCircle2 className="size-4 text-[#D9AD52]" />
+                    <CheckCircle2 className="size-4" />
                     <span>I Have Paid</span>
                   </>
                 )}
               </Button>
-            </SurfaceCard>
+            </div>
           )}
         </section>
       )}
 
       {/* Upgrade Request History */}
       <section className="space-y-2.5">
-        <h2 className="font-serif text-base font-semibold text-[#1C2321]">
+        <h2
+          className={cn(
+            "font-serif text-base font-semibold",
+            theme.headingText
+          )}
+        >
           Your Upgrade Requests
         </h2>
         {ctx.requests.length === 0 ? (
-          <SurfaceCard tone="ivory" padding="sm">
-            <p className="text-xs text-[#5B6662]">
+          <div
+            className={cn(
+              "rounded-2xl border p-3.5 text-xs transition-colors duration-300",
+              theme.historyCard
+            )}
+          >
+            <p className={theme.mutedText}>
               No membership upgrade payment requests submitted yet.
             </p>
-          </SurfaceCard>
+          </div>
         ) : (
           <div className="space-y-2.5">
             {ctx.requests.map((req) => (
-              <SurfaceCard key={req.id} padding="sm" className="space-y-2">
+              <div
+                key={req.id}
+                className={cn(
+                  "space-y-2 rounded-2xl border p-3.5 transition-colors duration-300",
+                  theme.historyCard
+                )}
+              >
                 <div className="flex items-start justify-between gap-2">
                   <div>
-                    <p className="font-mono text-xs font-semibold text-[#063D2E]">
+                    <p
+                      className={cn(
+                        "font-mono text-xs font-semibold",
+                        theme.accentText
+                      )}
+                    >
                       {req.requestCode}
                     </p>
                     <div className="mt-1 inline-flex items-center gap-1.5 text-xs">
@@ -636,7 +952,7 @@ export default function CustomerPaymentPage() {
                       >
                         {req.currentTierLabel}
                       </span>
-                      <ArrowRight className="size-3 text-[#7A847F]" />
+                      <ArrowRight className={cn("size-3", theme.mutedText)} />
                       <span
                         className={cn(
                           "rounded-full border px-2 py-0.5 text-[10px] font-semibold",
@@ -648,7 +964,12 @@ export default function CustomerPaymentPage() {
                     </div>
                   </div>
                   <div className="text-right">
-                    <p className="text-xs font-bold text-[#1C2321] tabular-nums">
+                    <p
+                      className={cn(
+                        "text-xs font-bold tabular-nums",
+                        theme.strongText
+                      )}
+                    >
                       {formatCurrencyInr(req.amountInr)}
                     </p>
                     <div className="mt-1">
@@ -672,7 +993,13 @@ export default function CustomerPaymentPage() {
                   </div>
                 </div>
 
-                <div className="flex items-center justify-between border-t border-[#EFEADE] pt-2 text-[11px] text-[#7A847F]">
+                <div
+                  className={cn(
+                    "flex items-center justify-between border-t pt-2 text-[11px]",
+                    theme.divider,
+                    theme.mutedText
+                  )}
+                >
                   <span>
                     {new Date(req.createdAt).toLocaleString("en-IN", {
                       day: "2-digit",
@@ -687,13 +1014,16 @@ export default function CustomerPaymentPage() {
                       href={req.whatsappUrl}
                       target="_blank"
                       rel="noopener noreferrer"
-                      className="inline-flex items-center gap-1 font-semibold text-[#063D2E] hover:underline"
+                      className={cn(
+                        "inline-flex items-center gap-1 font-semibold hover:underline",
+                        theme.accentText
+                      )}
                     >
                       <MessageCircle className="size-3" />
                       <span>Open WhatsApp</span>
                     </a>
                   ) : req.reviewNote ? (
-                    <span className="truncate font-medium text-[#5B6662]">
+                    <span className={cn("truncate font-medium", theme.listText)}>
                       {req.reviewNote}
                     </span>
                   ) : (
@@ -703,11 +1033,18 @@ export default function CustomerPaymentPage() {
                     </span>
                   )}
                 </div>
-              </SurfaceCard>
+              </div>
             ))}
           </div>
         )}
       </section>
     </div>
   )
+}
+
+function uTierMatches(
+  a: MembershipTierCode,
+  b: MembershipTierCode | null
+): boolean {
+  return b !== null && a === b
 }
