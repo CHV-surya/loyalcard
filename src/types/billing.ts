@@ -19,6 +19,7 @@ export interface EligibleVoucherSummary {
 export interface StoreBillRecord {
   id: string
   billCode: string
+  manualBillNumber?: string
   customerId: string
   membershipId: string
   customerName: string
@@ -54,6 +55,7 @@ export interface StoreBillRecord {
 
 export interface ConfirmBillInput {
   customerId: string
+  manualBillNumber: string
   regularItemsAmountInr?: number
   offerItemsAmountInr?: number
   originalAmountInr?: number
@@ -92,6 +94,8 @@ export type ConfirmBillResult =
       ok: false
       code:
         | "UNKNOWN_CUSTOMER"
+        | "MISSING_BILL_NUMBER"
+        | "DUPLICATE_BILL_NUMBER"
         | "INVALID_AMOUNT"
         | "AMOUNT_MISMATCH"
         | "INVALID_DISCOUNT"
@@ -110,3 +114,46 @@ export type ConfirmBillResult =
         | "CANNOT_COMBINE_BIRTHDAY_AND_VOUCHER"
       error: string
     }
+
+export interface SearchBillBadgeInfo {
+  badgeEarned: boolean
+  stampTransactionId: string | null
+  earnedDateIso: string | null
+  expiryDateIso: string | null
+  isExpired: boolean
+  cycleNumber: number | null
+}
+
+export interface SearchBillResultDto {
+  billId: string
+  billCode: string
+  manualBillNumber: string | null
+  displayBillNumber: string
+  isHistoricalWithoutManualNumber: boolean
+  customerId: string
+  membershipId: string
+  customerName: string
+  customerPhone: string
+  purchaseDate: string
+  purchaseTime: string
+  timestampIso: string
+  regularItemsAmountInr: number
+  manharOfferDiscountInr: number
+  offerItemsAmountInr: number
+  offerItemDiscountInr: number
+  membershipDiscountInr: number
+  membershipBenefitSharePercent: number
+  birthdayBenefitApplied: boolean
+  birthdayBenefitAmountInr: number
+  voucherDiscountAmountInr: number
+  appliedVoucherCode: string | null
+  appliedRewardName: string | null
+  totalBillInr: number
+  totalSavedInr: number
+  finalPayableAmountInr: number
+  membershipTier: MembershipTierLabel
+  isExchangePurchase: boolean
+  badgeInfo: SearchBillBadgeInfo
+  staffName: string
+  staffRole: "admin" | "staff"
+}

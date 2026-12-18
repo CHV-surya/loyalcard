@@ -66,6 +66,7 @@ interface CustomerVerificationPanelProps {
   lastBillResult: ConfirmedBillSuccess | null
   billError: string | null
   onConfirmBill: (params: {
+    manualBillNumber: string
     regularItemsAmountInr: number
     offerItemsAmountInr: number
     originalAmountInr: number
@@ -116,6 +117,7 @@ export function CustomerVerificationPanel({
   onResetForNewBill,
   onClearCustomer,
 }: CustomerVerificationPanelProps) {
+  const [manualBillNumberInput, setManualBillNumberInput] = React.useState("")
   const [regularItemsInput, setRegularItemsInput] = React.useState("")
   const [offerItemsInput, setOfferItemsInput] = React.useState("")
   const [manharOfferDiscountInput, setManharOfferDiscountInput] =
@@ -347,6 +349,10 @@ export function CustomerVerificationPanel({
   const willCompleteCard = willEarnBadge && collected + 1 >= threshold
 
   const handleOpenConfirm = () => {
+    if (!manualBillNumberInput.trim()) {
+      setValidationError("Bill Number is required before confirming the bill.")
+      return
+    }
     if (!regularParsed.valid || !offerParsed.valid) {
       setValidationError("Regular Items and Offer Items cannot be negative.")
       return
@@ -359,7 +365,7 @@ export function CustomerVerificationPanel({
     }
     if (!manharOfferDiscountParsed.valid || !offerItemDiscountParsed.valid) {
       setValidationError(
-        "MANHAR Offer Discount and Offer Discount cannot be negative."
+        "MANHAR Discount and Offer Discount cannot be negative."
       )
       return
     }
@@ -385,6 +391,7 @@ export function CustomerVerificationPanel({
 
     try {
       const result = await onConfirmBill({
+        manualBillNumber: manualBillNumberInput.trim(),
         regularItemsAmountInr: billPreview.regularItemsAmountInr,
         offerItemsAmountInr: billPreview.offerItemsAmountInr,
         originalAmountInr: billPreview.totalBillInr,
@@ -398,6 +405,7 @@ export function CustomerVerificationPanel({
       })
       setConfirmOpen(false)
       if (result.ok) {
+        setManualBillNumberInput("")
         setRegularItemsInput("")
         setOfferItemsInput("")
         setManharOfferDiscountInput("")
@@ -416,6 +424,7 @@ export function CustomerVerificationPanel({
 
   const handleStartAnotherBill = () => {
     idempotencyKeyRef.current = ""
+    setManualBillNumberInput("")
     setRegularItemsInput("")
     setOfferItemsInput("")
     setManharOfferDiscountInput("")
@@ -460,7 +469,7 @@ export function CustomerVerificationPanel({
               }
             >
               <CheckCircle2 className="size-3" />
-              <span>{bill.billCode}</span>
+              <span>{bill.manualBillNumber || bill.billCode}</span>
             </StatusBadge>
           </div>
 
@@ -532,7 +541,7 @@ export function CustomerVerificationPanel({
               </div>
               <div className="flex items-center justify-between py-3">
                 <span className="text-sm font-semibold text-[#1C2321]">
-                  MANHAR Offer Discount
+                  MANHAR Discount
                 </span>
                 <span className="font-serif text-lg font-bold text-[#063D2E] tabular-nums">
                   {formatCurrencyInr(bill.manharOfferDiscountInr)}
@@ -585,7 +594,7 @@ export function CustomerVerificationPanel({
             )}
             {bill.manharOfferDiscountInr > 0 && (
               <div className="flex items-center justify-between">
-                <span>MANHAR Offer Discount</span>
+                <span>MANHAR Discount</span>
                 <span className="tabular-nums">
                   -{formatCurrencyInr(bill.manharOfferDiscountInr)}
                 </span>
@@ -752,7 +761,7 @@ export function CustomerVerificationPanel({
                     </strong>{" "}
                     · Membership Discount:{" "}
                     <strong className="text-[#D9AD52]">
-                      {membershipSharePct}% of MANHAR Offer Discount
+                      {membershipSharePct}% of MANHAR Discount
                     </strong>
                   </p>
                 </div>
@@ -1096,7 +1105,31 @@ export function CustomerVerificationPanel({
               </span>
             </div>
 
-            {/* Row 1: 1. Regular Items Amount (₹) | 2. MANHAR Offer Discount (₹) */}
+            {/* Required Manual Bill Number */}
+            <div className="space-y-1.5">
+              <Label
+                htmlFor="bill-manual-number"
+                className="text-xs font-medium text-[#1C2321]"
+              >
+                Bill Number <span className="text-destructive">*</span>
+              </Label>
+              <Input
+                id="bill-manual-number"
+                type="text"
+                maxLength={64}
+                required
+                value={manualBillNumberInput}
+                onChange={(e) => {
+                  idempotencyKeyRef.current = ""
+                  setManualBillNumberInput(e.target.value)
+                  if (validationError) setValidationError(null)
+                }}
+                placeholder="Enter counter bill number (e.g. MNH-1042)"
+                className="bg-white font-mono text-sm font-semibold"
+              />
+            </div>
+
+            {/* Row 1: 1. Regular Items Amount (₹) | 2. MANHAR Discount (₹) */}
             <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
               <div className="space-y-1.5">
                 <Label
@@ -1129,7 +1162,7 @@ export function CustomerVerificationPanel({
                   htmlFor="bill-manhar-offer-discount"
                   className="text-xs font-medium text-[#1C2321]"
                 >
-                  MANHAR Offer Discount (₹){" "}
+                  MANHAR Discount (₹){" "}
                   <span className="font-normal text-[#7A847F]">(Manual)</span>
                 </Label>
                 <div className="relative">
@@ -1345,7 +1378,7 @@ export function CustomerVerificationPanel({
 
                   <div className="flex items-center justify-between py-3">
                     <span className="text-sm font-semibold text-[#1C2321]">
-                      2. MANHAR Offer Discount
+                      2. MANHAR Discount
                     </span>
                     <span className="font-serif text-lg font-bold text-[#063D2E] tabular-nums">
                       {formatCurrencyInr(billPreview.manharOfferDiscountInr)}
@@ -1377,7 +1410,7 @@ export function CustomerVerificationPanel({
                         : selectedVoucher
                           ? `Loyalty Reward (${selectedVoucher.rewardName})`
                           : [
-                              "MANHAR Offer + Membership",
+                              "MANHAR Discount + Membership",
                               billPreview.offerItemDiscountInr > 0
                                 ? "Offer Discount"
                                 : null,
@@ -1422,7 +1455,7 @@ export function CustomerVerificationPanel({
                   </div>
                 )}
                 <div className="flex items-center justify-between">
-                  <span>MANHAR Offer Discount</span>
+                  <span>MANHAR Discount</span>
                   <span className="tabular-nums">
                     -{formatCurrencyInr(billPreview.manharOfferDiscountInr)}
                   </span>
@@ -1547,7 +1580,7 @@ export function CustomerVerificationPanel({
                   </div>
                   <div className="flex items-center justify-between py-2.5">
                     <span className="font-semibold text-[#1C2321]">
-                      MANHAR Offer Discount
+                      MANHAR Discount
                     </span>
                     <span className="font-semibold text-[#063D2E] tabular-nums">
                       {formatCurrencyInr(billPreview.manharOfferDiscountInr)}
@@ -1573,6 +1606,12 @@ export function CustomerVerificationPanel({
 
               {/* Muted Supporting Details */}
               <div className="space-y-1 rounded-xl border border-[#EFEADE] bg-[#FAF8F2] px-3.5 py-2.5 text-[11px] text-[#7A847F]">
+                <div className="flex items-center justify-between">
+                  <span>Bill Number</span>
+                  <span className="font-mono font-semibold text-[#063D2E]">
+                    {manualBillNumberInput.trim()}
+                  </span>
+                </div>
                 <div className="flex items-center justify-between">
                   <span>Customer</span>
                   <span className="text-[#5B6662]">

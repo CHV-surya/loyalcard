@@ -28,10 +28,15 @@ const customerSignupBodySchema = z.object({
     .trim()
     .min(10, "Enter a valid 10-digit mobile number")
     .regex(/^\+?[0-9\s-]{10,15}$/, "Enter a valid mobile number"),
-  email: z.string().trim().email("Enter a valid email address"),
+  email: z
+    .string()
+    .trim()
+    .email("Enter a valid email address")
+    .optional()
+    .or(z.literal("")),
   password: z
     .string()
-    .min(8, "Password must be at least 8 characters")
+    .min(4, "Password must be at least 4 characters")
     .max(128, "Password is too long"),
   birthday: z
     .string()
@@ -62,7 +67,6 @@ export async function POST(request: Request) {
     }
 
     const fullName = parsed.data.fullName
-    const email = parsed.data.email.toLowerCase()
     const phone = parsed.data.phone
     const phoneNormalized = normalizePhone(phone)
     const password = parsed.data.password
@@ -75,9 +79,14 @@ export async function POST(request: Request) {
       )
     }
 
+    // Email is no longer required at registration; synthesize a deterministic internal
+    // credential email for Better Auth while still preserving real emails when provided.
+    const providedEmail = parsed.data.email?.trim().toLowerCase() || ""
+    const email = providedEmail || `member.${phoneNormalized}@mobile.manhar.local`
+
     const db = getDb()
 
-    // 1. Prevent duplicate user accounts by email or normalized phone
+    // 1. Prevent duplicate user accounts by normalized mobile number (and email when provided)
     const existingUsers = await db
       .select({
         id: users.id,
@@ -93,21 +102,21 @@ export async function POST(request: Request) {
       )
       .limit(2)
 
-    if (existingUsers.some((u) => u.email.toLowerCase() === email)) {
-      return NextResponse.json(
-        {
-          error:
-            "An account with this email address already exists. Please sign in instead.",
-        },
-        { status: 409 }
-      )
-    }
-
     if (existingUsers.some((u) => u.phoneNormalized === phoneNormalized)) {
       return NextResponse.json(
         {
           error:
             "An account with this mobile number already exists. Please sign in instead.",
+        },
+        { status: 409 }
+      )
+    }
+
+    if (providedEmail && existingUsers.some((u) => u.email.toLowerCase() === providedEmail)) {
+      return NextResponse.json(
+        {
+          error:
+            "An account with this email address already exists. Please sign in instead.",
         },
         { status: 409 }
       )
@@ -209,7 +218,7 @@ export async function POST(request: Request) {
             .set({
               userId: createdUserId,
               fullName,
-              email,
+              email: providedEmail || unlinkedProfile.email || email,
               phone,
               phoneNormalized,
               updatedAt: new Date(),

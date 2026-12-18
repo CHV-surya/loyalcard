@@ -137,7 +137,7 @@ async function main() {
       "Bill Number",
       "Purchase Date",
       "Regular Items Amount",
-      "MANHAR Offer Discount",
+      "MANHAR Discount",
       "Offer Items Amount",
       "Offer Discount",
       "Membership Discount",
@@ -424,11 +424,16 @@ async function main() {
     )
     console.log("3. [PASS] Test Admin, Staff, Customer A, and Customer B provisioned")
 
+    let bexpBillSeq = 0
     async function postBill(body: Record<string, unknown>) {
+      bexpBillSeq += 1
       const res = await fetch(`${BASE_URL}/api/admin/billing`, {
         method: "POST",
         headers: staffHeaders,
-        body: JSON.stringify(body),
+        body: JSON.stringify({
+          manualBillNumber: `MNH-BEXP-${suffix}-${bexpBillSeq}`,
+          ...body,
+        }),
       })
       const data = await res.json()
       return { status: res.status, data }
@@ -450,7 +455,8 @@ async function main() {
       billA1.status === 201 && billA1.data.badgeEarned === true,
       `Bill A1 failed: ${JSON.stringify(billA1)}`
     )
-    const billA1Code = billA1.data.bill.billCode as string
+    const billA1Code = (billA1.data.bill.manualBillNumber ||
+      billA1.data.bill.billCode) as string
 
     for (let i = 2; i <= 7; i += 1) {
       const b = await postBill({

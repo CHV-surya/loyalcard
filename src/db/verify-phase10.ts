@@ -489,11 +489,16 @@ async function main() {
     // =========================================================================
     // 4. Nine-Position Loyalty Cycle (Purchases 1..8 -> Eligible -> 9th Purchase Reward)
     // =========================================================================
+    let p10BillSeq = 0
     async function postBill(body: Record<string, unknown>) {
+      p10BillSeq += 1
       const res = await fetch(`${BASE_URL}/api/admin/billing`, {
         method: "POST",
         headers: staffHeaders,
-        body: JSON.stringify(body),
+        body: JSON.stringify({
+          manualBillNumber: `MNH-P10-${suffix}-${p10BillSeq}`,
+          ...body,
+        }),
       })
       const data = await res.json()
       return { status: res.status, data }

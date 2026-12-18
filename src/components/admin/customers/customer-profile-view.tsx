@@ -639,7 +639,7 @@ export function CustomerProfileView({ customerId }: CustomerProfileViewProps) {
                 <table className="w-full min-w-[760px] text-left text-xs">
                   <thead>
                     <tr className="border-b border-[#E5DFCF] text-[11px] font-semibold tracking-wider text-[#5B6662] uppercase">
-                      <th className="pb-2.5 pr-3">Bill ID / Date</th>
+                      <th className="pb-2.5 pr-3">Bill Number / Date</th>
                       <th className="px-3 pb-2.5">Tier</th>
                       <th className="px-3 pb-2.5">Item Description</th>
                       <th className="px-3 pb-2.5 text-right">Original</th>
@@ -654,8 +654,13 @@ export function CustomerProfileView({ customerId }: CustomerProfileViewProps) {
                       <tr key={b.id} className="hover:bg-[#FDFBF7]">
                         <td className="py-3 pr-3 whitespace-nowrap">
                           <p className="font-mono font-semibold text-[#063D2E]">
-                            {b.billCode}
+                            {b.manualBillNumber || b.billCode}
                           </p>
+                          {b.manualBillNumber && (
+                            <p className="font-mono text-[10px] text-[#8A928E]">
+                              {b.billCode}
+                            </p>
+                          )}
                           <p className="text-[11px] text-[#7A847F]">
                             {formatIsoDate(b.date)} · {b.time}
                           </p>

@@ -154,30 +154,189 @@ export function LoyaltyStampCard({
 
   // =========================================================================
   // ACTIVE NINE-POSITION LOYALTY CARD (8 Outer Circular Badges + Centre 9th Reward)
+  // Membership-based palettes:
+  //   Silver:   White / Warm Cream
+  //   Gold:     Premium Deep Forest Green
+  //   Platinum: Elegant Premium Maroon (iPhone maroon finish)
   // =========================================================================
   const stampByPos = new Map<number, LoyaltyStamp>()
   for (const s of card.stamps) {
     stampByPos.set(s.position, s)
   }
 
+  const cardTheme =
+    tierCode === "silver"
+      ? {
+          logoVariant: "dark" as const,
+          frameBorder: "border-[#063D2E]/15",
+          cornerBorder: "border-[#B58A33]/55",
+          programText: "text-[#063D2E]",
+          qrBorder: "border-[#D6CEBA]",
+          qrFg: "#063D2E",
+          qrLabel: "text-[#063D2E]",
+          bannerBg: "border-[#E3DBCA] bg-[#F8F5EC]",
+          bannerTitle: "text-[#1C2321]",
+          bannerAccent: "text-[#063D2E]",
+          bannerMuted: "text-[#5B6662]",
+          crownIcon: "text-[#B58A33]",
+          centerReady:
+            "border-[#063D2E] bg-gradient-to-br from-[#E4BD68] via-[#D9AD52] to-[#B6892C] text-[#022B20] shadow-[0_0_20px_rgba(217,173,82,0.45)] ring-4 ring-[#D9AD52]/30",
+          centerLocked:
+            "border-dashed border-[#B58A33] bg-[#F8F5EC] text-[#063D2E] shadow-inner",
+          centerReadyIcon: "text-[#022B20]",
+          centerLockedIcon: "text-[#B58A33]",
+          centerReadyAmount: "text-[#022B20]",
+          centerLockedAmount: "text-[#063D2E]",
+          centerReadySub: "text-[#022B20]",
+          centerLockedSub: "text-[#5B6662]",
+          badgeEarned:
+            "border-[#063D2E] bg-[#063D2E] text-[#D9AD52] shadow-sm animate-in fade-in zoom-in-95",
+          badgeUnearned:
+            "border-dashed border-[#C7BFA9] bg-white text-[#5B6662] hover:border-[#063D2E]/60",
+          badgeCheckCircle:
+            "border-[#F3E8CE]/60 bg-[#D9AD52] text-[#022B20]",
+          badgeDate: "text-[#F8F5EC]/90",
+          progressText: "text-[#5B6662]",
+          progressPct: "text-[#063D2E]",
+          progressTrack: "bg-[#E6DFCE]",
+          progressFill: "bg-[#063D2E]",
+          compactDotEarned: "border-[#063D2E] bg-[#063D2E] text-[#D9AD52]",
+          compactDotUnearned: "border-[#D6CEBA] bg-white text-[#7A847F]",
+          compactGiftReady: "border-[#063D2E] bg-[#D9AD52] text-[#022B20]",
+          compactGiftLocked:
+            "border-dashed border-[#B58A33] bg-[#F8F5EC] text-[#063D2E]",
+          compactMetaText: "text-[#5B6662]",
+          compactStrong: "text-[#063D2E]",
+          footerBorder: "border-[#E3DBCA]",
+          footerLabel: "text-[#7A847F]",
+          footerName: "text-[#1C2321]",
+          footerId: "text-[#063D2E]",
+        }
+      : tierCode === "platinum"
+        ? {
+            logoVariant: "light" as const,
+            frameBorder: "border-[#E8C39E]/25",
+            cornerBorder: "border-[#E8C39E]/60",
+            programText: "text-[#E8C39E]",
+            qrBorder: "border-[#E8C39E]/45",
+            qrFg: "#3F0D1D",
+            qrLabel: "text-[#3F0D1D]",
+            bannerBg: "border-[#E8C39E]/28 bg-[#240710]/80",
+            bannerTitle: "text-[#FCF6F7]",
+            bannerAccent: "text-[#E8C39E]",
+            bannerMuted: "text-[#FCF6F7]/75",
+            crownIcon: "text-[#E8C39E]",
+            centerReady:
+              "border-[#FCF6F7] bg-gradient-to-br from-[#F0D1B0] via-[#E2B890] to-[#C2936A] text-[#240710] shadow-[0_0_24px_rgba(232,195,158,0.5)] ring-4 ring-[#E8C39E]/30",
+            centerLocked:
+              "border-dashed border-[#E8C39E]/80 bg-[#240710]/90 text-[#E8C39E] shadow-inner",
+            centerReadyIcon: "text-[#240710]",
+            centerLockedIcon: "text-[#E8C39E]",
+            centerReadyAmount: "text-[#240710]",
+            centerLockedAmount: "text-[#FCF6F7]",
+            centerReadySub: "text-[#240710]",
+            centerLockedSub: "text-[#E8C39E]/90",
+            badgeEarned:
+              "border-[#E8C39E] bg-[#240710] text-[#E8C39E] shadow-sm animate-in fade-in zoom-in-95",
+            badgeUnearned:
+              "border-dashed border-[#FCF6F7]/30 bg-[#240710]/45 text-[#FCF6F7]/65 hover:border-[#E8C39E]/60",
+            badgeCheckCircle:
+              "border-[#FCF6F7]/50 bg-[#E8C39E] text-[#240710]",
+            badgeDate: "text-[#FCF6F7]/90",
+            progressText: "text-[#FCF6F7]/85",
+            progressPct: "text-[#E8C39E]",
+            progressTrack: "bg-[#240710]",
+            progressFill: "bg-[#E8C39E]",
+            compactDotEarned: "border-[#E8C39E] bg-[#E8C39E] text-[#240710]",
+            compactDotUnearned:
+              "border-[#FCF6F7]/25 bg-[#240710]/55 text-[#FCF6F7]/55",
+            compactGiftReady: "border-[#FCF6F7] bg-[#E8C39E] text-[#240710]",
+            compactGiftLocked:
+              "border-dashed border-[#E8C39E]/70 bg-[#240710] text-[#E8C39E]",
+            compactMetaText: "text-[#FCF6F7]/85",
+            compactStrong: "text-[#E8C39E]",
+            footerBorder: "border-[#FCF6F7]/15",
+            footerLabel: "text-[#FCF6F7]/60",
+            footerName: "text-[#FCF6F7]",
+            footerId: "text-[#E8C39E]",
+          }
+        : {
+            // Gold: Deep Forest Green
+            logoVariant: "light" as const,
+            frameBorder: "border-[#D9AD52]/22",
+            cornerBorder: "border-[#D9AD52]/55",
+            programText: "text-[#D9AD52]",
+            qrBorder: "border-[#D9AD52]/40",
+            qrFg: "#063D2E",
+            qrLabel: "text-[#063D2E]",
+            bannerBg: "border-[#D9AD52]/25 bg-[#022B20]/80",
+            bannerTitle: "text-[#F8F5EC]",
+            bannerAccent: "text-[#D9AD52]",
+            bannerMuted: "text-[#F8F5EC]/75",
+            crownIcon: "text-[#D9AD52]",
+            centerReady:
+              "border-[#F3E8CE] bg-gradient-to-br from-[#E4BD68] via-[#D9AD52] to-[#B6892C] text-[#022B20] shadow-[0_0_24px_rgba(217,173,82,0.55)] ring-4 ring-[#D9AD52]/30",
+            centerLocked:
+              "border-dashed border-[#D9AD52]/80 bg-[#022B20]/90 text-[#D9AD52] shadow-inner",
+            centerReadyIcon: "text-[#022B20]",
+            centerLockedIcon: "text-[#D9AD52]",
+            centerReadyAmount: "text-[#022B20]",
+            centerLockedAmount: "text-[#F8F5EC]",
+            centerReadySub: "text-[#022B20]",
+            centerLockedSub: "text-[#D9AD52]/85",
+            badgeEarned:
+              "border-[#D9AD52] bg-[#022B20] text-[#D9AD52] shadow-sm animate-in fade-in zoom-in-95",
+            badgeUnearned:
+              "border-dashed border-[#F8F5EC]/30 bg-[#022B20]/35 text-[#F8F5EC]/55 hover:border-[#D9AD52]/55",
+            badgeCheckCircle:
+              "border-[#F3E8CE]/60 bg-[#D9AD52] text-[#022B20]",
+            badgeDate: "text-[#F8F5EC]/85",
+            progressText: "text-[#F8F5EC]/85",
+            progressPct: "text-[#D9AD52]",
+            progressTrack: "bg-[#022B20]",
+            progressFill: "bg-[#D9AD52]",
+            compactDotEarned: "border-[#D9AD52] bg-[#D9AD52] text-[#022B20]",
+            compactDotUnearned:
+              "border-[#F8F5EC]/25 bg-[#022B20]/50 text-[#F8F5EC]/45",
+            compactGiftReady: "border-[#F3E8CE] bg-[#D9AD52] text-[#022B20]",
+            compactGiftLocked:
+              "border-dashed border-[#D9AD52]/65 bg-[#022B20] text-[#D9AD52]",
+            compactMetaText: "text-[#F8F5EC]/85",
+            compactStrong: "text-[#D9AD52]",
+            footerBorder: "border-[#F8F5EC]/15",
+            footerLabel: "text-[#F8F5EC]/55",
+            footerName: "text-[#F8F5EC]",
+            footerId: "text-[#D9AD52]",
+          }
+
   return (
     <div
+      data-membership-tier={tierCode}
       className={cn(
         "relative overflow-hidden rounded-[24px] border p-4 shadow-vastra-lg sm:p-5",
         tierStyle.cardBg
       )}
     >
-      {/* Architectural gold hairline inner frame */}
+      {/* Architectural hairline inner frame */}
       <div
-        className="pointer-events-none absolute inset-2.5 rounded-[18px] border border-[#D9AD52]/22"
+        className={cn(
+          "pointer-events-none absolute inset-2.5 rounded-[18px] border",
+          cardTheme.frameBorder
+        )}
         aria-hidden="true"
       />
       <div
-        className="pointer-events-none absolute top-2.5 right-2.5 size-6 rounded-tr-[18px] border-t-2 border-r-2 border-[#D9AD52]/55"
+        className={cn(
+          "pointer-events-none absolute top-2.5 right-2.5 size-6 rounded-tr-[18px] border-t-2 border-r-2",
+          cardTheme.cornerBorder
+        )}
         aria-hidden="true"
       />
       <div
-        className="pointer-events-none absolute bottom-2.5 left-2.5 size-6 rounded-bl-[18px] border-b-2 border-l-2 border-[#D9AD52]/55"
+        className={cn(
+          "pointer-events-none absolute bottom-2.5 left-2.5 size-6 rounded-bl-[18px] border-b-2 border-l-2",
+          cardTheme.cornerBorder
+        )}
         aria-hidden="true"
       />
 
@@ -185,8 +344,13 @@ export function LoyaltyStampCard({
         {/* Card Header: MANHAR Logo + Tier / Mini QR */}
         <div className="flex items-start justify-between gap-3">
           <div className="min-w-0">
-            <VastraLogo variant="light" size="sm" />
-            <p className="mt-2 text-[10px] font-semibold tracking-[0.2em] text-[#D9AD52] uppercase">
+            <VastraLogo variant={cardTheme.logoVariant} size="sm" />
+            <p
+              className={cn(
+                "mt-2 text-[10px] font-semibold tracking-[0.2em] uppercase",
+                cardTheme.programText
+              )}
+            >
               {card.programName}
             </p>
           </div>
@@ -195,17 +359,25 @@ export function LoyaltyStampCard({
             <button
               type="button"
               onClick={onOpenFullScreenQr}
-              className="group flex cursor-pointer flex-col items-center gap-1 rounded-xl border border-[#D9AD52]/40 bg-white p-1.5 shadow-xs transition-transform active:scale-95"
+              className={cn(
+                "group flex cursor-pointer flex-col items-center gap-1 rounded-xl border bg-white p-1.5 shadow-xs transition-transform active:scale-95",
+                cardTheme.qrBorder
+              )}
               aria-label="Open full-screen membership QR code"
             >
               <QRCodeSVG
                 value={card.qrPayload}
                 size={46}
                 bgColor="#FFFFFF"
-                fgColor="#063D2E"
+                fgColor={cardTheme.qrFg}
                 level="M"
               />
-              <span className="inline-flex items-center gap-0.5 text-[8px] font-bold tracking-wider text-[#063D2E] uppercase">
+              <span
+                className={cn(
+                  "inline-flex items-center gap-0.5 text-[8px] font-bold tracking-wider uppercase",
+                  cardTheme.qrLabel
+                )}
+              >
                 <Maximize2 className="size-2.5" />
                 QR
               </span>
@@ -224,26 +396,43 @@ export function LoyaltyStampCard({
         </div>
 
         {/* 9th-Purchase Reward Headline Banner */}
-        <div className="space-y-1.5 rounded-xl border border-[#D9AD52]/25 bg-[#022B20]/80 px-3 py-2.5">
+        <div
+          className={cn(
+            "space-y-1.5 rounded-xl border px-3 py-2.5",
+            cardTheme.bannerBg
+          )}
+        >
           <div className="flex items-center justify-between gap-2">
             <div className="flex min-w-0 items-center gap-2">
-              <Crown className="size-4 shrink-0 text-[#D9AD52]" />
-              <span className="truncate text-xs font-medium text-[#F8F5EC]">
+              <Crown className={cn("size-4 shrink-0", cardTheme.crownIcon)} />
+              <span
+                className={cn("truncate text-xs font-medium", cardTheme.bannerTitle)}
+              >
                 9th Purchase: ₹{creditAmount.toLocaleString("en-IN")} Free
                 Credit
               </span>
             </div>
-            <span className="shrink-0 font-mono text-xs font-bold text-[#D9AD52] tabular-nums">
+            <span
+              className={cn(
+                "shrink-0 font-mono text-xs font-bold tabular-nums",
+                cardTheme.bannerAccent
+              )}
+            >
               {card.stampsCollected}/8 + 9th
             </span>
           </div>
-          <div className="flex flex-wrap items-center justify-between gap-2 text-[10px] text-[#F8F5EC]/75">
+          <div
+            className={cn(
+              "flex flex-wrap items-center justify-between gap-2 text-[10px]",
+              cardTheme.bannerMuted
+            )}
+          >
             <span>
               Fee: ₹{tierConfig.membershipFeeInr.toLocaleString("en-IN")}
             </span>
             <span>
               Qualifying min:{" "}
-              <strong className="text-[#D9AD52]">
+              <strong className={cardTheme.bannerAccent}>
                 ₹{tierConfig.minQualifyingPurchaseInr.toLocaleString("en-IN")}
               </strong>
             </span>
@@ -270,24 +459,24 @@ export function LoyaltyStampCard({
                       className={cn(
                         "relative flex aspect-square flex-col items-center justify-center rounded-full border-2 p-1 text-center transition-all duration-300",
                         isNinthRewardReady
-                          ? "border-[#F3E8CE] bg-gradient-to-br from-[#E4BD68] via-[#D9AD52] to-[#B6892C] text-[#022B20] shadow-[0_0_24px_rgba(217,173,82,0.55)] ring-4 ring-[#D9AD52]/30"
-                          : "border-dashed border-[#D9AD52]/80 bg-[#022B20]/90 text-[#D9AD52] shadow-inner"
+                          ? cardTheme.centerReady
+                          : cardTheme.centerLocked
                       )}
                     >
                       <Gift
                         className={cn(
                           "size-5",
                           isNinthRewardReady
-                            ? "text-[#022B20]"
-                            : "text-[#D9AD52]"
+                            ? cardTheme.centerReadyIcon
+                            : cardTheme.centerLockedIcon
                         )}
                       />
                       <span
                         className={cn(
                           "mt-0.5 font-serif text-sm leading-tight font-bold tabular-nums",
                           isNinthRewardReady
-                            ? "text-[#022B20]"
-                            : "text-[#F8F5EC]"
+                            ? cardTheme.centerReadyAmount
+                            : cardTheme.centerLockedAmount
                         )}
                       >
                         ₹{creditAmount.toLocaleString("en-IN")}
@@ -296,8 +485,8 @@ export function LoyaltyStampCard({
                         className={cn(
                           "text-[8px] font-bold tracking-wider uppercase",
                           isNinthRewardReady
-                            ? "text-[#022B20]"
-                            : "text-[#D9AD52]/85"
+                            ? cardTheme.centerReadySub
+                            : cardTheme.centerLockedSub
                         )}
                       >
                         {isNinthRewardReady ? "9th Ready!" : "9th Reward"}
@@ -319,8 +508,8 @@ export function LoyaltyStampCard({
                     className={cn(
                       "group relative flex aspect-square cursor-pointer flex-col items-center justify-center rounded-full border-2 transition-all duration-200 active:scale-95",
                       stamp.earned
-                        ? "border-[#D9AD52] bg-[#022B20] text-[#D9AD52] shadow-sm animate-in fade-in zoom-in-95"
-                        : "border-dashed border-[#F8F5EC]/30 bg-[#022B20]/35 text-[#F8F5EC]/55 hover:border-[#D9AD52]/55"
+                        ? cardTheme.badgeEarned
+                        : cardTheme.badgeUnearned
                     )}
                     aria-label={
                       stamp.earned
@@ -330,10 +519,17 @@ export function LoyaltyStampCard({
                   >
                     {stamp.earned ? (
                       <>
-                        <span className="flex size-8 items-center justify-center rounded-full border border-[#F3E8CE]/60 bg-[#D9AD52] text-[#022B20] shadow-xs transition-transform group-hover:scale-105">
+                        <span
+                          className={cn(
+                            "flex size-8 items-center justify-center rounded-full border shadow-xs transition-transform group-hover:scale-105",
+                            cardTheme.badgeCheckCircle
+                          )}
+                        >
                           <Check className="size-4" strokeWidth={2.8} />
                         </span>
-                        <span className="mt-1 text-[9px] font-medium text-[#F8F5EC]/85">
+                        <span
+                          className={cn("mt-1 text-[9px] font-medium", cardTheme.badgeDate)}
+                        >
                           {stamp.date}
                         </span>
                       </>
@@ -355,20 +551,30 @@ export function LoyaltyStampCard({
             {/* Smooth Progress Meter */}
             <div className="space-y-1.5 pt-1">
               <div className="flex items-center justify-between text-[11px]">
-                <span className="text-[#F8F5EC]/85">
+                <span className={cardTheme.progressText}>
                   {isNinthRewardReady
                     ? `All 8 outer badges complete! Redeem ₹${creditAmount.toLocaleString("en-IN")} on your 9th purchase.`
                     : `${card.remainingStamps} more qualifying ${
                         card.remainingStamps === 1 ? "purchase" : "purchases"
                       } to unlock your 9th-purchase ₹${creditAmount.toLocaleString("en-IN")} credit`}
                 </span>
-                <span className="font-semibold text-[#D9AD52] tabular-nums">
+                <span
+                  className={cn("font-semibold tabular-nums", cardTheme.progressPct)}
+                >
                   {card.progressPercent}%
                 </span>
               </div>
-              <div className="h-2 w-full overflow-hidden rounded-full bg-[#022B20]">
+              <div
+                className={cn(
+                  "h-2 w-full overflow-hidden rounded-full",
+                  cardTheme.progressTrack
+                )}
+              >
                 <div
-                  className="h-full rounded-full bg-[#D9AD52] transition-all duration-500 ease-out"
+                  className={cn(
+                    "h-full rounded-full transition-all duration-500 ease-out",
+                    cardTheme.progressFill
+                  )}
                   style={{ width: `${card.progressPercent}%` }}
                 />
               </div>
@@ -387,8 +593,8 @@ export function LoyaltyStampCard({
                       className={cn(
                         "flex aspect-square items-center justify-center rounded-full border text-[9px] font-bold transition-all",
                         earned
-                          ? "border-[#D9AD52] bg-[#D9AD52] text-[#022B20]"
-                          : "border-[#F8F5EC]/25 bg-[#022B20]/50 text-[#F8F5EC]/45"
+                          ? cardTheme.compactDotEarned
+                          : cardTheme.compactDotUnearned
                       )}
                     >
                       {earned ? <Check className="size-2.5" strokeWidth={3} /> : pos}
@@ -401,8 +607,8 @@ export function LoyaltyStampCard({
                 className={cn(
                   "flex shrink-0 items-center gap-1 rounded-full border px-2.5 py-1 text-[10px] font-bold",
                   isNinthRewardReady
-                    ? "border-[#F3E8CE] bg-[#D9AD52] text-[#022B20]"
-                    : "border-dashed border-[#D9AD52]/65 bg-[#022B20] text-[#D9AD52]"
+                    ? cardTheme.compactGiftReady
+                    : cardTheme.compactGiftLocked
                 )}
               >
                 <Gift className="size-3" />
@@ -411,15 +617,15 @@ export function LoyaltyStampCard({
             </div>
 
             <div className="flex items-center justify-between gap-2 text-xs">
-              <span className="text-[#F8F5EC]/85">
+              <span className={cardTheme.compactMetaText}>
                 {isNinthRewardReady ? (
-                  <strong className="font-semibold text-[#D9AD52]">
+                  <strong className={cn("font-semibold", cardTheme.compactStrong)}>
                     9th-purchase ₹{creditAmount.toLocaleString("en-IN")} credit
                     ready!
                   </strong>
                 ) : (
                   <>
-                    <strong className="font-semibold text-[#D9AD52]">
+                    <strong className={cn("font-semibold", cardTheme.compactStrong)}>
                       {card.remainingStamps} more{" "}
                       {card.remainingStamps === 1 ? "badge" : "badges"}
                     </strong>{" "}
@@ -428,7 +634,9 @@ export function LoyaltyStampCard({
                   </>
                 )}
               </span>
-              <span className="font-semibold text-[#D9AD52] tabular-nums">
+              <span
+                className={cn("font-semibold tabular-nums", cardTheme.compactStrong)}
+              >
                 {card.progressPercent}%
               </span>
             </div>
@@ -436,20 +644,45 @@ export function LoyaltyStampCard({
         )}
 
         {/* Card Holder Footer */}
-        <div className="flex items-end justify-between gap-3 border-t border-[#F8F5EC]/15 pt-3.5 text-xs">
+        <div
+          className={cn(
+            "flex items-end justify-between gap-3 border-t pt-3.5 text-xs",
+            cardTheme.footerBorder
+          )}
+        >
           <div className="min-w-0">
-            <p className="text-[9px] font-medium tracking-[0.18em] text-[#F8F5EC]/55 uppercase">
+            <p
+              className={cn(
+                "text-[9px] font-medium tracking-[0.18em] uppercase",
+                cardTheme.footerLabel
+              )}
+            >
               Cardholder
             </p>
-            <p className="mt-0.5 truncate font-serif text-sm font-semibold text-[#F8F5EC]">
+            <p
+              className={cn(
+                "mt-0.5 truncate font-serif text-sm font-semibold",
+                cardTheme.footerName
+              )}
+            >
               {card.customerName}
             </p>
           </div>
           <div className="shrink-0 text-right">
-            <p className="text-[9px] font-medium tracking-[0.18em] text-[#F8F5EC]/55 uppercase">
+            <p
+              className={cn(
+                "text-[9px] font-medium tracking-[0.18em] uppercase",
+                cardTheme.footerLabel
+              )}
+            >
               Membership ID
             </p>
-            <p className="mt-0.5 font-mono text-xs font-semibold tracking-wider text-[#D9AD52]">
+            <p
+              className={cn(
+                "mt-0.5 font-mono text-xs font-semibold tracking-wider",
+                cardTheme.footerId
+              )}
+            >
               {card.membershipId}
             </p>
           </div>

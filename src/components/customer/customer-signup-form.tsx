@@ -5,7 +5,7 @@ import Link from "next/link"
 import { useRouter } from "next/navigation"
 import { useForm } from "react-hook-form"
 import { zodResolver } from "@hookform/resolvers/zod"
-import { AlertCircle, Loader2, Lock, Mail, Phone, User } from "lucide-react"
+import { AlertCircle, Loader2, Lock, Phone, User } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { FormInput } from "@/components/shared/form-input"
 import {
@@ -30,9 +30,7 @@ export function CustomerSignupForm() {
     defaultValues: {
       fullName: "",
       phone: "",
-      email: "",
       password: "",
-      confirmPassword: "",
     },
   })
 
@@ -41,12 +39,11 @@ export function CustomerSignupForm() {
     try {
       const customer = await signup({
         name: values.fullName,
-        email: values.email,
         phone: values.phone,
         password: values.password,
       })
       vastraToast.success(
-        `Welcome to MANHAR, ${customer.name}`,
+        `Welcome to MANHAR Shopping Mall, ${customer.name}`,
         `Membership ${customer.memberCode} is now active.`
       )
       router.push(ROUTES.customer.home)
@@ -95,36 +92,14 @@ export function CustomerSignupForm() {
       />
 
       <FormInput
-        label="Email Address"
-        type="email"
-        placeholder="ananya@example.com"
-        autoComplete="email"
-        leftIcon={<Mail className="size-4" />}
-        error={errors.email?.message}
-        required
-        {...register("email")}
-      />
-
-      <FormInput
         label="Password"
         type="password"
-        placeholder="At least 8 characters"
+        placeholder="At least 4 characters"
         autoComplete="new-password"
         leftIcon={<Lock className="size-4" />}
         error={errors.password?.message}
         required
         {...register("password")}
-      />
-
-      <FormInput
-        label="Confirm Password"
-        type="password"
-        placeholder="Re-enter your password"
-        autoComplete="new-password"
-        leftIcon={<Lock className="size-4" />}
-        error={errors.confirmPassword?.message}
-        required
-        {...register("confirmPassword")}
       />
 
       <div className="pt-2">
@@ -140,7 +115,7 @@ export function CustomerSignupForm() {
               <span>Creating your card...</span>
             </>
           ) : (
-            <span>Join MANHAR Circle</span>
+            <span>Create MANHAR Account</span>
           )}
         </Button>
       </div>

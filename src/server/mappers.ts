@@ -248,6 +248,7 @@ export function mapStoreBillToDto(
   return {
     id: row.id,
     billCode: row.billCode,
+    manualBillNumber: row.manualBillNumber ?? undefined,
     customerId: row.customerId,
     membershipId: row.membershipCodeSnapshot,
     customerName: row.customerNameSnapshot,
@@ -375,7 +376,7 @@ export function mapCustomerToDto(params: {
     const hasCategoryBreakdown = storedRegular > 0 || storedOffer > 0
     return {
       billId: b.id,
-      billCode: b.billCode,
+      billCode: b.manualBillNumber || b.billCode,
       purchaseDate: toStoreCalendarDateIso(b.billedAt, DEFAULT_STORE_TIMEZONE),
       purchaseTime: toTimeLabel(b.billedAt),
       regularItemsAmountInr: hasCategoryBreakdown ? storedRegular : originalAmount,

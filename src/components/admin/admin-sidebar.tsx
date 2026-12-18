@@ -14,6 +14,7 @@ import { ADMIN_NAV_ITEMS } from "@/constants/navigation"
 import { BRAND } from "@/constants/brand"
 import { ROUTES } from "@/constants/routes"
 import { useStoreAuth } from "@/hooks/use-auth"
+import { useAdminUpgradeNotifications } from "@/hooks/use-admin-upgrade-notifications"
 import {
   Tooltip,
   TooltipContent,
@@ -36,6 +37,7 @@ export function AdminSidebar({
 }: AdminSidebarProps) {
   const pathname = usePathname()
   const { user } = useStoreAuth()
+  const { pendingCount, unreadCount } = useAdminUpgradeNotifications()
 
   const isCompact = collapsed && !isMobile
 
@@ -109,19 +111,28 @@ export function AdminSidebar({
               ? pathname === ROUTES.admin.dashboard
               : pathname.startsWith(item.href)
 
+          const isCustomersItem = item.href === ROUTES.admin.customers
+          const showPendingBadge =
+            isCustomersItem && user.role === "admin" && pendingCount > 0
+
           const linkContent = (
             <Link
               key={item.href}
               href={item.href}
               onClick={onNavigate}
               className={cn(
-                "group flex items-center gap-3 rounded-xl px-3 py-2.5 text-sm font-medium transition-all duration-150",
+                "group relative flex items-center gap-3 rounded-xl px-3 py-2.5 text-sm font-medium transition-all duration-150",
                 isCompact && "justify-center px-0",
                 isActive
                   ? "bg-[#D9AD52] text-[#022B20] shadow-vastra-sm font-semibold"
                   : "text-[#F8F5EC]/80 hover:bg-[#0B4F3C] hover:text-[#F8F5EC]"
               )}
               aria-current={isActive ? "page" : undefined}
+              aria-label={
+                showPendingBadge
+                  ? `${item.title} (${pendingCount} pending upgrade requests)`
+                  : undefined
+              }
             >
               <Icon
                 className={cn(
@@ -133,6 +144,28 @@ export function AdminSidebar({
               />
               {!isCompact && (
                 <span className="flex-1 truncate">{item.title}</span>
+              )}
+              {showPendingBadge && !isCompact && (
+                <span
+                  data-testid="sidebar-customers-pending-badge"
+                  className={cn(
+                    "inline-flex min-w-[22px] shrink-0 items-center justify-center rounded-full px-1.5 py-0.5 text-[11px] font-bold tabular-nums",
+                    isActive
+                      ? "bg-[#022B20] text-[#D9AD52]"
+                      : "bg-[#D9AD52] text-[#022B20]",
+                    unreadCount > 0 && "ring-2 ring-[#F8F5EC]/40"
+                  )}
+                >
+                  {pendingCount}
+                </span>
+              )}
+              {showPendingBadge && isCompact && (
+                <span
+                  className="absolute top-1 right-1 flex min-w-[16px] items-center justify-center rounded-full bg-[#D9AD52] px-1 text-[9px] font-bold text-[#022B20] tabular-nums"
+                  aria-hidden="true"
+                >
+                  {pendingCount}
+                </span>
               )}
               {!isCompact && item.adminOnly && user.role === "staff" && (
                 <Shield
@@ -150,7 +183,9 @@ export function AdminSidebar({
               <Tooltip key={item.href}>
                 <TooltipTrigger render={linkContent} />
                 <TooltipContent side="right" sideOffset={10}>
-                  {item.title}
+                  {showPendingBadge
+                    ? `${item.title} (${pendingCount})`
+                    : item.title}
                 </TooltipContent>
               </Tooltip>
             )

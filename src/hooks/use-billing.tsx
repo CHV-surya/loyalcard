@@ -164,6 +164,7 @@ export function useBilling() {
           credentials: "include",
           body: JSON.stringify({
             customerId: input.customerId,
+            manualBillNumber: input.manualBillNumber,
             regularItemsAmountInr: input.regularItemsAmountInr,
             offerItemsAmountInr: input.offerItemsAmountInr,
             originalAmountInr: input.originalAmountInr,

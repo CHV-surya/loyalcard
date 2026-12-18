@@ -177,12 +177,12 @@ export function getTierBadgeStyle(tier: MembershipTierLabel | MembershipTierCode
     return {
       label: "Platinum" as const,
       badgeClass:
-        "border-[#8E9E9A]/60 bg-[#1B2A26] text-[#E6ECEA]",
+        "border-[#8F354C]/60 bg-[#4A1021] text-[#FCEEF1]",
       cardBg:
-        "bg-gradient-to-br from-[#142320] via-[#1C302B] to-[#0E1917] border-[#B8C7C2]/55 text-[#F5F8F7]",
-      accentHex: "#CBD7D3",
-      accentText: "text-[#D7E2DE]",
-      pillBg: "bg-[#0B1412] border-[#B8C7C2]/45 text-[#E6ECEA]",
+        "bg-gradient-to-br from-[#561428] via-[#3F0D1D] to-[#260711] border-[#E0B8BE]/45 text-[#FCF6F7]",
+      accentHex: "#E8C39E",
+      accentText: "text-[#E8C39E]",
+      pillBg: "bg-[#260711]/90 border-[#E8C39E]/45 text-[#FCEEF1]",
     }
   }
   if (code === "gold") {
@@ -200,11 +200,11 @@ export function getTierBadgeStyle(tier: MembershipTierLabel | MembershipTierCode
   return {
     label: "Silver" as const,
     badgeClass:
-      "border-[#AEB8B5]/70 bg-[#EEF1F0] text-[#35423E]",
+      "border-[#C8C0AD]/80 bg-[#F8F5EC] text-[#1C2321]",
     cardBg:
-      "bg-gradient-to-br from-[#1F3A33] via-[#27463E] to-[#152B25] border-[#C2CCC8]/55 text-[#F6F8F7]",
-    accentHex: "#C9D3CF",
-    accentText: "text-[#D6DFDC]",
-    pillBg: "bg-[#122520] border-[#C2CCC8]/45 text-[#DFE6E4]",
+      "bg-gradient-to-br from-[#FFFFFF] via-[#FBF8F0] to-[#F2ECE0] border-[#D6CEBA] text-[#1C2321]",
+    accentHex: "#063D2E",
+    accentText: "text-[#063D2E]",
+    pillBg: "bg-[#063D2E] border-[#063D2E] text-[#F8F5EC]",
   }
 }

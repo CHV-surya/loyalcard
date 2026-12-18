@@ -107,10 +107,11 @@ async function main() {
       `Running Counter Billing & Loyalty Automation tests against ${BASE_URL}...\n`
     )
 
-    // 1. Verify exact Admin Sidebar Navigation Order (Rewards, Notifications & Reports removed)
+    // 1. Verify exact Admin Sidebar Navigation Order (Rewards, Notifications & Reports removed; Search Bill added)
     const expectedOrder = [
       "Dashboard",
       "Scan & Stamp",
+      "Search Bill",
       "Customers",
       "Campaigns",
       "Instagram Updates",
@@ -317,11 +318,17 @@ async function main() {
     assert(manualRes.status === 200, "Manual ID lookup must succeed")
     console.log("2. [PASS] QR scanning & manual membership ID lookup verified")
 
+    let billSeq = 0
     async function postBill(body: Record<string, unknown>, headers = staffHeaders) {
+      billSeq += 1
+      const payload = {
+        manualBillNumber: `MNH-BV-${suffix}-${billSeq}`,
+        ...body,
+      }
       const res = await fetch(`${BASE_URL}/api/admin/billing`, {
         method: "POST",
         headers,
-        body: JSON.stringify(body),
+        body: JSON.stringify(payload),
       })
       const data = await res.json()
       return { status: res.status, data }

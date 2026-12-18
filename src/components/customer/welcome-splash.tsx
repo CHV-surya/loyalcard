@@ -43,7 +43,7 @@ export function WelcomeSplash() {
       <div className="relative z-10 flex items-center justify-between">
         <span className="inline-flex items-center gap-1.5 rounded-full border border-[#D9AD52]/30 bg-[#022B20] px-3 py-1 text-[10px] font-semibold tracking-[0.18em] text-[#D9AD52] uppercase">
           <Sparkles className="size-3" />
-          Atelier Circle
+          MANHAR Shopping Mall
         </span>
         <button
           type="button"
@@ -112,7 +112,7 @@ export function WelcomeSplash() {
             "h-12 w-full rounded-xl border-[#F8F5EC]/25 bg-transparent text-sm text-[#F8F5EC] hover:border-[#D9AD52] hover:bg-[#022B20] hover:text-[#F8F5EC]"
           )}
         >
-          Join MANHAR Circle
+          Join MANHAR Shopping Mall
         </Link>
 
         <p className="pt-1 text-center text-[11px] text-[#F8F5EC]/55">

@@ -134,6 +134,7 @@ export function ScanStampView() {
 
   const handleConfirmBill = React.useCallback(
     async (params: {
+      manualBillNumber: string
       regularItemsAmountInr: number
       offerItemsAmountInr: number
       originalAmountInr: number
@@ -157,6 +158,7 @@ export function ScanStampView() {
 
       const result = await confirmBill({
         customerId: verifiedCustomer.id,
+        manualBillNumber: params.manualBillNumber,
         regularItemsAmountInr: params.regularItemsAmountInr,
         offerItemsAmountInr: params.offerItemsAmountInr,
         originalAmountInr: params.originalAmountInr,

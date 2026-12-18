@@ -82,36 +82,25 @@ export const customerLoginSchema = z.object({
     ),
   password: z
     .string()
-    .min(8, "Password must be at least 8 characters"),
+    .min(4, "Password must be at least 4 characters"),
 })
 
-export const customerSignupSchema = z
-  .object({
-    fullName: z
-      .string()
-      .trim()
-      .min(2, "Please enter your full name")
-      .max(80, "Name is too long"),
-    phone: z
-      .string()
-      .trim()
-      .min(10, "Enter a valid 10-digit mobile number")
-      .regex(/^\+?[0-9\s-]{10,15}$/, "Enter a valid mobile number"),
-    email: z
-      .string()
-      .trim()
-      .min(1, "Email address is required")
-      .email("Enter a valid email address"),
-    password: z
-      .string()
-      .min(8, "Password must be at least 8 characters")
-      .max(128, "Password is too long"),
-    confirmPassword: z.string().min(1, "Please confirm your password"),
-  })
-  .refine((data) => data.password === data.confirmPassword, {
-    message: "Passwords do not match",
-    path: ["confirmPassword"],
-  })
+export const customerSignupSchema = z.object({
+  fullName: z
+    .string()
+    .trim()
+    .min(2, "Please enter your full name")
+    .max(80, "Name is too long"),
+  phone: z
+    .string()
+    .trim()
+    .min(10, "Enter a valid 10-digit mobile number")
+    .regex(/^\+?[0-9\s-]{10,15}$/, "Enter a valid mobile number"),
+  password: z
+    .string()
+    .min(4, "Password must be at least 4 characters")
+    .max(128, "Password is too long"),
+})
 
 export type StoreLoginValues = z.infer<typeof storeLoginSchema>
 export type StoreSignupValues = z.infer<typeof storeSignupSchema>

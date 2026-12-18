@@ -1063,12 +1063,17 @@ async function main() {
       "6. [PASS] 2.5s Reel preview S3 upload, >3.5s & spoof rejection, RBAC, & customer Reels feed verified"
     )
 
-    // 7. Live Counter Billing: Category-Based Format, Manual Offer Discount & Safeguards
+    // 7. Live Counter Billing: Category-Based Format, Manual Discount & Safeguards
+    let enhBillSeq = 0
     async function postBill(body: Record<string, unknown>) {
+      enhBillSeq += 1
       const res = await fetch(`${BASE_URL}/api/admin/billing`, {
         method: "POST",
         headers: staffHeaders,
-        body: JSON.stringify(body),
+        body: JSON.stringify({
+          manualBillNumber: `MNH-ENH-${suffix}-${enhBillSeq}`,
+          ...body,
+        }),
       })
       const data = await res.json()
       return { status: res.status, data }

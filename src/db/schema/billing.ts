@@ -27,6 +27,10 @@ export const storeBills = pgTable(
   {
     id: uuid("id").defaultRandom().primaryKey(),
     billCode: varchar("bill_code", { length: 32 }).notNull(), // e.g. BILL-2026-4812
+    manualBillNumber: varchar("manual_bill_number", { length: 64 }),
+    manualBillNumberNormalized: varchar("manual_bill_number_normalized", {
+      length: 64,
+    }),
     customerId: uuid("customer_id")
       .notNull()
       .references(() => customerProfiles.id, { onDelete: "restrict" }),
@@ -167,6 +171,9 @@ export const storeBills = pgTable(
   },
   (table) => [
     uniqueIndex("store_bills_code_uidx").on(table.billCode),
+    uniqueIndex("store_bills_manual_bill_num_norm_uidx").on(
+      table.manualBillNumberNormalized
+    ),
     uniqueIndex("store_bills_idempotency_uidx").on(table.idempotencyKey),
     index("store_bills_customer_billed_idx").on(
       table.customerId,

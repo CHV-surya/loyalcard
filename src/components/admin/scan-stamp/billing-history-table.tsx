@@ -41,6 +41,7 @@ export function BillingHistoryTable({
 
       if (!q) return true
       return (
+        (bill.manualBillNumber ?? "").toLowerCase().includes(q) ||
         bill.billCode.toLowerCase().includes(q) ||
         bill.customerName.toLowerCase().includes(q) ||
         bill.membershipId.toLowerCase().includes(q) ||
@@ -134,7 +135,7 @@ export function BillingHistoryTable({
           <table className="w-full min-w-[820px] text-left text-xs">
             <thead>
               <tr className="border-b border-[#E5DFCF] text-[11px] font-semibold tracking-wider text-[#5B6662] uppercase">
-                <th className="pb-2.5 pr-3">Bill ID / Time</th>
+                <th className="pb-2.5 pr-3">Bill Number / Time</th>
                 <th className="px-3 pb-2.5">Customer &amp; Tier</th>
                 <th className="px-3 pb-2.5">Category Breakdown</th>
                 <th className="px-3 pb-2.5 text-right">Total Bill</th>
@@ -151,8 +152,13 @@ export function BillingHistoryTable({
                   <tr key={bill.id} className="hover:bg-[#FDFBF7]">
                     <td className="py-3 pr-3 whitespace-nowrap">
                       <p className="font-mono font-semibold text-[#063D2E]">
-                        {bill.billCode}
+                        {bill.manualBillNumber || bill.billCode}
                       </p>
+                      {bill.manualBillNumber && (
+                        <p className="font-mono text-[10px] text-[#8A928E]">
+                          {bill.billCode}
+                        </p>
+                      )}
                       <p className="text-[11px] text-[#7A847F]">
                         {formatIsoDate(bill.date)} · {bill.time}
                       </p>

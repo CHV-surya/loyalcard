@@ -4,8 +4,8 @@ import { CustomerMobileShell } from "@/components/customer/customer-mobile-shell
 
 export const metadata: Metadata = {
   title: {
-    default: "MANHAR Member App",
-    template: "%s · MANHAR Circle",
+    default: "MANHAR Shopping Mall",
+    template: "%s · MANHAR Shopping Mall",
   },
 }
 

@@ -36,7 +36,7 @@ export default function CustomerLoginPage() {
           <CustomerLoginForm />
         </div>
         <p className="mt-5 text-center text-[11px] text-[#5B6662]">
-          Mock customer sign-in active for Phase 1 preview.
+          MANHAR Shopping Mall · Digital Loyalty Portal
         </p>
       </div>
     </div>

@@ -122,7 +122,7 @@ interface CustomerAuthContextValue {
   login: (identifier: string, password: string) => Promise<CustomerUser>
   signup: (params: {
     name: string
-    email: string
+    email?: string
     phone: string
     password: string
   }) => Promise<CustomerUser>
@@ -269,7 +269,7 @@ export function CustomerAuthProvider({
       password,
     }: {
       name: string
-      email: string
+      email?: string
       phone: string
       password: string
     }) => {
@@ -281,7 +281,7 @@ export function CustomerAuthProvider({
           credentials: "include",
           body: JSON.stringify({
             fullName: name.trim(),
-            email: email.trim().toLowerCase(),
+            ...(email?.trim() ? { email: email.trim().toLowerCase() } : {}),
             phone: phone.trim(),
             password,
           }),

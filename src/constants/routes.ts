@@ -10,6 +10,7 @@ export const ROUTES = {
     dashboard: "/admin",
     customers: "/admin/customers",
     scanStamp: "/admin/scan-stamp",
+    searchBill: "/admin/search-bill",
     rewards: "/admin/rewards",
     campaigns: "/admin/campaigns",
     instagramUpdates: "/admin/instagram-updates",

@@ -34,12 +34,12 @@ interface MemberPrivilegesSectionProps {
 const TIER_CARD_THEMES = {
   silver: {
     container:
-      "border-[#C2CCC8]/75 bg-gradient-to-br from-[#F7F9F8] via-white to-[#EEF2F0] text-[#1C2321]",
-    badge: "bg-[#E7ECEA] text-[#2F3F3A] border-[#C2CCC8]",
+      "border-[#D6CEBA] bg-gradient-to-br from-[#FFFFFF] via-[#FBF8F0] to-[#F2ECE0] text-[#1C2321]",
+    badge: "bg-[#063D2E] text-[#F8F5EC] border-[#063D2E]",
     accent: "text-[#063D2E]",
     muted: "text-[#5B6662]",
-    divider: "border-[#E3E9E6]",
-    iconBg: "bg-[#223B34] text-[#D8E2DF]",
+    divider: "border-[#E3DBCA]",
+    iconBg: "bg-[#063D2E] text-[#D9AD52]",
   },
   gold: {
     container:
@@ -52,12 +52,12 @@ const TIER_CARD_THEMES = {
   },
   platinum: {
     container:
-      "border-[#9FB0AB]/70 bg-gradient-to-br from-[#142320] via-[#1C302B] to-[#0B1412] text-[#F5F8F7]",
-    badge: "bg-[#E6ECEA] text-[#0E1917] border-[#CBD7D3]",
-    accent: "text-[#E6ECEA]",
-    muted: "text-[#D4DFDC]/80",
-    divider: "border-[#E6ECEA]/15",
-    iconBg: "bg-[#0B1412] text-[#D9AD52] border border-[#B8C7C2]/40",
+      "border-[#E0B8BE]/45 bg-gradient-to-br from-[#561428] via-[#3F0D1D] to-[#260711] text-[#FCF6F7]",
+    badge: "bg-[#E8C39E] text-[#260711] border-[#E8C39E]",
+    accent: "text-[#E8C39E]",
+    muted: "text-[#FCF6F7]/80",
+    divider: "border-[#FCF6F7]/15",
+    iconBg: "bg-[#260711] text-[#E8C39E] border border-[#E8C39E]/45",
   },
 } as const
 
@@ -187,7 +187,7 @@ export function MemberPrivilegesSection({
                     <span>Membership Discount</span>
                   </span>
                   <span className="font-semibold tabular-nums">
-                    {plan.discountSharePercent}% of MANHAR Offer Discount
+                    {plan.discountSharePercent}% of MANHAR Discount
                   </span>
                 </div>
 

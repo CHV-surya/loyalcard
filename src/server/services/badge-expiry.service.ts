@@ -37,7 +37,7 @@ export function mapStoreBillToBadgeSummary(
 
   return {
     billId: bill.id,
-    billCode: bill.billCode,
+    billCode: bill.manualBillNumber || bill.billCode,
     purchaseDate: toStoreCalendarDateIso(bill.billedAt, timeZone),
     purchaseTime: toTimeLabel(bill.billedAt),
     regularItemsAmountInr: hasCategoryBreakdown ? storedRegular : originalAmount,
@@ -77,6 +77,12 @@ export function createCustomerBillLookup(
     }
     if (bill.billCode && !byBillCode.has(bill.billCode.toUpperCase())) {
       byBillCode.set(bill.billCode.toUpperCase(), bill)
+    }
+    if (
+      bill.manualBillNumber &&
+      !byBillCode.has(bill.manualBillNumber.trim().toUpperCase())
+    ) {
+      byBillCode.set(bill.manualBillNumber.trim().toUpperCase(), bill)
     }
   }
 

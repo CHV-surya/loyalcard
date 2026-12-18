@@ -39,14 +39,21 @@ import {
   getTierRewardSlug,
   membershipService,
 } from "@/server/services/membership.service"
-import { computeBadgeExpiryDateIso } from "@/lib/badge-expiry"
+import {
+  computeBadgeExpiryDateIso,
+  evaluateBadgeExpiry,
+  toStoreCalendarDateIso,
+} from "@/lib/badge-expiry"
 import { badgeExpiryService } from "@/server/services/badge-expiry.service"
 import { membershipInactivityService } from "@/server/services/membership-inactivity.service"
 import { pushNotificationService } from "@/server/services/push-notification.service"
 import {
+  dbTierToUi,
   mapEligibleVoucherSummary,
   mapStoreBillToDto,
+  toTimeLabel,
 } from "@/server/mappers"
+import type { SearchBillResultDto } from "@/types/billing"
 import type { MembershipRewardType } from "@/types/membership"
 
 function formatTodayIso(): string {
@@ -64,6 +71,8 @@ export class BillingServiceError extends Error {
   constructor(
     public readonly code:
       | "UNKNOWN_CUSTOMER"
+      | "MISSING_BILL_NUMBER"
+      | "DUPLICATE_BILL_NUMBER"
       | "INVALID_AMOUNT"
       | "AMOUNT_MISMATCH"
       | "INVALID_DISCOUNT"
@@ -97,6 +106,121 @@ export const billingService = {
     return rows.map(mapStoreBillToDto)
   },
 
+  /**
+   * Exact-match lookup of a stored bill by its manually entered Bill Number
+   * (case-insensitive) or, for preserved historical bills without a manual bill
+   * number, by its system bill code. Returns the exact original stored snapshot
+   * with ZERO recalculation against current membership rules.
+   */
+  async searchBillByNumber(
+    rawBillNumber: string
+  ): Promise<SearchBillResultDto | null> {
+    const trimmed = rawBillNumber.trim()
+    if (!trimmed) return null
+    const normalized = trimmed.toUpperCase()
+    const db = getDb()
+
+    let [bill] = await db
+      .select()
+      .from(storeBills)
+      .where(eq(storeBills.manualBillNumberNormalized, normalized))
+      .limit(1)
+
+    if (!bill) {
+      ;[bill] = await db
+        .select()
+        .from(storeBills)
+        .where(eq(storeBills.billCode, normalized))
+        .limit(1)
+    }
+
+    if (!bill) return null
+
+    const [customerRows, stampRows, settingsRows] = await Promise.all([
+      db
+        .select({
+          phone: customerProfiles.phone,
+        })
+        .from(customerProfiles)
+        .where(eq(customerProfiles.id, bill.customerId))
+        .limit(1),
+      bill.stampTransactionId
+        ? db
+            .select()
+            .from(stampTransactions)
+            .where(eq(stampTransactions.id, bill.stampTransactionId))
+            .limit(1)
+        : Promise.resolve([]),
+      db
+        .select({ storeTimezone: storeSettings.storeTimezone })
+        .from(storeSettings)
+        .where(eq(storeSettings.storeKey, "vastra_flagship"))
+        .limit(1),
+    ])
+
+    const storeTimezone =
+      settingsRows[0]?.storeTimezone || DEFAULT_STORE_TIMEZONE
+    const stamp = stampRows[0] ?? null
+    const expiryEval = stamp
+      ? evaluateBadgeExpiry({
+          issuedAt: stamp.issuedAt,
+          storedExpiryDateIso: stamp.expiryDate,
+          timeZone: storeTimezone,
+        })
+      : null
+
+    const originalAmount = Number(bill.originalAmountInr)
+    const storedRegular = Number(bill.regularItemsAmountInr ?? 0)
+    const storedOffer = Number(bill.offerItemsAmountInr ?? 0)
+    const hasCategoryBreakdown = storedRegular > 0 || storedOffer > 0
+    const billedAt = new Date(bill.billedAt)
+
+    return {
+      billId: bill.id,
+      billCode: bill.billCode,
+      manualBillNumber: bill.manualBillNumber ?? null,
+      displayBillNumber: bill.manualBillNumber || bill.billCode,
+      isHistoricalWithoutManualNumber: !bill.manualBillNumber,
+      customerId: bill.customerId,
+      membershipId: bill.membershipCodeSnapshot,
+      customerName: bill.customerNameSnapshot,
+      customerPhone: customerRows[0]?.phone ?? "—",
+      purchaseDate: toStoreCalendarDateIso(billedAt, storeTimezone),
+      purchaseTime: toTimeLabel(billedAt),
+      timestampIso: billedAt.toISOString(),
+      regularItemsAmountInr: hasCategoryBreakdown
+        ? storedRegular
+        : originalAmount,
+      manharOfferDiscountInr: Number(bill.manharOfferDiscountInr ?? 0),
+      offerItemsAmountInr: hasCategoryBreakdown ? storedOffer : 0,
+      offerItemDiscountInr: Number(bill.offerItemDiscountInr ?? 0),
+      membershipDiscountInr: Number(bill.manharMemberDiscountInr ?? 0),
+      membershipBenefitSharePercent: Number(
+        bill.membershipBenefitSharePercentSnapshot ?? 0
+      ),
+      birthdayBenefitApplied: Boolean(bill.birthdayBenefitApplied),
+      birthdayBenefitAmountInr: Number(bill.birthdayBenefitAmountInr ?? 0),
+      voucherDiscountAmountInr: Number(bill.voucherDiscountAmountInr ?? 0),
+      appliedVoucherCode: bill.appliedVoucherCodeSnapshot ?? null,
+      appliedRewardName: bill.appliedRewardNameSnapshot ?? null,
+      totalBillInr: originalAmount,
+      totalSavedInr: Number(bill.discountAmountInr ?? 0),
+      finalPayableAmountInr: Number(bill.finalPayableAmountInr),
+      membershipTier: dbTierToUi(bill.membershipTierSnapshot),
+      isExchangePurchase: Boolean(bill.isExchangePurchase),
+      badgeInfo: {
+        badgeEarned: Boolean(bill.badgeEarned),
+        stampTransactionId: bill.stampTransactionId ?? null,
+        earnedDateIso: expiryEval?.earnedDateIso ?? null,
+        expiryDateIso: expiryEval?.expiryDateIso ?? null,
+        isExpired: expiryEval?.isExpired ?? false,
+        cycleNumber: stamp?.cycleNumber ?? null,
+      },
+      staffName: bill.staffNameSnapshot,
+      staffRole: bill.staffRoleSnapshot,
+    }
+  },
+
   async getEligibleVouchersForCustomer(customerId: string) {
     const db = getDb()
     const todayIso = formatTodayIso()
@@ -127,6 +251,7 @@ export const billingService = {
    */
   async confirmBillAtomic(params: {
     customerOrMembershipId: string
+    manualBillNumber: string
     regularItemsAmountInr?: number
     offerItemsAmountInr?: number
     originalAmountInr?: number
@@ -144,6 +269,21 @@ export const billingService = {
     idempotencyKey?: string
     bypassDuplicateCooldown?: boolean
   }) {
+    const manualBillNumber = (params.manualBillNumber ?? "").trim()
+    if (!manualBillNumber) {
+      throw new BillingServiceError(
+        "MISSING_BILL_NUMBER",
+        "Bill Number is required. Please enter the counter bill number."
+      )
+    }
+    if (manualBillNumber.length > 64) {
+      throw new BillingServiceError(
+        "MISSING_BILL_NUMBER",
+        "Bill Number cannot exceed 64 characters."
+      )
+    }
+    const manualBillNumberNormalized = manualBillNumber.toUpperCase()
+
     const hasCategoryInputs =
       params.regularItemsAmountInr !== undefined ||
       params.offerItemsAmountInr !== undefined
@@ -196,7 +336,7 @@ export const billingService = {
     if (!Number.isFinite(rawOfferDiscount) || rawOfferDiscount < 0) {
       throw new BillingServiceError(
         "INVALID_DISCOUNT",
-        "MANHAR Offer Discount cannot be negative."
+        "MANHAR Discount cannot be negative."
       )
     }
     const manharOfferDiscount = roundCurrencyInr(rawOfferDiscount)
@@ -284,6 +424,25 @@ export const billingService = {
             idempotentReplay: true,
           }
         }
+      }
+
+      // 1b. Enforce server-side uniqueness on manually entered Bill Number
+      const [duplicateBill] = await tx
+        .select({
+          id: storeBills.id,
+          manualBillNumber: storeBills.manualBillNumber,
+        })
+        .from(storeBills)
+        .where(
+          eq(storeBills.manualBillNumberNormalized, manualBillNumberNormalized)
+        )
+        .limit(1)
+
+      if (duplicateBill) {
+        throw new BillingServiceError(
+          "DUPLICATE_BILL_NUMBER",
+          `Bill Number "${manualBillNumber}" has already been recorded. Enter a unique bill number.`
+        )
       }
 
       // 2. Load store cooldown, timezone, & birthday mode settings
@@ -575,6 +734,8 @@ export const billingService = {
           .insert(storeBills)
           .values({
             billCode,
+            manualBillNumber,
+            manualBillNumberNormalized,
             customerId: customer.id,
             membershipId: membership.id,
             membershipCodeSnapshot: membership.membershipCode,
@@ -796,6 +957,8 @@ export const billingService = {
           .insert(storeBills)
           .values({
             billCode,
+            manualBillNumber,
+            manualBillNumberNormalized,
             customerId: customer.id,
             membershipId: membership.id,
             membershipCodeSnapshot: membership.membershipCode,
@@ -928,7 +1091,7 @@ export const billingService = {
       if (categoryCalc.totalSavedInr > originalAmount) {
         throw new BillingServiceError(
           "DISCOUNT_EXCEEDS_BILL",
-          `Combined discounts (MANHAR Offer ₹${categoryCalc.manharOfferDiscountInr.toLocaleString("en-IN")} + ${tierConfig.displayName} Membership ₹${categoryCalc.membershipDiscountInr.toLocaleString("en-IN")}${categoryCalc.offerItemDiscountInr > 0 ? ` + Offer Discount ₹${categoryCalc.offerItemDiscountInr.toLocaleString("en-IN")}` : ""} = ₹${categoryCalc.totalSavedInr.toLocaleString("en-IN")}) cannot exceed Total Bill (₹${originalAmount.toLocaleString("en-IN")}).`
+          `Combined discounts (MANHAR Discount ₹${categoryCalc.manharOfferDiscountInr.toLocaleString("en-IN")} + ${tierConfig.displayName} Membership ₹${categoryCalc.membershipDiscountInr.toLocaleString("en-IN")}${categoryCalc.offerItemDiscountInr > 0 ? ` + Offer Discount ₹${categoryCalc.offerItemDiscountInr.toLocaleString("en-IN")}` : ""} = ₹${categoryCalc.totalSavedInr.toLocaleString("en-IN")}) cannot exceed Total Bill (₹${originalAmount.toLocaleString("en-IN")}).`
         )
       }
 
@@ -1033,7 +1196,7 @@ export const billingService = {
             staffRoleSnapshot: params.staffRole,
             purchaseAmountInr: originalAmount.toFixed(2),
             purchaseNote: itemDesc,
-            invoiceNumber: billCode,
+            invoiceNumber: manualBillNumber,
             rewardUnlockedTitleSnapshot: cardCompleted
               ? completionRewardTitle
               : null,
@@ -1137,6 +1300,8 @@ export const billingService = {
         .insert(storeBills)
         .values({
           billCode,
+          manualBillNumber,
+          manualBillNumberNormalized,
           customerId: customer.id,
           membershipId: membership.id,
           membershipCodeSnapshot: membership.membershipCode,

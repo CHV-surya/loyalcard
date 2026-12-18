@@ -99,6 +99,13 @@
       "when": 1797414787454,
       "tag": "0013_dark_prodigy",
       "breakpoints": true
+    },
+    {
+      "idx": 14,
+      "version": "7",
+      "when": 1797571733002,
+      "tag": "0014_abandoned_steel_serpent",
+      "breakpoints": true
     }
   ]
 }

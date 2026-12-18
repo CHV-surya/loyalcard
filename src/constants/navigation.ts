@@ -2,6 +2,7 @@ import {
   LayoutDashboard,
   Users,
   QrCode,
+  FileSearch,
   Megaphone,
   Camera,
   Settings,
@@ -25,6 +26,12 @@ export const ADMIN_NAV_ITEMS: NavItem[] = [
     href: ROUTES.admin.scanStamp,
     icon: QrCode,
     description: "Scan patron QR, process bills, and apply rewards",
+  },
+  {
+    title: "Search Bill",
+    href: ROUTES.admin.searchBill,
+    icon: FileSearch,
+    description: "Look up any recorded bill by its Bill Number",
   },
   {
     title: "Customers",

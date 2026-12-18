@@ -154,7 +154,9 @@ export default function CustomerProfilePage() {
             <div className="min-w-0">
               <p className="text-[11px] text-[#5B6662]">Email Address</p>
               <p className="truncate text-xs font-semibold text-[#1C2321]">
-                {customer.email}
+                {customer.email && !customer.email.endsWith("@mobile.manhar.local")
+                  ? customer.email
+                  : "Not added"}
               </p>
             </div>
           </div>
@@ -333,7 +335,7 @@ export default function CustomerProfilePage() {
       <ConfirmModal
         open={confirmSignOut}
         onOpenChange={setConfirmSignOut}
-        title="Log out of MANHAR Circle?"
+        title="Log out of MANHAR Shopping Mall?"
         description="You can sign back in anytime with your registered mobile number or email."
         confirmLabel="Log Out"
         variant="destructive"

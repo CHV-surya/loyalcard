@@ -188,31 +188,63 @@ export default function CustomerPaymentPage() {
 
   return (
     <div className="space-y-5">
-      {/* Current Plan Summary */}
-      <SurfaceCard tone="forest" padding="md" className="space-y-2">
+      {/* Current Plan Summary (Tier-Based Colour Theme) */}
+      <div
+        data-membership-tier={ctx.currentTier}
+        className={cn(
+          "space-y-2 rounded-2xl border p-4 shadow-vastra-sm",
+          ctx.currentTier === "platinum"
+            ? "border-[#E0B8BE]/45 bg-gradient-to-br from-[#561428] via-[#3F0D1D] to-[#260711] text-[#FCF6F7]"
+            : ctx.currentTier === "gold"
+              ? "border-[#D9AD52]/70 bg-gradient-to-br from-[#063D2E] via-[#0A4A38] to-[#022B20] text-[#F8F5EC]"
+              : "border-[#D6CEBA] bg-gradient-to-br from-[#FFFFFF] via-[#FBF8F0] to-[#F2ECE0] text-[#1C2321]"
+        )}
+      >
         <div className="flex items-center justify-between gap-2">
           <div>
-            <p className="text-[10px] font-semibold tracking-[0.18em] text-[#D9AD52] uppercase">
+            <p
+              className={cn(
+                "text-[10px] font-semibold tracking-[0.18em] uppercase",
+                ctx.currentTier === "platinum"
+                  ? "text-[#E8C39E]"
+                  : ctx.currentTier === "gold"
+                    ? "text-[#D9AD52]"
+                    : "text-[#063D2E]"
+              )}
+            >
               MANHAR Shopping Mall · Current Membership
             </p>
-            <h1 className="mt-0.5 font-serif text-xl font-semibold text-[#F8F5EC]">
+            <h1 className="mt-0.5 font-serif text-xl font-semibold">
               {ctx.currentTierLabel} Membership
             </h1>
           </div>
-          <span className="font-mono text-xs font-semibold text-[#D9AD52]">
+          <span
+            className={cn(
+              "font-mono text-xs font-semibold",
+              ctx.currentTier === "platinum"
+                ? "text-[#E8C39E]"
+                : ctx.currentTier === "gold"
+                  ? "text-[#D9AD52]"
+                  : "text-[#063D2E]"
+            )}
+          >
             {ctx.membershipCode}
           </span>
         </div>
         {currentPlanDetails && (
-          <p className="text-xs text-[#F8F5EC]/80">
-            {currentPlanDetails.discountSharePercent}% of MANHAR discount (
-            {currentPlanDetails.effectiveDiscountAtCurrentBase}%) ·{" "}
+          <p
+            className={cn(
+              "text-xs",
+              ctx.currentTier === "silver" ? "text-[#5B6662]" : "opacity-85"
+            )}
+          >
+            {currentPlanDetails.discountSharePercent}% of MANHAR Discount ·{" "}
             {currentPlanDetails.birthdayBenefitInr > 0
               ? `₹${currentPlanDetails.birthdayBenefitInr} Birthday Benefit`
               : "No Birthday Benefit"}
           </p>
         )}
-      </SurfaceCard>
+      </div>
 
       {error && (
         <div className="flex items-start gap-2 rounded-xl border border-destructive/25 bg-destructive/5 p-3 text-xs text-destructive">

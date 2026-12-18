@@ -102,7 +102,7 @@ export const auth = betterAuth({
 
   emailAndPassword: {
     enabled: true,
-    minPasswordLength: 8,
+    minPasswordLength: 4,
     maxPasswordLength: 128,
     autoSignIn: true,
     resetPasswordTokenExpiresIn: 60 * 30, // 30 minutes

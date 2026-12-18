@@ -57,7 +57,7 @@ export function BadgeBillSummaryCard({ bill }: BadgeBillSummaryCardProps) {
         </div>
 
         <div className="flex items-center justify-between py-2">
-          <span className="text-[#5B6662]">MANHAR Offer Discount</span>
+          <span className="text-[#5B6662]">MANHAR Discount</span>
           <span className="font-medium text-[#063D2E] tabular-nums">
             {formatCurrencyInr(bill.manharOfferDiscountInr)}
           </span>

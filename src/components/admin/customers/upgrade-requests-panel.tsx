@@ -18,14 +18,20 @@ import { VastraModal } from "@/components/shared/vastra-modal"
 import { formatCurrencyInr } from "@/lib/customer-utils"
 import { getTierBadgeStyle } from "@/lib/membership-rules"
 import { notifyCustomersRefresh } from "@/hooks/use-customers"
+import {
+  notifyAdminUpgradesRefresh,
+  useAdminUpgradeNotifications,
+} from "@/hooks/use-admin-upgrade-notifications"
 import { vastraToast } from "@/lib/toast"
 import type { MembershipUpgradeRequestDto } from "@/types/upgrade"
 import { cn } from "@/lib/utils"
 
 export function UpgradeRequestsPanel() {
+  const { unreadIds, markAsRead } = useAdminUpgradeNotifications()
   const [requests, setRequests] = React.useState<MembershipUpgradeRequestDto[]>(
     []
   )
+  const [highlightedId, setHighlightedId] = React.useState<string | null>(null)
   const [loading, setLoading] = React.useState(true)
   const [statusFilter, setStatusFilter] = React.useState<
     "all" | "pending" | "approved" | "rejected"
@@ -62,15 +68,46 @@ export function UpgradeRequestsPanel() {
 
   React.useEffect(() => {
     let cancelled = false
-    fetchRequests().then((list) => {
-      if (cancelled) return
-      if (list) setRequests(list)
-      setLoading(false)
-    })
+    const loadAndHighlight = () => {
+      fetchRequests().then((list) => {
+        if (cancelled) return
+        if (list) {
+          setRequests(list)
+          if (typeof window !== "undefined") {
+            const targetId = new URLSearchParams(window.location.search).get(
+              "upgrade"
+            )
+            if (targetId) {
+              const match = list.find(
+                (r) => r.id === targetId || r.requestCode === targetId
+              )
+              if (match) {
+                setHighlightedId(match.id)
+                markAsRead(match.id)
+                setStatusFilter(match.status !== "pending" ? "all" : "pending")
+                const el = document.getElementById("upgrade-requests")
+                if (el) {
+                  el.scrollIntoView({ behavior: "smooth", block: "start" })
+                }
+              }
+            }
+          }
+        }
+        setLoading(false)
+      })
+    }
+
+    loadAndHighlight()
+    const onRefreshEvent = () => loadAndHighlight()
+    window.addEventListener("manhar:admin-upgrades-refresh", onRefreshEvent)
     return () => {
       cancelled = true
+      window.removeEventListener(
+        "manhar:admin-upgrades-refresh",
+        onRefreshEvent
+      )
     }
-  }, [fetchRequests])
+  }, [fetchRequests, markAsRead])
 
   const handleConfirmReview = async () => {
     if (!reviewTarget || submitting) return
@@ -100,6 +137,7 @@ export function UpgradeRequestsPanel() {
       setReviewTarget(null)
       setReviewNote("")
       await refresh()
+      notifyAdminUpgradesRefresh()
       notifyCustomersRefresh()
       vastraToast.success(
         reviewTarget.decision === "approve"
@@ -122,7 +160,7 @@ export function UpgradeRequestsPanel() {
 
   return (
     <>
-      <SurfaceCard padding="md" className="space-y-4">
+      <SurfaceCard id="upgrade-requests" padding="md" className="space-y-4">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div>
             <div className="flex items-center gap-2">
@@ -207,12 +245,33 @@ export function UpgradeRequestsPanel() {
                 </tr>
               </thead>
               <tbody className="divide-y divide-[#EFEADE]">
-                {visible.map((req) => (
-                  <tr key={req.id} className="hover:bg-[#FDFBF7]">
+                {visible.map((req) => {
+                  const isHighlighted = highlightedId === req.id
+                  const isUnread = req.status === "pending" && unreadIds.has(req.id)
+                  return (
+                  <tr
+                    key={req.id}
+                    onClick={() => {
+                      if (isUnread) markAsRead(req.id)
+                    }}
+                    className={cn(
+                      "transition-colors hover:bg-[#FDFBF7]",
+                      isHighlighted && "bg-[#F3E8CE]/55 ring-1 ring-inset ring-[#D9AD52]",
+                      !isHighlighted && isUnread && "bg-[#F3E8CE]/25"
+                    )}
+                  >
                     <td className="py-3 pr-3 whitespace-nowrap">
-                      <p className="font-mono font-semibold text-[#063D2E]">
-                        {req.requestCode}
-                      </p>
+                      <div className="flex items-center gap-1.5">
+                        {isUnread && (
+                          <span
+                            className="size-2 shrink-0 rounded-full bg-[#D9AD52]"
+                            title="Unread upgrade request"
+                          />
+                        )}
+                        <p className="font-mono font-semibold text-[#063D2E]">
+                          {req.requestCode}
+                        </p>
+                      </div>
                       <p className="text-[11px] text-[#7A847F]">
                         {new Date(req.createdAt).toLocaleString("en-IN", {
                           day: "2-digit",
@@ -319,7 +378,8 @@ export function UpgradeRequestsPanel() {
                       )}
                     </td>
                   </tr>
-                ))}
+                  )
+                })}
               </tbody>
             </table>
           </div>

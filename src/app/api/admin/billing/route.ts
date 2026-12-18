@@ -9,6 +9,11 @@ import {
 
 const confirmBillSchema = z.object({
   customerId: z.string().trim().min(1, "Customer or membership ID is required"),
+  manualBillNumber: z
+    .string()
+    .trim()
+    .min(1, "Bill Number is required")
+    .max(64, "Bill Number cannot exceed 64 characters"),
   regularItemsAmountInr: z
     .number()
     .min(0, "Regular items amount cannot be negative")
@@ -26,8 +31,8 @@ const confirmBillSchema = z.object({
     .optional(),
   manharOfferDiscountInr: z
     .number()
-    .min(0, "MANHAR Offer Discount cannot be negative")
-    .max(5_000_000, "MANHAR Offer Discount exceeds limit")
+    .min(0, "MANHAR Discount cannot be negative")
+    .max(5_000_000, "MANHAR Discount exceeds limit")
     .optional(),
   offerItemDiscountInr: z
     .number()
@@ -75,13 +80,15 @@ export async function POST(request: Request) {
     const body = await request.json().catch(() => null)
     const parsed = confirmBillSchema.safeParse(body)
     if (!parsed.success) {
+      const firstIssue = parsed.error.issues[0]
+      const isBillNumErr = firstIssue?.path?.[0] === "manualBillNumber"
       return NextResponse.json(
         {
           ok: false,
-          code: "INVALID_AMOUNT",
+          code: isBillNumErr ? "MISSING_BILL_NUMBER" : "INVALID_AMOUNT",
           error:
-            parsed.error.issues[0]?.message ??
-            "Please enter a valid purchase amount.",
+            firstIssue?.message ??
+            "Please enter a valid bill number and purchase amount.",
         },
         { status: 400 }
       )
@@ -90,6 +97,7 @@ export async function POST(request: Request) {
     const staffRole = guard.context.user.role === "admin" ? "admin" : "staff"
     const result = await billingService.confirmBillAtomic({
       customerOrMembershipId: parsed.data.customerId,
+      manualBillNumber: parsed.data.manualBillNumber,
       regularItemsAmountInr: parsed.data.regularItemsAmountInr,
       offerItemsAmountInr: parsed.data.offerItemsAmountInr,
       originalAmountInr: parsed.data.originalAmountInr,
@@ -116,6 +124,8 @@ export async function POST(request: Request) {
     if (error instanceof BillingServiceError) {
       const statusMap: Record<BillingServiceError["code"], number> = {
         UNKNOWN_CUSTOMER: 404,
+        MISSING_BILL_NUMBER: 400,
+        DUPLICATE_BILL_NUMBER: 409,
         INVALID_AMOUNT: 400,
         AMOUNT_MISMATCH: 400,
         INVALID_DISCOUNT: 400,
@@ -142,7 +152,22 @@ export async function POST(request: Request) {
     const pgCode =
       (error as { code?: string; cause?: { code?: string } })?.code ??
       (error as { cause?: { code?: string } })?.cause?.code
+    const pgConstraint =
+      (error as { constraint?: string; cause?: { constraint?: string } })
+        ?.constraint ??
+      (error as { cause?: { constraint?: string } })?.cause?.constraint
     if (pgCode === "23505") {
+      if (pgConstraint === "store_bills_manual_bill_num_norm_uidx") {
+        return NextResponse.json(
+          {
+            ok: false,
+            code: "DUPLICATE_BILL_NUMBER",
+            error:
+              "This Bill Number has already been recorded. Enter a unique bill number.",
+          },
+          { status: 409 }
+        )
+      }
       return NextResponse.json(
         {
           ok: false,

@@ -6,6 +6,7 @@ export const STAFF_PERMITTED_ADMIN_ROUTES: readonly string[] = [
   ROUTES.admin.dashboard,
   ROUTES.admin.customers,
   ROUTES.admin.scanStamp,
+  ROUTES.admin.searchBill,
   ROUTES.admin.rewards,
 ]
 
@@ -79,6 +80,12 @@ export function canAccessAdminPath(role: AppRole, pathname: string): boolean {
   if (
     pathname === ROUTES.admin.scanStamp ||
     pathname.startsWith(`${ROUTES.admin.scanStamp}/`)
+  ) {
+    return true
+  }
+  if (
+    pathname === ROUTES.admin.searchBill ||
+    pathname.startsWith(`${ROUTES.admin.searchBill}/`)
   ) {
     return true
   }

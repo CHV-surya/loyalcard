@@ -152,7 +152,7 @@ export function ManharDiscountPaymentPanel() {
     }
   }
 
-  // Reference example: Regular ₹6,500 + Offer ₹3,000 = ₹9,500, manual MANHAR Offer Discount ₹650
+  // Reference example: Regular ₹6,500 + Offer ₹3,000 = ₹9,500, manual MANHAR Discount ₹650
   const silverSample = calculateCategoryBill({
     regularItemsAmountInr: 6500,
     offerItemsAmountInr: 3000,
@@ -182,11 +182,11 @@ export function ManharDiscountPaymentPanel() {
           </h2>
         </div>
         <p className="text-xs text-[#5B6662]">
-          Counter staff enter the MANHAR Offer Discount manually per bill (no
-          fixed percentage). Membership discount is automatically calculated as
-          Silver 50%, Gold 80%, or Platinum 100% of the MANHAR Offer Discount
-          only (Offer Discount on offer products is excluded from membership
-          discount calculation).
+          Counter staff enter the MANHAR Discount manually per bill (no fixed
+          percentage). Membership discount is automatically calculated as Silver
+          50%, Gold 80%, or Platinum 100% of the MANHAR Discount only (Offer
+          Discount on offer products is excluded from membership discount
+          calculation).
         </p>
       </div>
 
@@ -237,12 +237,12 @@ export function ManharDiscountPaymentPanel() {
             />
           </div>
 
-          {/* Reference Example on ₹9,500 Bill with ₹650 Manual MANHAR Offer Discount */}
+          {/* Reference Example on ₹9,500 Bill with ₹650 Manual MANHAR Discount */}
           <div className="rounded-2xl border border-[#E5DFCF] bg-[#FDFBF7] p-4 text-xs">
             <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
               <p className="font-semibold text-[#063D2E]">
                 Example Counter Bill: ₹9,500 (Regular ₹6,500 + Offer ₹3,000) ·
-                Manual Offer Discount ₹650
+                Manual MANHAR Discount ₹650
               </p>
               <span className="inline-flex items-center gap-1 text-[11px] text-[#5B6662]">
                 <Cake className="size-3.5 text-[#B58A33]" />
@@ -252,7 +252,7 @@ export function ManharDiscountPaymentPanel() {
             <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-3">
               <div className="rounded-xl border border-[#E5DFCF] bg-white p-3">
                 <p className="font-semibold text-[#1C2321]">
-                  Silver (50% of Offer Discount)
+                  Silver (50% of MANHAR Discount)
                 </p>
                 <p className="mt-0.5 text-[#063D2E] tabular-nums">
                   Member: ₹{silverSample.membershipDiscountInr} · Saved: ₹
@@ -265,7 +265,7 @@ export function ManharDiscountPaymentPanel() {
               </div>
               <div className="rounded-xl border border-[#D9AD52]/50 bg-white p-3">
                 <p className="font-semibold text-[#1C2321]">
-                  Gold (80% of Offer Discount)
+                  Gold (80% of MANHAR Discount)
                 </p>
                 <p className="mt-0.5 text-[#063D2E] tabular-nums">
                   Member: ₹{goldSample.membershipDiscountInr} · Saved: ₹
@@ -278,7 +278,7 @@ export function ManharDiscountPaymentPanel() {
               </div>
               <div className="rounded-xl border border-[#063D2E]/40 bg-white p-3">
                 <p className="font-semibold text-[#1C2321]">
-                  Platinum (100% of Offer Discount)
+                  Platinum (100% of MANHAR Discount)
                 </p>
                 <p className="mt-0.5 text-[#063D2E] tabular-nums">
                   Member: ₹{platSample.membershipDiscountInr} · Saved: ₹

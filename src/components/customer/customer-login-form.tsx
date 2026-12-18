@@ -120,7 +120,7 @@ export function CustomerLoginForm() {
       </div>
 
       <p className="pt-2 text-center text-xs text-[#5B6662]">
-        New to MANHAR Circle?{" "}
+        New to MANHAR Shopping Mall?{" "}
         <Link
           href={ROUTES.customer.signup}
           className="font-semibold text-[#063D2E] underline-offset-4 hover:underline"

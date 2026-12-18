@@ -6,7 +6,7 @@ import { CustomerSignupForm } from "@/components/customer/customer-signup-form"
 import { ROUTES } from "@/constants/routes"
 
 export const metadata: Metadata = {
-  title: "Join MANHAR Circle",
+  title: "Create Account",
 }
 
 export default function CustomerSignupPage() {
@@ -22,7 +22,7 @@ export default function CustomerSignupPage() {
         </Link>
         <VastraLogo variant="light" size="sm" />
         <h1 className="mt-4 font-serif text-2xl font-semibold">
-          Join MANHAR Circle
+          Join MANHAR Shopping Mall
         </h1>
         <p className="mt-1 text-xs text-[#F8F5EC]/75">
           Activate your digital loyalty card in less than a minute.
