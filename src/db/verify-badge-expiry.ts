@@ -391,25 +391,31 @@ async function main() {
         headers: { "Content-Type": "application/json", Origin: BASE_URL },
         body: JSON.stringify({
           fullName: name,
-          email,
           phone: `+91 ${phone}`,
+          birthday: "1996-06-15",
           password: strongPass,
         }),
       })
       assert(res.status === 201, `Signup failed for ${email}`)
       const cookie = extractCookie(res)
-      const [u] = await db.select().from(users).where(eq(users.email, email))
-      createdUserIds.push(u.id)
-      const [cp] = await db
-        .select()
-        .from(customerProfiles)
-        .where(eq(customerProfiles.userId, u.id))
-      createdCustomerIds.push(cp.id)
+      const signupJson = await res.json()
+      const custId = signupJson.customerProfile.id as string
+      createdUserIds.push(signupJson.user.id as string)
+      createdCustomerIds.push(custId)
+      const approveRes = await fetch(
+        `${BASE_URL}/api/admin/registrations/${custId}`,
+        {
+          method: "PATCH",
+          headers: adminHeaders,
+          body: JSON.stringify({ decision: "approve" }),
+        }
+      )
+      assert(approveRes.status === 200, `Approve failed for ${name}`)
       const [mem] = await db
         .select()
         .from(loyaltyMemberships)
-        .where(eq(loyaltyMemberships.customerId, cp.id))
-      return { id: cp.id, membershipCode: mem.membershipCode, cookie }
+        .where(eq(loyaltyMemberships.customerId, custId))
+      return { id: custId, membershipCode: mem.membershipCode, cookie }
     }
 
     const custA = await signupCustomer(

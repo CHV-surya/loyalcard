@@ -427,13 +427,27 @@ async function main() {
       assert(res.status === 201, `Signup for ${name} failed: ${res.status}`)
       const cookie = extractCookie(res)
       const data = await res.json()
-      createdCustomerIds.push(data.customerProfile.id as string)
+      const custId = data.customerProfile.id as string
+      createdCustomerIds.push(custId)
       createdUserIds.push(data.user.id as string)
+      const approveRes = await fetch(
+        `${BASE_URL}/api/admin/registrations/${custId}`,
+        {
+          method: "PATCH",
+          headers: adminHeaders,
+          body: JSON.stringify({ decision: "approve" }),
+        }
+      )
+      assert(
+        approveRes.status === 200,
+        `Approve failed for ${name}: ${approveRes.status}`
+      )
+      const approveData = await approveRes.json()
       return {
-        id: data.customerProfile.id as string,
-        code: data.customerProfile.membershipCode as string,
-        tier: data.customerProfile.tier as string,
-        currentStamps: data.customerProfile.currentStamps as number,
+        id: custId,
+        code: approveData.registration.membershipCode as string,
+        tier: approveData.registration.membershipTier as string,
+        currentStamps: 0,
         cookie,
         headers: {
           "Content-Type": "application/json",

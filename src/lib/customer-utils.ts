@@ -31,6 +31,32 @@ export function formatIsoDate(iso: string): string {
   })
 }
 
+const FULL_MONTH_NAMES = [
+  "January",
+  "February",
+  "March",
+  "April",
+  "May",
+  "June",
+  "July",
+  "August",
+  "September",
+  "October",
+  "November",
+  "December",
+] as const
+
+export function formatCalendarDateLong(iso: string): string {
+  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(iso?.trim() ?? "")
+  if (!match) return iso || "—"
+  const year = Number(match[1])
+  const monthIdx = Number(match[2]) - 1
+  const day = Number(match[3])
+  const monthName = FULL_MONTH_NAMES[monthIdx]
+  if (!monthName || day < 1 || day > 31) return iso
+  return `${day} ${monthName} ${year}`
+}
+
 export function formatBirthday(iso: string): string {
   if (!iso) return "—"
   const parsed = new Date(`${iso}T00:00:00`)

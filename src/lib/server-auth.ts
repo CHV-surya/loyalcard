@@ -46,9 +46,15 @@ export interface VerifiedSessionContext {
     birthday: string
     address: string | null
     registrationDate: string
-    membershipCode: string
-    qrPayload: string
-    tier: "silver" | "gold" | "platinum" | "royal"
+    registrationRequestedAt: string
+    approvalStatus: "PENDING_APPROVAL" | "APPROVED" | "REJECTED"
+    approvedAt: string | null
+    rejectedAt: string | null
+    rejectionReason: string | null
+    membershipActivated: boolean
+    membershipCode: string | null
+    qrPayload: string | null
+    tier: "silver" | "gold" | "platinum" | "royal" | null
     currentStamps: number
     stampsPerCard: number
   } | null
@@ -132,9 +138,17 @@ export async function getVerifiedServerSession(
         birthday: profile.birthday,
         address: profile.address,
         registrationDate: profile.registrationDate,
-        membershipCode: membership?.membershipCode ?? "VST-PENDING",
-        qrPayload: membership?.qrPayload ?? "vastra:member:VST-PENDING",
-        tier: membership?.tier ?? "silver",
+        registrationRequestedAt: profile.registrationRequestedAt.toISOString(),
+        approvalStatus: profile.approvalStatus,
+        approvedAt: profile.approvedAt ? profile.approvedAt.toISOString() : null,
+        rejectedAt: profile.rejectedAt ? profile.rejectedAt.toISOString() : null,
+        rejectionReason: profile.rejectionReason ?? null,
+        membershipActivated: Boolean(
+          membership && membership.status === "active"
+        ),
+        membershipCode: membership?.membershipCode ?? null,
+        qrPayload: membership?.qrPayload ?? null,
+        tier: membership?.tier ?? null,
         currentStamps: membership?.currentStamps ?? 0,
         stampsPerCard: membership?.stampsPerCard ?? 8,
       }
@@ -198,6 +212,27 @@ export async function requireCustomerSession(): Promise<VerifiedSessionContext> 
   if (!isCustomerRole(ctx.user.role)) {
     redirect(ROUTES.admin.dashboard)
   }
+  if (!ctx.customerProfile || ctx.customerProfile.approvalStatus !== "APPROVED") {
+    redirect(ROUTES.customer.pendingApproval)
+  }
+  return ctx
+}
+
+/**
+ * Page guard for `/customer/pending-approval` — requires verified `customer`
+ * session and automatically redirects approved customers to `/customer/home`.
+ */
+export async function requireCustomerPendingSession(): Promise<VerifiedSessionContext> {
+  const ctx = await getVerifiedServerSession()
+  if (!ctx) {
+    redirect(ROUTES.customer.login)
+  }
+  if (!isCustomerRole(ctx.user.role)) {
+    redirect(ROUTES.admin.dashboard)
+  }
+  if (ctx.customerProfile?.approvalStatus === "APPROVED") {
+    redirect(ROUTES.customer.home)
+  }
   return ctx
 }
 
@@ -228,6 +263,27 @@ export async function requireApiRoles(
         { error: "Insufficient permissions for this resource" },
         { status: 403 }
       ),
+    }
+  }
+  if (ctx.user.role === "customer") {
+    const approval = ctx.customerProfile?.approvalStatus
+    if (!ctx.customerProfile || approval !== "APPROVED") {
+      const isRejected = approval === "REJECTED"
+      return {
+        ok: false,
+        response: NextResponse.json(
+          {
+            error: isRejected
+              ? "Your registration was not approved by MANHAR Shopping Mall Admin."
+              : "Your registration is currently pending Admin approval.",
+            code: isRejected
+              ? "REGISTRATION_REJECTED"
+              : "REGISTRATION_PENDING_APPROVAL",
+            approvalStatus: approval ?? "PENDING_APPROVAL",
+          },
+          { status: 403 }
+        ),
+      }
     }
   }
   return { ok: true, context: ctx }

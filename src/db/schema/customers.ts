@@ -19,6 +19,7 @@ import {
   customerStatusEnum,
   customerTierEnum,
   membershipStatusEnum,
+  registrationApprovalStatusEnum,
 } from "./enums"
 
 /**
@@ -40,6 +41,29 @@ export const customerProfiles = pgTable(
     address: text("address"),
     preferredStyle: varchar("preferred_style", { length: 160 }),
     status: customerStatusEnum("status").notNull().default("active"),
+    approvalStatus: registrationApprovalStatusEnum("approval_status")
+      .notNull()
+      .default("APPROVED"),
+    registrationRequestedAt: timestamp("registration_requested_at", {
+      withTimezone: true,
+    })
+      .defaultNow()
+      .notNull(),
+    approvedAt: timestamp("approved_at", { withTimezone: true }),
+    approvedByUserId: uuid("approved_by_user_id").references(() => users.id, {
+      onDelete: "set null",
+    }),
+    approvedByNameSnapshot: varchar("approved_by_name_snapshot", {
+      length: 120,
+    }),
+    rejectedAt: timestamp("rejected_at", { withTimezone: true }),
+    rejectedByUserId: uuid("rejected_by_user_id").references(() => users.id, {
+      onDelete: "set null",
+    }),
+    rejectedByNameSnapshot: varchar("rejected_by_name_snapshot", {
+      length: 120,
+    }),
+    rejectionReason: text("rejection_reason"),
     registrationDate: date("registration_date").notNull(),
     lastVisitDate: date("last_visit_date"),
     totalVisits: integer("total_visits").notNull().default(0),
@@ -59,6 +83,7 @@ export const customerProfiles = pgTable(
     uniqueIndex("customer_profiles_user_id_uidx").on(table.userId),
     index("customer_profiles_email_idx").on(table.email),
     index("customer_profiles_status_idx").on(table.status),
+    index("customer_profiles_approval_status_idx").on(table.approvalStatus),
     index("customer_profiles_registration_date_idx").on(table.registrationDate),
     index("customer_profiles_last_visit_date_idx").on(table.lastVisitDate),
     index("customer_profiles_birthday_idx").on(table.birthday),

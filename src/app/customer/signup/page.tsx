@@ -25,7 +25,7 @@ export default function CustomerSignupPage() {
           Join MANHAR Shopping Mall
         </h1>
         <p className="mt-1 text-xs text-[#F8F5EC]/75">
-          Activate your digital loyalty card in less than a minute.
+          Submit your registration for MANHAR Shopping Mall Admin verification.
         </p>
       </div>
 

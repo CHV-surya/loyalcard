@@ -5,7 +5,9 @@ import { Sheet, SheetContent, SheetTitle } from "@/components/ui/sheet"
 import { AdminSidebar } from "@/components/admin/admin-sidebar"
 import { AdminHeader } from "@/components/admin/admin-header"
 import { UpgradeRequestToastStack } from "@/components/admin/upgrade-request-toast-stack"
+import { RegistrationRequestToastStack } from "@/components/admin/registration-request-toast-stack"
 import { AdminUpgradeNotificationsProvider } from "@/hooks/use-admin-upgrade-notifications"
+import { AdminRegistrationNotificationsProvider } from "@/hooks/use-admin-registration-notifications"
 
 export function AdminShell({ children }: { children: React.ReactNode }) {
   const [sidebarCollapsed, setSidebarCollapsed] = React.useState(false)
@@ -13,7 +15,8 @@ export function AdminShell({ children }: { children: React.ReactNode }) {
 
   return (
     <AdminUpgradeNotificationsProvider>
-      <div className="flex min-h-screen bg-[#F8F5EC]">
+      <AdminRegistrationNotificationsProvider>
+        <div className="flex min-h-screen bg-[#F8F5EC]">
         {/* Desktop Fixed Sidebar */}
         <aside className="sticky top-0 hidden h-screen shrink-0 border-r border-[#022B20] lg:block">
           <React.Suspense
@@ -59,9 +62,16 @@ export function AdminShell({ children }: { children: React.ReactNode }) {
           </main>
         </div>
 
-        {/* Live Top-Right Incoming Upgrade Request Notification Stack */}
-        <UpgradeRequestToastStack />
+        {/* Live Top-Right Incoming Registration & Upgrade Notification Stack */}
+        <aside
+          aria-label="Live Admin Notifications"
+          className="pointer-events-none fixed top-20 right-4 z-50 flex w-[calc(100vw-2rem)] max-w-sm flex-col gap-2.5 sm:right-6"
+        >
+          <RegistrationRequestToastStack />
+          <UpgradeRequestToastStack />
+        </aside>
       </div>
+      </AdminRegistrationNotificationsProvider>
     </AdminUpgradeNotificationsProvider>
   )
 }

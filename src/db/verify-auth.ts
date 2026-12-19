@@ -56,8 +56,10 @@ async function main() {
   const { getDb } = await import("./client")
   const {
     accounts,
+    customerNotifications,
     customerProfiles,
     loyaltyMemberships,
+    membershipTierAssignments,
     notificationPreferences,
     roles,
     sessions,
@@ -72,6 +74,19 @@ async function main() {
   async function cleanup() {
     console.log("\nCleaning up Phase 8B test records from Neon PostgreSQL...")
     if (createdCustomerProfileIds.length > 0) {
+      await db
+        .delete(customerNotifications)
+        .where(
+          inArray(customerNotifications.customerId, createdCustomerProfileIds)
+        )
+      await db
+        .delete(membershipTierAssignments)
+        .where(
+          inArray(
+            membershipTierAssignments.customerId,
+            createdCustomerProfileIds
+          )
+        )
       await db
         .delete(notificationPreferences)
         .where(
@@ -203,7 +218,20 @@ async function main() {
     )
     console.log("2. [PASS] Unauthenticated page redirects & 401 API guards verified")
 
-    // 3. Customer A signup via /api/auth/customer/signup
+    // Log in as test Admin so registration approval can also run during auth:verify
+    const tempAdminLogin = await fetch(`${BASE_URL}/api/auth/store/login`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", Origin: BASE_URL },
+      body: JSON.stringify({ email: adminEmail, password: strongPass }),
+    })
+    assert(tempAdminLogin.status === 200, "Temp admin login failed")
+    const tempAdminHeaders = {
+      "Content-Type": "application/json",
+      Cookie: extractCookieHeader(tempAdminLogin),
+      Origin: BASE_URL,
+    }
+
+    // 3. Customer A signup via /api/auth/customer/signup (4 fields: name, phone, birthday, password)
     const signupARes = await fetch(`${BASE_URL}/api/auth/customer/signup`, {
       method: "POST",
       headers: {
@@ -212,8 +240,8 @@ async function main() {
       },
       body: JSON.stringify({
         fullName: "Patron Alpha",
-        email: custAEmail,
         phone: custAPhone,
+        birthday: "1995-04-12",
         password: strongPass,
       }),
     })
@@ -225,40 +253,39 @@ async function main() {
     assertNoSensitiveFields(signupAData, "Customer A signup")
     assert(signupAData.user.role === "customer", "Customer A role must be customer")
     assert(
-      signupAData.customerProfile.membershipCode.startsWith("VST-"),
-      "Customer A must receive a VST-XXXX membership code"
+      signupAData.customerProfile.approvalStatus === "PENDING_APPROVAL",
+      "New signup must start as PENDING_APPROVAL"
+    )
+    const approveARes = await fetch(
+      `${BASE_URL}/api/admin/registrations/${signupAData.customerProfile.id}`,
+      {
+        method: "PATCH",
+        headers: tempAdminHeaders,
+        body: JSON.stringify({ decision: "approve" }),
+      }
+    )
+    assert(approveARes.status === 200, "Admin approve for Patron Alpha failed")
+    const approveAData = await approveARes.json()
+    assert(
+      approveAData.registration.membershipCode.startsWith("VST-"),
+      "Customer A must receive a VST-XXXX membership code upon Admin approval"
     )
     const custACookie = extractCookieHeader(signupARes)
     assert(custACookie.includes("better-auth.session_token"), "Customer A must get HTTP-only session cookie")
     createdUserIds.push(signupAData.user.id)
     createdCustomerProfileIds.push(signupAData.customerProfile.id)
     console.log(
-      `3. [PASS] Customer A signup created linked profile (${signupAData.customerProfile.membershipCode}) & HTTP-only cookie`
+      `3. [PASS] Customer A signup + Admin approval created linked profile (${approveAData.registration.membershipCode}) & HTTP-only cookie`
     )
 
-    // 4. Duplicate registration prevention (same email & same phone)
-    const dupEmailRes = await fetch(`${BASE_URL}/api/auth/customer/signup`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json", Origin: BASE_URL },
-      body: JSON.stringify({
-        fullName: "Duplicate Email",
-        email: custAEmail,
-        phone: `+91 9030${suffix}`,
-        password: strongPass,
-      }),
-    })
-    assert(
-      dupEmailRes.status === 409,
-      `Duplicate email must return 409, got ${dupEmailRes.status}`
-    )
-
+    // 4. Duplicate registration prevention (same phone)
     const dupPhoneRes = await fetch(`${BASE_URL}/api/auth/customer/signup`, {
       method: "POST",
       headers: { "Content-Type": "application/json", Origin: BASE_URL },
       body: JSON.stringify({
         fullName: "Duplicate Phone",
-        email: `other.${suffix}@example.com`,
         phone: custAPhone,
+        birthday: "1995-04-12",
         password: strongPass,
       }),
     })
@@ -266,7 +293,7 @@ async function main() {
       dupPhoneRes.status === 409,
       `Duplicate phone must return 409, got ${dupPhoneRes.status}`
     )
-    console.log("4. [PASS] Duplicate email & duplicate phone registrations blocked (409)")
+    console.log("4. [PASS] Duplicate phone registrations blocked (409)")
 
     // 5. Public role-elevation attempt via Better Auth endpoint directly
     const escRes = await fetch(`${BASE_URL}/api/auth/sign-up/email`, {
@@ -298,8 +325,8 @@ async function main() {
       headers: { "Content-Type": "application/json", Origin: BASE_URL },
       body: JSON.stringify({
         fullName: "Patron Beta",
-        email: custBEmail,
         phone: custBPhone,
+        birthday: "1996-06-15",
         password: strongPass,
       }),
     })
@@ -307,6 +334,15 @@ async function main() {
     assert(signupBRes.status === 201, "Customer B signup failed")
     createdUserIds.push(signupBData.user.id)
     createdCustomerProfileIds.push(signupBData.customerProfile.id)
+    const approveBRes = await fetch(
+      `${BASE_URL}/api/admin/registrations/${signupBData.customerProfile.id}`,
+      {
+        method: "PATCH",
+        headers: tempAdminHeaders,
+        body: JSON.stringify({ decision: "approve" }),
+      }
+    )
+    assert(approveBRes.status === 200, "Admin approve for Patron Beta failed")
 
     // Customer A accessing own profile vs Customer B profile (anti-IDOR)
     const ownProfileRes = await fetch(
@@ -353,7 +389,7 @@ async function main() {
     const custStoreLogin = await fetch(`${BASE_URL}/api/auth/store/login`, {
       method: "POST",
       headers: { "Content-Type": "application/json", Origin: BASE_URL },
-      body: JSON.stringify({ email: custAEmail, password: strongPass }),
+      body: JSON.stringify({ email: signupAData.user.email, password: strongPass }),
     })
     assert(
       custStoreLogin.status === 403,
@@ -401,8 +437,9 @@ async function main() {
     assert(sessionCheckRes.status === 200, "Session persistence check failed")
     assertNoSensitiveFields(sessionCheckData, "Session profile")
     assert(
-      sessionCheckData.user.email === custAEmail,
-      "Persisted session email mismatch"
+      sessionCheckData.user.email === signupAData.user.email &&
+        sessionCheckData.customerProfile?.id === signupAData.customerProfile.id,
+      "Persisted session user/profile mismatch"
     )
     console.log("9. [PASS] Customer login by mobile number & session persistence verified")
 

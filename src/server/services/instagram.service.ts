@@ -67,6 +67,7 @@ export const instagramService = {
         .where(
           and(
             eq(customerProfiles.isArchived, false),
+            eq(customerProfiles.approvalStatus, "APPROVED"),
             inArray(customerProfiles.status, ["active", "vip"])
           )
         ),
@@ -201,6 +202,7 @@ export const instagramService = {
         .where(
           and(
             eq(customerProfiles.isArchived, false),
+            eq(customerProfiles.approvalStatus, "APPROVED"),
             inArray(customerProfiles.status, ["active", "vip"])
           )
         )
@@ -328,6 +330,7 @@ export const instagramService = {
         .where(
           and(
             eq(customerProfiles.isArchived, false),
+            eq(customerProfiles.approvalStatus, "APPROVED"),
             inArray(customerProfiles.status, ["active", "vip"])
           )
         )

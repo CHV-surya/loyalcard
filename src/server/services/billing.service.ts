@@ -547,10 +547,12 @@ export const billingService = {
         .where(eq(customerProfiles.id, membership.customerId))
         .for("update")
 
-      if (!customer || customer.isArchived) {
+      if (!customer || customer.isArchived || customer.approvalStatus !== "APPROVED") {
         throw new BillingServiceError(
           "UNKNOWN_CUSTOMER",
-          "Customer profile not found or archived."
+          customer && !customer.isArchived && customer.approvalStatus !== "APPROVED"
+            ? "Customer registration is pending Admin approval and cannot be billed yet."
+            : "Customer profile not found or archived."
         )
       }
 

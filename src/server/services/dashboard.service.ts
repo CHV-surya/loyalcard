@@ -1,6 +1,6 @@
 import "server-only"
 
-import { desc, eq } from "drizzle-orm"
+import { and, desc, eq } from "drizzle-orm"
 import { getDb } from "@/db"
 import {
   customerProfiles,
@@ -231,7 +231,10 @@ export const dashboardService = {
     const [profiles, allStamps, allRewards, allVouchers, allRedemptions] =
       await Promise.all([
         db.query.customerProfiles.findMany({
-          where: eq(customerProfiles.isArchived, false),
+          where: and(
+            eq(customerProfiles.isArchived, false),
+            eq(customerProfiles.approvalStatus, "APPROVED")
+          ),
           with: { loyaltyMembership: true },
           orderBy: [desc(customerProfiles.createdAt)],
         }),

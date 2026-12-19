@@ -300,10 +300,10 @@ export const loyaltyTransactionService = {
         .where(eq(customerProfiles.id, membership.customerId))
         .for("update")
 
-      if (!customer || customer.isArchived) {
+      if (!customer || customer.isArchived || customer.approvalStatus !== "APPROVED") {
         throw new LoyaltyServiceError(
           "CUSTOMER_NOT_FOUND",
-          "Customer profile not found or archived."
+          "Customer profile not found, archived, or pending Admin approval."
         )
       }
 

@@ -400,6 +400,7 @@ async function main() {
       body: JSON.stringify({
         fullName: "P11 Phone Patron A",
         phone: `+91 ${phoneA}`,
+        birthday: "1995-09-12",
         password: "4321",
       }),
     })
@@ -412,6 +413,15 @@ async function main() {
     createdUserIds.push(signupAData.user.id)
     createdCustomerIds.push(signupAData.customerProfile.id)
     const custAId = signupAData.customerProfile.id as string
+    const approveARes = await fetch(
+      `${BASE_URL}/api/admin/registrations/${custAId}`,
+      {
+        method: "PATCH",
+        headers: adminHeaders,
+        body: JSON.stringify({ decision: "approve" }),
+      }
+    )
+    assert(approveARes.status === 200, "Admin approve Patron A failed")
 
     // Duplicate mobile number must be rejected with 409
     const dupPhoneRes = await fetch(`${BASE_URL}/api/auth/customer/signup`, {
@@ -420,6 +430,7 @@ async function main() {
       body: JSON.stringify({
         fullName: "Duplicate Phone Patron",
         phone: phoneA,
+        birthday: "1995-09-12",
         password: "9999",
       }),
     })
@@ -439,31 +450,39 @@ async function main() {
       `Customer login with mobile + 4-char password failed: ${loginARes.status}`
     )
 
-    // Second customer (existing-style with email + strong password)
-    const custBEmail = `p11.custb.${suffix}@example.com`
+    // Second customer (approved after signup)
     const signupBRes = await fetch(`${BASE_URL}/api/auth/customer/signup`, {
       method: "POST",
       headers: { "Content-Type": "application/json", Origin: BASE_URL },
       body: JSON.stringify({
-        fullName: "P11 Email Patron B",
+        fullName: "P11 Patron B",
         phone: `+91 ${phoneB}`,
-        email: custBEmail,
+        birthday: "1993-11-05",
         password: strongPass,
       }),
     })
     const signupBData = await signupBRes.json()
-    assert(signupBRes.status === 201, "Existing-style email signup must still work")
+    assert(signupBRes.status === 201, "Patron B signup must succeed")
     const custBCookie = extractCookie(signupBRes)
     createdUserIds.push(signupBData.user.id)
     createdCustomerIds.push(signupBData.customerProfile.id)
     const custBId = signupBData.customerProfile.id as string
+    const approveBRes = await fetch(
+      `${BASE_URL}/api/admin/registrations/${custBId}`,
+      {
+        method: "PATCH",
+        headers: adminHeaders,
+        body: JSON.stringify({ decision: "approve" }),
+      }
+    )
+    assert(approveBRes.status === 200, "Admin approve Patron B failed")
 
-    const loginBByEmail = await fetch(`${BASE_URL}/api/auth/customer/login`, {
+    const loginBByPhone = await fetch(`${BASE_URL}/api/auth/customer/login`, {
       method: "POST",
       headers: { "Content-Type": "application/json", Origin: BASE_URL },
-      body: JSON.stringify({ identifier: custBEmail, password: strongPass }),
+      body: JSON.stringify({ identifier: phoneB, password: strongPass }),
     })
-    assert(loginBByEmail.status === 200, "Existing email-based customer login must still work")
+    assert(loginBByPhone.status === 200, "Customer B login must succeed")
     console.log(
       "3. [PASS] Phone-only registration (no email, 4-char password), <4 rejection, duplicate mobile 409, & existing account login verified"
     )

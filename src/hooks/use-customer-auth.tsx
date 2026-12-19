@@ -15,9 +15,15 @@ interface ServerCustomerProfile {
   birthday: string
   address: string | null
   registrationDate: string
-  membershipCode: string
-  qrPayload: string
-  tier: "silver" | "gold" | "royal"
+  registrationRequestedAt?: string
+  approvalStatus?: "PENDING_APPROVAL" | "APPROVED" | "REJECTED"
+  approvedAt?: string | null
+  rejectedAt?: string | null
+  rejectionReason?: string | null
+  membershipActivated?: boolean
+  membershipCode: string | null
+  qrPayload: string | null
+  tier: "silver" | "gold" | "platinum" | "royal" | null
   currentStamps: number
   stampsPerCard: number
 }
@@ -66,15 +72,18 @@ function mapServerProfileToCustomerUser(
 ): CustomerUser {
   return {
     id: profile.id,
-    memberCode: profile.membershipCode,
+    memberCode: profile.membershipCode ?? "VST-PENDING",
     name: profile.fullName,
     email: profile.email,
     phone: profile.phone,
-    tier: toDisplayTier(profile.tier),
+    tier: toDisplayTier(profile.tier ?? undefined),
     avatarInitials: getCustomerInitials(profile.fullName),
     memberSince: formatIsoDate(profile.registrationDate),
     birthday: profile.birthday,
     preferredStyle: "Handloom Silks & Festive Pret",
+    approvalStatus: profile.approvalStatus,
+    rejectionReason: profile.rejectionReason ?? null,
+    membershipActivated: profile.membershipActivated,
   }
 }
 
@@ -83,7 +92,7 @@ function mapServerProfileToCustomerRecord(
 ): Customer {
   return {
     id: profile.id,
-    customerId: profile.membershipCode,
+    customerId: profile.membershipCode ?? "VST-PENDING",
     fullName: profile.fullName,
     phone: profile.phone,
     email: profile.email,
@@ -97,7 +106,7 @@ function mapServerProfileToCustomerRecord(
     totalStampsEarned: profile.currentStamps,
     availableRewards: 0,
     totalRewardsRedeemed: 0,
-    tier: toDisplayTier(profile.tier),
+    tier: toDisplayTier(profile.tier ?? undefined),
     status: "active",
     purchases: [],
     stampHistory: [],
@@ -130,6 +139,7 @@ interface CustomerAuthContextValue {
   updateProfile: (
     payload: ProfileUpdatePayload
   ) => Promise<{ ok: true } | { ok: false; error: string }>
+  refreshSession: () => Promise<void>
   logout: () => Promise<void>
 }
 
@@ -353,6 +363,26 @@ export function CustomerAuthProvider({
     [refetchBetterAuthSession]
   )
 
+  const refreshSession = React.useCallback(async () => {
+    await refetchBetterAuthSession()
+    try {
+      const res = await fetch("/api/auth/session-profile", {
+        credentials: "include",
+        cache: "no-store",
+      })
+      if (res.ok) {
+        const data = (await res.json().catch(() => null)) as
+          | SessionProfileResponse
+          | null
+        if (data?.authenticated && data.customerProfile) {
+          setServerProfile(data.customerProfile)
+        }
+      }
+    } catch {
+      // ignore transient refresh failure
+    }
+  }, [refetchBetterAuthSession])
+
   const logout = React.useCallback(async () => {
     setIsMutating(true)
     try {
@@ -374,6 +404,7 @@ export function CustomerAuthProvider({
         login,
         signup,
         updateProfile,
+        refreshSession,
         logout,
       }}
     >

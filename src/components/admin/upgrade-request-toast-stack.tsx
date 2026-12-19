@@ -37,10 +37,11 @@ export function UpgradeRequestToastStack() {
   const overflowCount = Math.max(0, activePopups.length - visiblePopups.length)
 
   return (
-    <aside
+    <div
+      role="region"
       aria-label="New membership upgrade requests"
       aria-live="polite"
-      className="pointer-events-none fixed top-20 right-4 z-50 flex w-[calc(100vw-2rem)] max-w-sm flex-col gap-2.5 sm:right-6"
+      className="flex flex-col gap-2.5"
     >
       {visiblePopups.map((req) => (
         <div
@@ -136,6 +137,6 @@ export function UpgradeRequestToastStack() {
           {overflowCount === 1 ? "request" : "requests"} in Customers
         </div>
       )}
-    </aside>
+    </div>
   )
 }

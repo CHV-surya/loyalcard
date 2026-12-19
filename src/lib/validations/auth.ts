@@ -1,4 +1,6 @@
 import { z } from "zod"
+import { toStoreCalendarDateIso } from "@/lib/badge-expiry"
+import { DEFAULT_STORE_TIMEZONE } from "@/lib/manhar-benefits"
 
 export const storeLoginSchema = z.object({
   email: z
@@ -90,7 +92,8 @@ export const customerLoginSchema = z.object({
  * in the future and not more than 120 years in the past.
  */
 export function isValidBirthdayIso(value: string): boolean {
-  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(value.trim())
+  const trimmed = value.trim()
+  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(trimmed)
   if (!match) return false
   const year = Number(match[1])
   const month = Number(match[2])
@@ -103,9 +106,9 @@ export function isValidBirthdayIso(value: string): boolean {
   ) {
     return false
   }
-  const todayIso = new Date().toISOString().slice(0, 10)
+  const todayIso = toStoreCalendarDateIso(new Date(), DEFAULT_STORE_TIMEZONE)
   const currentYear = Number(todayIso.slice(0, 4))
-  return value <= todayIso && year >= currentYear - 120
+  return trimmed <= todayIso && year >= currentYear - 120
 }
 
 export const birthdayIsoSchema = z

@@ -16,7 +16,8 @@ import { BRAND } from "@/constants/brand"
 import { ROUTES } from "@/constants/routes"
 import { useStoreAuth } from "@/hooks/use-auth"
 import { useAdminUpgradeNotifications } from "@/hooks/use-admin-upgrade-notifications"
-import { formatCurrencyInr } from "@/lib/customer-utils"
+import { useAdminRegistrationNotifications } from "@/hooks/use-admin-registration-notifications"
+import { formatCalendarDateLong, formatCurrencyInr } from "@/lib/customer-utils"
 import { cn } from "@/lib/utils"
 
 interface AdminHeaderProps {
@@ -29,12 +30,22 @@ export function AdminHeader({ onOpenMobileMenu }: AdminHeaderProps) {
   const { user } = useStoreAuth()
   const {
     pendingRequests,
-    pendingCount,
-    unreadCount,
+    pendingCount: upgradePendingCount,
+    unreadCount: upgradeUnreadCount,
     unreadIds,
     markAsRead,
     markAllAsRead,
   } = useAdminUpgradeNotifications()
+  const {
+    pendingRegistrations,
+    pendingCount: regPendingCount,
+    unreadCount: regUnreadCount,
+    unreadIds: regUnreadIds,
+    markAsRead: markRegistrationAsRead,
+    markAllAsRead: markAllRegistrationsAsRead,
+  } = useAdminRegistrationNotifications()
+  const pendingCount = upgradePendingCount + regPendingCount
+  const unreadCount = upgradeUnreadCount + regUnreadCount
   const { title } = getAdminPageMeta(pathname)
 
   return (
@@ -75,8 +86,8 @@ export function AdminHeader({ onOpenMobileMenu }: AdminHeaderProps) {
               className="relative flex size-9 cursor-pointer items-center justify-center rounded-xl border border-[#E5DFCF] bg-white text-[#063D2E] shadow-vastra-sm transition-colors hover:border-[#063D2E]/40"
               aria-label={
                 pendingCount > 0
-                  ? `${pendingCount} pending membership upgrade requests`
-                  : "Membership upgrade requests"
+                  ? `${pendingCount} pending admin approvals`
+                  : "Admin pending approvals"
               }
             >
               <Bell className="size-4" />
@@ -96,7 +107,7 @@ export function AdminHeader({ onOpenMobileMenu }: AdminHeaderProps) {
               <div className="flex items-center justify-between border-b border-[#EFEADE] bg-[#F8F5EC] px-4 py-2.5">
                 <div>
                   <p className="text-xs font-semibold text-[#1C2321]">
-                    Pending Upgrade Requests ({pendingCount})
+                    Pending Admin Approvals ({pendingCount})
                   </p>
                   {unreadCount > 0 && (
                     <p className="text-[10px] font-medium text-[#063D2E]">
@@ -107,7 +118,10 @@ export function AdminHeader({ onOpenMobileMenu }: AdminHeaderProps) {
                 {unreadCount > 0 && (
                   <button
                     type="button"
-                    onClick={markAllAsRead}
+                    onClick={() => {
+                      markAllAsRead()
+                      markAllRegistrationsAsRead()
+                    }}
                     className="inline-flex cursor-pointer items-center gap-1 text-[11px] font-semibold text-[#063D2E] hover:underline"
                   >
                     <CheckCheck className="size-3" />
@@ -116,12 +130,70 @@ export function AdminHeader({ onOpenMobileMenu }: AdminHeaderProps) {
                 )}
               </div>
 
-              {pendingRequests.length === 0 ? (
+              {pendingRegistrations.length === 0 && pendingRequests.length === 0 ? (
                 <div className="px-4 py-6 text-center text-xs text-[#5B6662]">
-                  No pending membership upgrade requests right now.
+                  No pending customer registrations or upgrade requests right now.
                 </div>
               ) : (
                 <div className="max-h-80 divide-y divide-[#EFEADE] overflow-y-auto">
+                  {pendingRegistrations.map((reg) => {
+                    const isUnread = regUnreadIds.has(reg.id)
+                    return (
+                      <div
+                        key={`reg-${reg.id}`}
+                        className={cn(
+                          "space-y-1.5 px-4 py-3 text-xs transition-colors hover:bg-[#FDFBF7]",
+                          isUnread && "bg-[#F3E8CE]/30"
+                        )}
+                      >
+                        <div className="flex items-start justify-between gap-2">
+                          <div className="min-w-0">
+                            <div className="flex items-center gap-1.5">
+                              {isUnread && (
+                                <span
+                                  className="size-2 shrink-0 rounded-full bg-[#D9AD52]"
+                                  aria-label="Unread"
+                                />
+                              )}
+                              <p className="truncate font-semibold text-[#1C2321]">
+                                {reg.fullName}
+                              </p>
+                            </div>
+                            <p className="text-[11px] text-[#5B6662]">
+                              {reg.phone} · DOB {formatCalendarDateLong(reg.birthday)}
+                            </p>
+                          </div>
+                          <span className="shrink-0 rounded-full bg-[#D9AD52]/20 px-2 py-0.5 text-[10px] font-semibold text-[#6F4E0E]">
+                            New Customer
+                          </span>
+                        </div>
+                        <div className="flex items-center justify-between text-[10px] text-[#7A847F]">
+                          <span>
+                            {new Date(reg.registrationRequestedAt).toLocaleString("en-IN", {
+                              day: "2-digit",
+                              month: "short",
+                              hour: "numeric",
+                              minute: "2-digit",
+                              timeZone: "Asia/Kolkata",
+                            })}
+                          </span>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              markRegistrationAsRead(reg.id)
+                              router.push(
+                                `${ROUTES.admin.customers}?tab=pending-registrations&registration=${encodeURIComponent(reg.id)}#pending-registrations`
+                              )
+                            }}
+                            className="inline-flex cursor-pointer items-center gap-1 font-semibold text-[#063D2E] hover:underline"
+                          >
+                            <span>View Request</span>
+                            <ArrowRight className="size-3" />
+                          </button>
+                        </div>
+                      </div>
+                    )
+                  })}
                   {pendingRequests.map((req) => {
                     const isUnread = unreadIds.has(req.id)
                     return (

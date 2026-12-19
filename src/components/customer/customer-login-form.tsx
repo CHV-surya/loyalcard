@@ -52,6 +52,19 @@ export function CustomerLoginForm() {
     setAuthError(null)
     try {
       const customer = await login(values.identifier, values.password)
+      if (customer.approvalStatus && customer.approvalStatus !== "APPROVED") {
+        vastraToast.info(
+          customer.approvalStatus === "REJECTED"
+            ? "Registration not approved"
+            : "Pending Admin Approval",
+          customer.approvalStatus === "REJECTED"
+            ? "Please check your registration status details."
+            : "Your registration is waiting for MANHAR Admin approval."
+        )
+        router.push(ROUTES.customer.pendingApproval)
+        router.refresh()
+        return
+      }
       vastraToast.success(
         `Welcome back, ${customer.name}`,
         "Your MANHAR loyalty card is ready."

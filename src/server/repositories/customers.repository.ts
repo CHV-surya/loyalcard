@@ -1,4 +1,4 @@
-import { desc, eq } from "drizzle-orm"
+import { and, desc, eq } from "drizzle-orm"
 import { getDb } from "@/db"
 import {
   customerProfiles,
@@ -26,7 +26,10 @@ export const customersRepository = {
   async listActive() {
     const db = getDb()
     return db.query.customerProfiles.findMany({
-      where: eq(customerProfiles.isArchived, false),
+      where: and(
+        eq(customerProfiles.isArchived, false),
+        eq(customerProfiles.approvalStatus, "APPROVED")
+      ),
       with: {
         loyaltyMembership: true,
         notificationPreferences: true,

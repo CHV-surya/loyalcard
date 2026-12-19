@@ -686,28 +686,39 @@ async function main() {
         headers: { "Content-Type": "application/json", Origin: BASE_URL },
         body: JSON.stringify({
           fullName,
-          email,
           phone: `+91 ${phone}`,
+          birthday: todayDob,
           password: strongPass,
         }),
       })
       assert(res.status === 201, `Signup ${tier} customer failed: ${res.status}`)
       const cookie = extractCookie(res)
-      const [u] = await db.select().from(users).where(eq(users.email, email))
-      assert(u, `User ${email} not found`)
-      createdUserIds.push(u.id)
+      const signupJson = await res.json()
+      const custId = signupJson.customerProfile.id as string
+      createdUserIds.push(signupJson.user.id as string)
+      createdCustomerIds.push(custId)
+
+      const approveRes = await fetch(
+        `${BASE_URL}/api/admin/registrations/${custId}`,
+        {
+          method: "PATCH",
+          headers: adminHeaders,
+          body: JSON.stringify({ decision: "approve" }),
+        }
+      )
+      assert(approveRes.status === 200, `Approve ${tier} customer failed`)
+
       const [cp] = await db
         .select()
         .from(customerProfiles)
-        .where(eq(customerProfiles.userId, u.id))
-      assert(cp, `Customer profile for ${email} not found`)
-      createdCustomerIds.push(cp.id)
+        .where(eq(customerProfiles.id, custId))
+      assert(cp, `Customer profile for ${fullName} not found`)
 
       const [membership] = await db
         .select()
         .from(loyaltyMemberships)
         .where(eq(loyaltyMemberships.customerId, cp.id))
-      assert(membership, `Membership for ${email} not found`)
+      assert(membership, `Membership for ${fullName} not found`)
 
       // Assign requested tier & DOB = today via Admin PATCH
       const patchRes = await fetch(`${BASE_URL}/api/admin/customers/${cp.id}`, {

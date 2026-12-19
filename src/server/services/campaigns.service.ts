@@ -72,7 +72,10 @@ export async function resolveAudienceCustomerIds(
 ): Promise<string[]> {
   const db = getDb()
   const profiles = await db.query.customerProfiles.findMany({
-    where: eq(customerProfiles.isArchived, false),
+    where: and(
+      eq(customerProfiles.isArchived, false),
+      eq(customerProfiles.approvalStatus, "APPROVED")
+    ),
     with: { loyaltyMembership: true },
   })
 

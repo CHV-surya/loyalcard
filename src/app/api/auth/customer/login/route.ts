@@ -222,9 +222,22 @@ export async function POST(request: Request) {
             birthday: profile.birthday,
             address: profile.address,
             registrationDate: profile.registrationDate,
-            membershipCode: membership?.membershipCode ?? "VST-PENDING",
-            qrPayload: membership?.qrPayload ?? "vastra:member:VST-PENDING",
-            tier: membership?.tier ?? "silver",
+            registrationRequestedAt:
+              profile.registrationRequestedAt.toISOString(),
+            approvalStatus: profile.approvalStatus,
+            approvedAt: profile.approvedAt
+              ? profile.approvedAt.toISOString()
+              : null,
+            rejectedAt: profile.rejectedAt
+              ? profile.rejectedAt.toISOString()
+              : null,
+            rejectionReason: profile.rejectionReason ?? null,
+            membershipActivated: Boolean(
+              membership && membership.status === "active"
+            ),
+            membershipCode: membership?.membershipCode ?? null,
+            qrPayload: membership?.qrPayload ?? null,
+            tier: membership?.tier ?? null,
             currentStamps: membership?.currentStamps ?? 0,
             stampsPerCard: membership?.stampsPerCard ?? 8,
           }

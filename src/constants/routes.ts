@@ -20,6 +20,7 @@ export const ROUTES = {
     welcome: "/customer",
     login: "/customer/login",
     signup: "/customer/signup",
+    pendingApproval: "/customer/pending-approval",
     home: "/customer/home",
     card: "/customer/card",
     payment: "/customer/payment",

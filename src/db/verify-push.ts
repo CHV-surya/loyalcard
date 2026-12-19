@@ -246,19 +246,30 @@ async function main() {
         body: JSON.stringify({
           fullName: name,
           phone: `+91 ${phone}`,
-          email,
+          birthday: "1995-07-11",
           password: strongPass,
         }),
       })
       assert(res.status === 201, `Signup failed for ${email}`)
       const cookie = extractCookie(res)
-      const [u] = await db.select().from(users).where(eq(users.email, email))
-      createdUserIds.push(u.id)
+      const data = await res.json()
+      const custId = data.customerProfile.id as string
+      createdUserIds.push(data.user.id as string)
+      createdCustomerIds.push(custId)
+      const approveRes = await fetch(
+        `${BASE_URL}/api/admin/registrations/${custId}`,
+        {
+          method: "PATCH",
+          headers: adminHeaders,
+          body: JSON.stringify({ decision: "approve" }),
+        }
+      )
+      assert(approveRes.status === 200, `Approve failed for ${name}`)
+      const [u] = await db.select().from(users).where(eq(users.id, data.user.id))
       const [p] = await db
         .select()
         .from(customerProfiles)
-        .where(eq(customerProfiles.userId, u.id))
-      createdCustomerIds.push(p.id)
+        .where(eq(customerProfiles.id, custId))
       return {
         user: u,
         profile: p,

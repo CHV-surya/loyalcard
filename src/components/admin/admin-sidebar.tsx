@@ -15,6 +15,7 @@ import { BRAND } from "@/constants/brand"
 import { ROUTES } from "@/constants/routes"
 import { useStoreAuth } from "@/hooks/use-auth"
 import { useAdminUpgradeNotifications } from "@/hooks/use-admin-upgrade-notifications"
+import { useAdminRegistrationNotifications } from "@/hooks/use-admin-registration-notifications"
 import {
   Tooltip,
   TooltipContent,
@@ -37,7 +38,14 @@ export function AdminSidebar({
 }: AdminSidebarProps) {
   const pathname = usePathname()
   const { user } = useStoreAuth()
-  const { pendingCount, unreadCount } = useAdminUpgradeNotifications()
+  const { pendingCount: pendingUpgradeCount, unreadCount: upgradeUnreadCount } =
+    useAdminUpgradeNotifications()
+  const {
+    pendingCount: pendingRegistrationCount,
+    unreadCount: registrationUnreadCount,
+  } = useAdminRegistrationNotifications()
+  const pendingCount = pendingUpgradeCount + pendingRegistrationCount
+  const unreadCount = upgradeUnreadCount + registrationUnreadCount
 
   const isCompact = collapsed && !isMobile
 
@@ -130,7 +138,7 @@ export function AdminSidebar({
               aria-current={isActive ? "page" : undefined}
               aria-label={
                 showPendingBadge
-                  ? `${item.title} (${pendingCount} pending upgrade requests)`
+                  ? `${item.title} (${pendingCount} pending requests)`
                   : undefined
               }
             >

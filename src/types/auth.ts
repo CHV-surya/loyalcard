@@ -22,4 +22,7 @@ export interface CustomerUser {
   memberSince: string
   birthday?: string
   preferredStyle?: string
+  approvalStatus?: "PENDING_APPROVAL" | "APPROVED" | "REJECTED"
+  rejectionReason?: string | null
+  membershipActivated?: boolean
 }

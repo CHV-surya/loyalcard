@@ -133,3 +133,8 @@ export const instagramUpdateStatusEnum = pgEnum("instagram_update_status", [
   "draft",
   "published",
 ])
+
+export const registrationApprovalStatusEnum = pgEnum(
+  "registration_approval_status",
+  ["PENDING_APPROVAL", "APPROVED", "REJECTED"]
+)

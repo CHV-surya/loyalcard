@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server"
-import { desc, eq } from "drizzle-orm"
+import { and, desc, eq } from "drizzle-orm"
 import { z } from "zod"
 import { getDb } from "@/db"
 import {
@@ -70,7 +70,10 @@ export async function GET(request: Request) {
       await Promise.all([
         ensureMembershipTierDefaults(db),
         db.query.customerProfiles.findMany({
-          where: eq(customerProfiles.isArchived, false),
+          where: and(
+            eq(customerProfiles.isArchived, false),
+            eq(customerProfiles.approvalStatus, "APPROVED")
+          ),
           with: { loyaltyMembership: true },
           orderBy: [desc(customerProfiles.createdAt)],
         }),
@@ -244,6 +247,10 @@ export async function POST(request: Request) {
           lastVisitDate: todayIso,
           totalVisits: 1,
           status: "active",
+          approvalStatus: "APPROVED",
+          approvedAt: now,
+          approvedByUserId: guard.context.user.id,
+          approvedByNameSnapshot: guard.context.user.name || "MANHAR Admin",
         })
         .returning()
 

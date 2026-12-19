@@ -16,7 +16,9 @@ import {
   normalizePhone,
 } from "@/lib/server-auth-helpers"
 import { checkApiRateLimit, getClientIp } from "@/lib/api-rate-limit"
-import { isValidBirthdayIso } from "@/lib/validations/auth"
+import { toStoreCalendarDateIso } from "@/lib/badge-expiry"
+import { DEFAULT_STORE_TIMEZONE } from "@/lib/manhar-benefits"
+import { birthdayIsoSchema } from "@/lib/validations/auth"
 
 const customerSignupBodySchema = z.object({
   fullName: z
@@ -29,25 +31,11 @@ const customerSignupBodySchema = z.object({
     .trim()
     .min(10, "Enter a valid 10-digit mobile number")
     .regex(/^\+?[0-9\s-]{10,15}$/, "Enter a valid mobile number"),
-  email: z
-    .string()
-    .trim()
-    .email("Enter a valid email address")
-    .optional()
-    .or(z.literal("")),
   password: z
     .string()
     .min(4, "Password must be at least 4 characters")
     .max(128, "Password is too long"),
-  birthday: z
-    .string()
-    .trim()
-    .regex(/^\d{4}-\d{2}-\d{2}$/, "Use YYYY-MM-DD date format")
-    .refine(
-      isValidBirthdayIso,
-      "Enter a valid date of birth (not in the future)"
-    )
-    .optional(),
+  birthday: birthdayIsoSchema,
 })
 
 export async function POST(request: Request) {
@@ -76,9 +64,7 @@ export async function POST(request: Request) {
     const phone = parsed.data.phone
     const phoneNormalized = normalizePhone(phone)
     const password = parsed.data.password
-    const providedBirthday = parsed.data.birthday
-    // Legacy fallback only for API clients that omit birthday (the signup UI requires it)
-    const birthday = providedBirthday ?? "1995-01-01"
+    const birthday = parsed.data.birthday
 
     if (phoneNormalized.length < 10) {
       return NextResponse.json(
@@ -87,14 +73,13 @@ export async function POST(request: Request) {
       )
     }
 
-    // Email is no longer required at registration; synthesize a deterministic internal
-    // credential email for Better Auth while still preserving real emails when provided.
-    const providedEmail = parsed.data.email?.trim().toLowerCase() || ""
-    const email = providedEmail || `member.${phoneNormalized}@mobile.manhar.local`
+    // Email is not collected at registration; synthesize a deterministic internal
+    // credential email for Better Auth's unique email requirement.
+    const email = `member.${phoneNormalized}@mobile.manhar.local`
 
     const db = getDb()
 
-    // 1. Prevent duplicate user accounts by normalized mobile number (and email when provided)
+    // 1. Prevent duplicate user accounts by normalized mobile number
     const existingUsers = await db
       .select({
         id: users.id,
@@ -110,21 +95,11 @@ export async function POST(request: Request) {
       )
       .limit(2)
 
-    if (existingUsers.some((u) => u.phoneNormalized === phoneNormalized)) {
+    if (existingUsers.length > 0) {
       return NextResponse.json(
         {
           error:
             "An account with this mobile number already exists. Please sign in instead.",
-        },
-        { status: 409 }
-      )
-    }
-
-    if (providedEmail && existingUsers.some((u) => u.email.toLowerCase() === providedEmail)) {
-      return NextResponse.json(
-        {
-          error:
-            "An account with this email address already exists. Please sign in instead.",
         },
         { status: 409 }
       )
@@ -200,12 +175,10 @@ export async function POST(request: Request) {
       )
     }
 
-    // 4. Link existing unlinked customer_profile or create a new profile + loyalty membership
+    // 4. Link pre-approved unlinked profile (if any) or create a PENDING_APPROVAL registration
     try {
-      const today = new Date().toISOString().slice(0, 10)
-      const nextCode = unlinkedProfile
-        ? null
-        : await generateNextMembershipCode()
+      const now = new Date()
+      const today = toStoreCalendarDateIso(now, DEFAULT_STORE_TIMEZONE)
 
       const linkedData = await db.transaction(async (tx) => {
         await tx
@@ -215,8 +188,8 @@ export async function POST(request: Request) {
             fullName,
             name: fullName,
             avatarInitials: computeInitials(fullName),
-            lastLoginAt: new Date(),
-            updatedAt: new Date(),
+            lastLoginAt: now,
+            updatedAt: now,
           })
           .where(eq(users.id, createdUserId))
 
@@ -226,34 +199,40 @@ export async function POST(request: Request) {
             .set({
               userId: createdUserId,
               fullName,
-              email: providedEmail || unlinkedProfile.email || email,
+              email: unlinkedProfile.email || email,
               phone,
               phoneNormalized,
-              ...(providedBirthday ? { birthday: providedBirthday } : {}),
-              updatedAt: new Date(),
+              birthday,
+              updatedAt: now,
             })
             .where(eq(customerProfiles.id, unlinkedProfile.id))
             .returning()
 
-          const [existingMembership] = await tx
-            .select()
-            .from(loyaltyMemberships)
-            .where(eq(loyaltyMemberships.customerId, updatedProfile.id))
-            .limit(1)
+          let membership: typeof loyaltyMemberships.$inferSelect | null = null
+          if (updatedProfile.approvalStatus === "APPROVED") {
+            const [existingMembership] = await tx
+              .select()
+              .from(loyaltyMemberships)
+              .where(eq(loyaltyMemberships.customerId, updatedProfile.id))
+              .limit(1)
 
-          const membership =
-            existingMembership ??
-            (
-              await tx
-                .insert(loyaltyMemberships)
-                .values({
-                  customerId: updatedProfile.id,
-                  membershipCode: await generateNextMembershipCode(),
-                  qrPayload: `vastra:member:${await generateNextMembershipCode()}`,
-                  stampsPerCard: 8,
-                })
-                .returning()
-            )[0]
+            if (existingMembership) {
+              membership = existingMembership
+            } else {
+              const generatedCode = await generateNextMembershipCode()
+              membership = (
+                await tx
+                  .insert(loyaltyMemberships)
+                  .values({
+                    customerId: updatedProfile.id,
+                    membershipCode: generatedCode,
+                    qrPayload: `vastra:member:${generatedCode}`,
+                    stampsPerCard: 8,
+                  })
+                  .returning()
+              )[0]
+            }
+          }
 
           await tx
             .insert(notificationPreferences)
@@ -263,7 +242,6 @@ export async function POST(request: Request) {
           return { profile: updatedProfile, membership }
         }
 
-        const membershipCode = nextCode ?? (await generateNextMembershipCode())
         const [newProfile] = await tx
           .insert(customerProfiles)
           .values({
@@ -274,31 +252,22 @@ export async function POST(request: Request) {
             email,
             birthday,
             registrationDate: today,
-            lastVisitDate: today,
-            totalVisits: 1,
-            status: "active",
+            registrationRequestedAt: now,
+            approvalStatus: "PENDING_APPROVAL",
+            lastVisitDate: null,
+            totalVisits: 0,
+            status: "inactive",
           })
           .returning()
 
-        const [newMembership] = await tx
-          .insert(loyaltyMemberships)
+        await tx
+          .insert(notificationPreferences)
           .values({
             customerId: newProfile.id,
-            membershipCode,
-            qrPayload: `vastra:member:${membershipCode}`,
-            tier: "silver",
-            status: "active",
-            currentCycleNumber: 1,
-            currentStamps: 0,
-            stampsPerCard: 8,
           })
-          .returning()
+          .onConflictDoNothing({ target: notificationPreferences.customerId })
 
-        await tx.insert(notificationPreferences).values({
-          customerId: newProfile.id,
-        })
-
-        return { profile: newProfile, membership: newMembership }
+        return { profile: newProfile, membership: null }
       })
 
       const response = NextResponse.json(
@@ -319,11 +288,24 @@ export async function POST(request: Request) {
             birthday: linkedData.profile.birthday,
             address: linkedData.profile.address,
             registrationDate: linkedData.profile.registrationDate,
-            membershipCode: linkedData.membership.membershipCode,
-            qrPayload: linkedData.membership.qrPayload,
-            tier: linkedData.membership.tier,
-            currentStamps: linkedData.membership.currentStamps,
-            stampsPerCard: linkedData.membership.stampsPerCard,
+            registrationRequestedAt:
+              linkedData.profile.registrationRequestedAt.toISOString(),
+            approvalStatus: linkedData.profile.approvalStatus,
+            approvedAt: linkedData.profile.approvedAt
+              ? linkedData.profile.approvedAt.toISOString()
+              : null,
+            rejectedAt: linkedData.profile.rejectedAt
+              ? linkedData.profile.rejectedAt.toISOString()
+              : null,
+            rejectionReason: linkedData.profile.rejectionReason ?? null,
+            membershipActivated: Boolean(
+              linkedData.membership && linkedData.membership.status === "active"
+            ),
+            membershipCode: linkedData.membership?.membershipCode ?? null,
+            qrPayload: linkedData.membership?.qrPayload ?? null,
+            tier: linkedData.membership?.tier ?? null,
+            currentStamps: linkedData.membership?.currentStamps ?? 0,
+            stampsPerCard: linkedData.membership?.stampsPerCard ?? 8,
           },
         },
         { status: 201 }

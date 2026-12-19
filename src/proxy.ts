@@ -16,9 +16,18 @@ const PROTECTED_CUSTOMER_PATHS = [
   "/customer/profile",
 ]
 
+const PENDING_APPROVAL_PATH = "/customer/pending-approval"
+
 function isProtectedCustomerPath(pathname: string): boolean {
   return PROTECTED_CUSTOMER_PATHS.some(
     (route) => pathname === route || pathname.startsWith(`${route}/`)
+  )
+}
+
+function isPendingApprovalPath(pathname: string): boolean {
+  return (
+    pathname === PENDING_APPROVAL_PATH ||
+    pathname.startsWith(`${PENDING_APPROVAL_PATH}/`)
   )
 }
 
@@ -65,6 +74,27 @@ export async function proxy(request: NextRequest) {
     return NextResponse.next()
   }
 
+  if (isPendingApprovalPath(pathname)) {
+    if (!sessionCookie) {
+      return NextResponse.redirect(new URL("/customer/login", request.url))
+    }
+
+    const verified = await getVerifiedServerSession(request.headers)
+    if (!verified) {
+      return NextResponse.redirect(new URL("/customer/login", request.url))
+    }
+
+    if (!isCustomerRole(verified.user.role)) {
+      return NextResponse.redirect(new URL("/admin", request.url))
+    }
+
+    if (verified.customerProfile?.approvalStatus === "APPROVED") {
+      return NextResponse.redirect(new URL("/customer/home", request.url))
+    }
+
+    return NextResponse.next()
+  }
+
   if (isProtectedCustomerPath(pathname)) {
     if (!sessionCookie) {
       const customerLoginUrl = new URL("/customer/login", request.url)
@@ -83,6 +113,15 @@ export async function proxy(request: NextRequest) {
       return NextResponse.redirect(new URL("/admin", request.url))
     }
 
+    if (
+      !verified.customerProfile ||
+      verified.customerProfile.approvalStatus !== "APPROVED"
+    ) {
+      return NextResponse.redirect(
+        new URL("/customer/pending-approval", request.url)
+      )
+    }
+
     return NextResponse.next()
   }
 
@@ -92,6 +131,7 @@ export async function proxy(request: NextRequest) {
 export const config = {
   matcher: [
     "/admin/:path*",
+    "/customer/pending-approval/:path*",
     "/customer/home/:path*",
     "/customer/card/:path*",
     "/customer/payment/:path*",

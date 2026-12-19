@@ -405,20 +405,33 @@ async function main() {
         headers: { "Content-Type": "application/json", Origin: BASE_URL },
         body: JSON.stringify({
           fullName,
-          email,
           phone: `+91 ${phone}`,
+          birthday: "1995-03-14",
           password: strongPass,
         }),
       })
       assert(res.status === 201, `Signup failed for ${email}`)
       const cookie = extractCookie(res)
-      const [u] = await db.select().from(users).where(eq(users.email, email))
-      createdUserIds.push(u.id)
+      const signupJson = await res.json()
+      const custId = signupJson.customerProfile.id as string
+      createdUserIds.push(signupJson.user.id as string)
+      createdCustomerIds.push(custId)
+
+      const approveRes = await fetch(
+        `${BASE_URL}/api/admin/registrations/${custId}`,
+        {
+          method: "PATCH",
+          headers: adminHeaders,
+          body: JSON.stringify({ decision: "approve" }),
+        }
+      )
+      assert(approveRes.status === 200, `Approve failed for ${fullName}`)
+
       const [cp] = await db
         .select()
         .from(customerProfiles)
-        .where(eq(customerProfiles.userId, u.id))
-      createdCustomerIds.push(cp.id)
+        .where(eq(customerProfiles.id, custId))
+      assert(cp, `Customer ${custId} not found`)
 
       if (tier !== "Silver") {
         const assignRes = await fetch(

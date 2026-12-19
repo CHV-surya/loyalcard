@@ -14,6 +14,8 @@ import {
 } from "@/lib/validations/auth"
 import { useCustomerAuth } from "@/hooks/use-customer-auth"
 import { ROUTES } from "@/constants/routes"
+import { toStoreCalendarDateIso } from "@/lib/badge-expiry"
+import { DEFAULT_STORE_TIMEZONE } from "@/lib/manhar-benefits"
 import { vastraToast } from "@/lib/toast"
 
 export function CustomerSignupForm() {
@@ -38,17 +40,17 @@ export function CustomerSignupForm() {
   const onSubmit = async (values: CustomerSignupValues) => {
     setAuthError(null)
     try {
-      const customer = await signup({
+      await signup({
         name: values.fullName,
         phone: values.phone,
         birthday: values.birthday,
         password: values.password,
       })
       vastraToast.success(
-        `Welcome to MANHAR Shopping Mall, ${customer.name}`,
-        `Membership ${customer.memberCode} is now active.`
+        "Registration submitted",
+        "Your MANHAR Shopping Mall registration is awaiting Admin approval."
       )
-      router.push(ROUTES.customer.home)
+      router.push(ROUTES.customer.pendingApproval)
       router.refresh()
     } catch (error) {
       const message =
@@ -98,8 +100,11 @@ export function CustomerSignupForm() {
         type="date"
         min="1900-01-01"
         onFocus={(e) => {
-          // Prevent picking future dates (also enforced by client & server validation)
-          e.currentTarget.max = new Date().toISOString().slice(0, 10)
+          // Prevent picking future dates in Asia/Kolkata (also enforced server-side)
+          e.currentTarget.max = toStoreCalendarDateIso(
+            new Date(),
+            DEFAULT_STORE_TIMEZONE
+          )
         }}
         autoComplete="bday"
         leftIcon={<Cake className="size-4" />}

@@ -299,8 +299,10 @@ export async function GET(request: Request) {
     )
 
     const loyaltyCard: CustomerLoyaltyCard = {
-      membershipId: membership?.membershipCode ?? profile.membershipCode,
-      qrPayload: membership?.qrPayload ?? profile.qrPayload,
+      membershipId:
+        membership?.membershipCode ?? profile.membershipCode ?? "VST-PENDING",
+      qrPayload:
+        membership?.qrPayload ?? profile.qrPayload ?? "vastra:member:VST-PENDING",
       programName: isMembershipActive
         ? `${tierConfig.displayName} Membership · MANHAR`
         : "MANHAR Shopping Mall · Standard Customer Card",
