@@ -10,6 +10,7 @@ export interface MembershipTierConfig {
   displayName: MembershipTierLabel
   membershipFeeInr: number
   minQualifyingPurchaseInr: number
+  minNinthPurchaseInr: number
   badgesRequired: number
   rewardType: MembershipRewardType
   rewardPercent: number | null

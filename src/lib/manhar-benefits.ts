@@ -65,7 +65,7 @@ export interface CategoryBillCalculation {
  * Category-based MANHAR counter billing calculation (separate manual discounts):
  *   Total Bill          = Regular Items + Offer Items
  *   Membership Discount = MANHAR Offer Discount * Membership Share %
- *                         (Silver 50%, Gold 80%, Platinum 100%)
+ *                         (Silver 50%, Gold 80%, Platinum 100%, or 0% when excluded)
  *                         Computed strictly from MANHAR Offer Discount ONLY —
  *                         never from Offer Discount (prevents double calculation).
  *   Total Saved         = MANHAR Offer Discount + Membership Discount + Offer Discount
@@ -77,6 +77,7 @@ export function calculateCategoryBill(params: {
   manharOfferDiscountInr: number
   offerItemDiscountInr?: number
   tier: MembershipTierCode | MembershipTierLabel | string | null | undefined
+  excludeMembershipDiscount?: boolean
 }): CategoryBillCalculation {
   const regular = roundCurrencyInr(Math.max(0, params.regularItemsAmountInr))
   const offer = roundCurrencyInr(Math.max(0, params.offerItemsAmountInr))
@@ -88,7 +89,9 @@ export function calculateCategoryBill(params: {
     Math.max(0, params.offerItemDiscountInr ?? 0)
   )
   const tierCode = normalizeTierCode(params.tier)
-  const sharePct = MEMBERSHIP_DISCOUNT_SHARE_PERCENT[tierCode]
+  const sharePct = params.excludeMembershipDiscount
+    ? 0
+    : MEMBERSHIP_DISCOUNT_SHARE_PERCENT[tierCode]
   const membershipDiscount = roundCurrencyInr(
     (manharOfferDiscount * sharePct) / 100
   )
@@ -443,11 +446,23 @@ export function getTierRank(
 }
 
 /**
- * Minimum number of active, non-expired qualifying regular badges (out of 8)
- * required for Silver members before Gold and Platinum upgrade options unlock.
- * Does NOT apply to existing Gold or Platinum members.
+ * Active, non-expired qualifying regular badge requirements for Silver upgrades:
+ * - Silver -> Gold:     requires >= 5 active badges
+ * - Silver -> Platinum: requires >= 7 active badges
+ * - Gold -> Platinum:   preserves existing rule (0 badge threshold)
  */
-export const SILVER_UPGRADE_MIN_ACTIVE_BADGES = 4
+export const SILVER_UPGRADE_GOLD_MIN_BADGES = 5
+export const SILVER_UPGRADE_PLATINUM_MIN_BADGES = 7
+export const SILVER_UPGRADE_MIN_ACTIVE_BADGES = SILVER_UPGRADE_GOLD_MIN_BADGES
+
+export interface UpgradeTierEligibility {
+  targetTier: MembershipTierCode
+  requiredBadges: number
+  activeQualifyingBadges: number
+  remainingBadges: number
+  isEligible: boolean
+  ineligibilityMessage: string | null
+}
 
 export interface UpgradeUnlockEvaluation {
   currentTier: MembershipTierCode
@@ -456,11 +471,13 @@ export interface UpgradeUnlockEvaluation {
   requiredBadges: number
   remainingBadgesToUnlock: number
   isUpgradeUnlocked: boolean
+  goldEligibility: UpgradeTierEligibility
+  platinumEligibility: UpgradeTierEligibility
 }
 
 /**
  * Returns strictly higher upgrade tiers for the customer's current membership
- * based on tier hierarchy alone:
+ * based on tier hierarchy alone (kept visible in customer UI):
  * - Silver -> ["gold", "platinum"]
  * - Gold -> ["platinum"]
  * - Platinum -> []
@@ -475,11 +492,118 @@ export function getAvailableUpgradeTiers(
 }
 
 /**
- * Evaluates whether a member has unlocked membership upgrade options based on
- * authoritative active (non-expired) qualifying regular badge progress (0..8):
- * - Silver: 0..3 active badges -> hidden/locked; 4..8 active badges -> Gold & Platinum unlocked.
- * - Gold:   never gated by the Silver 4-badge rule -> Platinum upgrade always available when active.
- * - Platinum: already highest tier -> no upgrades.
+ * Returns the minimum active regular badges required for a given transition:
+ * - Silver -> Gold:     5
+ * - Silver -> Platinum: 7
+ * - Gold -> Platinum:   0 (existing Gold rule preserved)
+ */
+export function getRequiredBadgesForUpgrade(params: {
+  currentTier:
+    | MembershipTierCode
+    | MembershipTierLabel
+    | string
+    | null
+    | undefined
+  requestedTier:
+    | MembershipTierCode
+    | MembershipTierLabel
+    | string
+    | null
+    | undefined
+}): number {
+  const current = normalizeTierCode(params.currentTier)
+  const target = normalizeTierCode(params.requestedTier)
+  if (current === "silver") {
+    if (target === "gold") return SILVER_UPGRADE_GOLD_MIN_BADGES
+    if (target === "platinum") return SILVER_UPGRADE_PLATINUM_MIN_BADGES
+  }
+  return 0
+}
+
+/**
+ * Evaluates upgrade eligibility for a specific target tier using authoritative
+ * active (non-expired) qualifying regular badge progress (0..8).
+ */
+export function evaluateTargetUpgradeEligibility(params: {
+  currentTier:
+    | MembershipTierCode
+    | MembershipTierLabel
+    | string
+    | null
+    | undefined
+  requestedTier:
+    | MembershipTierCode
+    | MembershipTierLabel
+    | string
+    | null
+    | undefined
+  activeQualifyingBadges: number
+  isMembershipActive?: boolean
+}): UpgradeTierEligibility {
+  const current = normalizeTierCode(params.currentTier)
+  const target = normalizeTierCode(params.requestedTier)
+  const safeActive = Number.isFinite(params.activeQualifyingBadges)
+    ? Math.max(0, Math.min(8, Math.floor(params.activeQualifyingBadges)))
+    : 0
+  const isMembershipActive = params.isMembershipActive !== false
+
+  if (!isValidUpgradeTransition(current, target)) {
+    return {
+      targetTier: target,
+      requiredBadges: 0,
+      activeQualifyingBadges: safeActive,
+      remainingBadges: 0,
+      isEligible: false,
+      ineligibilityMessage: `Cannot upgrade from ${tierCodeToLabel(current)} to ${tierCodeToLabel(target)}. Only upgrades to a higher membership tier are permitted.`,
+    }
+  }
+
+  if (!isMembershipActive) {
+    return {
+      targetTier: target,
+      requiredBadges: 0,
+      activeQualifyingBadges: safeActive,
+      remainingBadges: 0,
+      isEligible: false,
+      ineligibilityMessage:
+        "Your membership is currently inactive due to more than 6 months without qualifying activity. Please contact MANHAR Store Admin for reactivation assistance.",
+    }
+  }
+
+  const requiredBadges = getRequiredBadgesForUpgrade({
+    currentTier: current,
+    requestedTier: target,
+  })
+  const remainingBadges = Math.max(0, requiredBadges - safeActive)
+  const isEligible = safeActive >= requiredBadges
+
+  let ineligibilityMessage: string | null = null
+  if (!isEligible) {
+    if (target === "gold") {
+      ineligibilityMessage =
+        "You need to complete 5 badges to upgrade to Gold."
+    } else if (target === "platinum") {
+      ineligibilityMessage =
+        "You need to complete 7 badges to upgrade to Platinum."
+    }
+  }
+
+  return {
+    targetTier: target,
+    requiredBadges,
+    activeQualifyingBadges: safeActive,
+    remainingBadges,
+    isEligible,
+    ineligibilityMessage,
+  }
+}
+
+/**
+ * Summarizes upgrade eligibility across higher tiers for a customer:
+ * - Silver -> Gold requires >= 5 active qualifying regular badges
+ * - Silver -> Platinum requires >= 7 active qualifying regular badges
+ * - Gold -> Platinum preserves existing rules (always eligible when active)
+ * - Platinum -> no upgrades
  */
 export function evaluateUpgradeUnlockEligibility(params: {
   currentTier: MembershipTierCode | MembershipTierLabel | string | null | undefined
@@ -492,16 +616,31 @@ export function evaluateUpgradeUnlockEligibility(params: {
     : 0
   const isMembershipActive = params.isMembershipActive !== false
 
+  const goldEligibility = evaluateTargetUpgradeEligibility({
+    currentTier,
+    requestedTier: "gold",
+    activeQualifyingBadges: safeActive,
+    isMembershipActive,
+  })
+  const platinumEligibility = evaluateTargetUpgradeEligibility({
+    currentTier,
+    requestedTier: "platinum",
+    activeQualifyingBadges: safeActive,
+    isMembershipActive,
+  })
+
   if (currentTier === "silver") {
-    const remaining = Math.max(0, SILVER_UPGRADE_MIN_ACTIVE_BADGES - safeActive)
     return {
       currentTier,
       isSilverRuleApplicable: true,
       activeQualifyingBadges: safeActive,
-      requiredBadges: SILVER_UPGRADE_MIN_ACTIVE_BADGES,
-      remainingBadgesToUnlock: remaining,
+      requiredBadges: SILVER_UPGRADE_GOLD_MIN_BADGES,
+      remainingBadgesToUnlock: goldEligibility.remainingBadges,
       isUpgradeUnlocked:
-        isMembershipActive && safeActive >= SILVER_UPGRADE_MIN_ACTIVE_BADGES,
+        isMembershipActive &&
+        (goldEligibility.isEligible || platinumEligibility.isEligible),
+      goldEligibility,
+      platinumEligibility,
     }
   }
 
@@ -513,24 +652,34 @@ export function evaluateUpgradeUnlockEligibility(params: {
     remainingBadgesToUnlock: 0,
     isUpgradeUnlocked:
       isMembershipActive && getAvailableUpgradeTiers(currentTier).length > 0,
+    goldEligibility,
+    platinumEligibility,
   }
 }
 
 /**
- * Returns the upgrade tiers currently visible and eligible for a customer:
- * - Silver with 0..3 active regular badges -> []
- * - Silver with 4..8 active regular badges -> ["gold", "platinum"]
- * - Gold (active, any badge count)         -> ["platinum"]
- * - Platinum or inactive membership        -> []
+ * Returns the upgrade tiers currently eligible for payment submission:
+ * - Silver with 0..4 active badges -> []
+ * - Silver with 5..6 active badges -> ["gold"]
+ * - Silver with 7..8 active badges -> ["gold", "platinum"]
+ * - Gold (active, any badge count) -> ["platinum"]
+ * - Platinum or inactive           -> []
  */
 export function getEligibleUpgradeTiers(params: {
   currentTier: MembershipTierCode | MembershipTierLabel | string | null | undefined
   activeQualifyingBadges: number
   isMembershipActive?: boolean
 }): MembershipTierCode[] {
-  const evaluation = evaluateUpgradeUnlockEligibility(params)
-  if (!evaluation.isUpgradeUnlocked) return []
-  return getAvailableUpgradeTiers(evaluation.currentTier)
+  const higher = getAvailableUpgradeTiers(params.currentTier)
+  return higher.filter(
+    (target) =>
+      evaluateTargetUpgradeEligibility({
+        currentTier: params.currentTier,
+        requestedTier: target,
+        activeQualifyingBadges: params.activeQualifyingBadges,
+        isMembershipActive: params.isMembershipActive,
+      }).isEligible
+  )
 }
 
 export function isValidUpgradeTransition(
@@ -545,6 +694,7 @@ export interface MemberPrivilegeCardData {
   displayName: MembershipTierLabel
   membershipFeeInr: number
   minQualifyingPurchaseInr: number
+  minNinthPurchaseInr: number
   badgesRequired: number
   discountSharePercent: number
   effectiveDiscountAtCurrentBase: number
@@ -575,6 +725,9 @@ export function buildMemberPrivilegesList(
       displayName: cfg.displayName,
       membershipFeeInr: cfg.membershipFeeInr,
       minQualifyingPurchaseInr: cfg.minQualifyingPurchaseInr,
+      minNinthPurchaseInr:
+        cfg.minNinthPurchaseInr ??
+        DEFAULT_MEMBERSHIP_TIER_CONFIGS[code].minNinthPurchaseInr,
       badgesRequired: cfg.badgesRequired,
       discountSharePercent: sharePct,
       effectiveDiscountAtCurrentBase: effectivePct,

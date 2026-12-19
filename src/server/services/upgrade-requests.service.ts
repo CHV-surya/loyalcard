@@ -18,8 +18,9 @@ import {
   calculateUpgradePricing,
   DEFAULT_MANHAR_DISCOUNT_PERCENT,
   DEFAULT_STORE_TIMEZONE,
+  evaluateTargetUpgradeEligibility,
   evaluateUpgradeUnlockEligibility,
-  getEligibleUpgradeTiers,
+  getAvailableUpgradeTiers,
   isValidUpgradeTransition,
 } from "@/lib/manhar-benefits"
 import {
@@ -177,9 +178,9 @@ export const upgradeRequestsService = {
       settings?.adminWhatsappNumber || settings?.supportPhone || "+918041289400"
     const phonepeQrImageUrl = settings?.phonepeQrImageUrl ?? null
 
-    // Authoritative server-side active (non-expired) qualifying badge progress
-    const activeBadgeSync =
-      await badgeExpiryService.computeAndSyncActiveStampsForCustomer({
+    // Authoritative server-side active (non-expired) qualifying regular badge progress
+    const activeQualifyingBadges =
+      await badgeExpiryService.computeActiveQualifyingRegularBadgesForUpgrade({
         customerId,
         membership: {
           id: membership.id,
@@ -206,14 +207,14 @@ export const upgradeRequestsService = {
     )
     const upgradeEligibility = evaluateUpgradeUnlockEligibility({
       currentTier,
-      activeQualifyingBadges: activeBadgeSync.activeStamps,
+      activeQualifyingBadges,
       isMembershipActive,
     })
-    const availableUpgradeCodes = getEligibleUpgradeTiers({
-      currentTier,
-      activeQualifyingBadges: activeBadgeSync.activeStamps,
-      isMembershipActive,
-    })
+    // Keep Gold & Platinum upgrade options VISIBLE for active Silver members
+    // (enforce 5 / 7 badge thresholds on selection & payment submission).
+    const availableUpgradeCodes = isMembershipActive
+      ? getAvailableUpgradeTiers(currentTier)
+      : []
     const availableUpgrades = allPrivileges
       .filter((p) => availableUpgradeCodes.includes(p.tierCode))
       .map((plan) => {
@@ -223,11 +224,21 @@ export const upgradeRequestsService = {
           existingFeePaidInr,
           newMembershipFeeInr: plan.membershipFeeInr,
         })
+        const tierEligibility = evaluateTargetUpgradeEligibility({
+          currentTier,
+          requestedTier: plan.tierCode,
+          activeQualifyingBadges,
+          isMembershipActive,
+        })
         return {
           ...plan,
           existingFeePaidInr: pricing.existingFeePaidInr,
           existingPaymentAdjustmentInr: pricing.existingPaymentAdjustmentInr,
           upgradePayableInr: pricing.finalUpgradeAmountPayableInr,
+          requiredBadges: tierEligibility.requiredBadges,
+          remainingBadges: tierEligibility.remainingBadges,
+          isEligible: tierEligibility.isEligible,
+          ineligibilityMessage: tierEligibility.ineligibilityMessage,
         }
       })
 
@@ -244,7 +255,7 @@ export const upgradeRequestsService = {
       phonepeQrImageUrl,
       adminWhatsappNumber,
       activeQualifyingBadges: upgradeEligibility.activeQualifyingBadges,
-      badgesPerCard: activeBadgeSync.stampsPerCard,
+      badgesPerCard: membership.stampsPerCard || currentConfig.badgesRequired || 8,
       upgradeMinBadgesRequired: upgradeEligibility.requiredBadges,
       remainingBadgesForUpgrade: upgradeEligibility.remainingBadgesToUnlock,
       isUpgradeUnlocked: upgradeEligibility.isUpgradeUnlocked,
@@ -321,10 +332,10 @@ export const upgradeRequestsService = {
         .limit(1)
       const storeTimezone = settings?.storeTimezone || DEFAULT_STORE_TIMEZONE
 
-      // Enforce authoritative server-side 4-badge unlock requirement for Silver members
-      // (only active, non-expired regular badges count; Gold/Platinum members unaffected).
-      const activeBadgeSync =
-        await badgeExpiryService.computeAndSyncActiveStampsForCustomer({
+      // Revalidate authoritative server-side badge eligibility inside transaction
+      // before accepting the payment request (ignores any client-submitted badge count).
+      const activeQualifyingBadges =
+        await badgeExpiryService.computeActiveQualifyingRegularBadgesForUpgrade({
           customerId: customer.id,
           membership: {
             id: membership.id,
@@ -336,16 +347,18 @@ export const upgradeRequestsService = {
           dbOrTx: tx,
         })
 
-      const upgradeEligibility = evaluateUpgradeUnlockEligibility({
+      const targetEligibility = evaluateTargetUpgradeEligibility({
         currentTier,
-        activeQualifyingBadges: activeBadgeSync.activeStamps,
+        requestedTier,
+        activeQualifyingBadges,
         isMembershipActive: true,
       })
 
-      if (!upgradeEligibility.isUpgradeUnlocked) {
+      if (!targetEligibility.isEligible) {
         throw new UpgradeRequestError(
           "INSUFFICIENT_BADGES_FOR_UPGRADE",
-          `Earn at least ${upgradeEligibility.requiredBadges} active qualifying badges to unlock Gold and Platinum membership upgrades. You currently have ${upgradeEligibility.activeQualifyingBadges} of ${upgradeEligibility.requiredBadges} active badges.`
+          targetEligibility.ineligibilityMessage ??
+            `You need to complete ${targetEligibility.requiredBadges} badges to upgrade to ${tierCodeToLabel(requestedTier)}.`
         )
       }
 

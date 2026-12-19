@@ -491,6 +491,7 @@ async function main() {
       })
     ).json()
     const slot1 = walletA7.loyaltyCard.stamps[0]
+    const slot2 = walletA7.loyaltyCard.stamps[1]
     const slot8 = walletA7.loyaltyCard.stamps[7]
     assert(
       walletA7.loyaltyCard.stampsCollected === 7 &&
@@ -504,11 +505,14 @@ async function main() {
         slot1.billSummary?.manharOfferDiscountInr === 650 &&
         slot1.billSummary?.offerItemsAmountInr === 3000 &&
         slot1.billSummary?.offerItemDiscountInr === 900 &&
-        slot1.billSummary?.membershipDiscountInr === 325 &&
+        slot1.billSummary?.membershipDiscountInr === 0 &&
         slot1.billSummary?.totalBillInr === 9000 &&
-        slot1.billSummary?.totalSavedInr === 1875 &&
-        slot1.billSummary?.finalPayableAmountInr === 7125,
-      `Active Badge #1 exact Bill Summary mismatch: ${JSON.stringify(slot1)}`
+        slot1.billSummary?.totalSavedInr === 1550 &&
+        slot1.billSummary?.finalPayableAmountInr === 7450 &&
+        slot2.billSummary?.manharOfferDiscountInr === 100 &&
+        slot2.billSummary?.membershipDiscountInr === 50 &&
+        slot2.billSummary?.totalSavedInr === 150,
+      `Active Badge #1/#2 exact Bill Summary mismatch: ${JSON.stringify({ slot1, slot2 })}`
     )
     assert(
       slot8.earned === false && !slot8.billSummary,
@@ -662,7 +666,7 @@ async function main() {
       `Expired badge MUST block 9th-purchase reward (expected 409): ${JSON.stringify(blockedNinth)}`
     )
 
-    // Earn 1 fresh qualifying purchase (7 -> 8 active) and redeem 9th-purchase reward (Silver ₹300 credit)
+    // Earn 1 fresh qualifying purchase (7 -> 8 active) and redeem 9th-purchase reward (Silver ₹500 credit, min bill ₹1,500)
     const reach8 = await postBill({
       customerId: custA.id,
       regularItemsAmountInr: 1500,
@@ -678,7 +682,7 @@ async function main() {
 
     const redeem9th = await postBill({
       customerId: custA.id,
-      regularItemsAmountInr: 500,
+      regularItemsAmountInr: 1500,
       offerItemsAmountInr: 0,
       applyNinthPurchaseReward: true,
       bypassDuplicateCooldown: true,
@@ -688,9 +692,9 @@ async function main() {
         redeem9th.data.rewardRedeemed === true &&
         redeem9th.data.cycleResetApplied === true &&
         redeem9th.data.currentStamps === 0 &&
-        redeem9th.data.bill?.discountAmountInr === 300 &&
-        redeem9th.data.bill?.finalPayableAmountInr === 200,
-      `9th-purchase Silver ₹300 redemption failed: ${JSON.stringify(redeem9th)}`
+        redeem9th.data.bill?.discountAmountInr === 500 &&
+        redeem9th.data.bill?.finalPayableAmountInr === 1000,
+      `9th-purchase Silver ₹500 redemption failed: ${JSON.stringify(redeem9th)}`
     )
 
     // Confirm ALL historical stamps, bills, and redemption records are preserved (nothing deleted)

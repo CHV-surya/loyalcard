@@ -17,10 +17,8 @@ import { buttonVariants } from "@/components/ui/button"
 import { ROUTES } from "@/constants/routes"
 import {
   buildMemberPrivilegesList,
-  evaluateUpgradeUnlockEligibility,
   isValidUpgradeTransition,
   type MemberPrivilegeCardData,
-  type UpgradeUnlockEvaluation,
 } from "@/lib/manhar-benefits"
 import { normalizeTierCode } from "@/lib/membership-rules"
 import type { MembershipTierLabel } from "@/types/membership"
@@ -29,8 +27,6 @@ import { cn } from "@/lib/utils"
 interface MemberPrivilegesSectionProps {
   currentTier: MembershipTierLabel
   isMembershipActive?: boolean
-  activeBadges?: number
-  upgradeEligibility?: UpgradeUnlockEvaluation
   existingFeePaidInr?: number
   privileges?: MemberPrivilegeCardData[]
 }
@@ -38,12 +34,13 @@ interface MemberPrivilegesSectionProps {
 const TIER_CARD_THEMES = {
   silver: {
     container:
-      "border-[#D6CEBA] bg-gradient-to-br from-[#FFFFFF] via-[#FBF8F0] to-[#F2ECE0] text-[#1C2321]",
-    badge: "bg-[#063D2E] text-[#F8F5EC] border-[#063D2E]",
-    accent: "text-[#063D2E]",
-    muted: "text-[#5B6662]",
-    divider: "border-[#E3DBCA]",
-    iconBg: "bg-[#063D2E] text-[#D9AD52]",
+      "border-[#96A0AB] bg-gradient-to-br from-[#F4F6F8] via-[#DCE1E7] to-[#B7C0CA] text-[#1A2024]",
+    badge: "bg-[#253038] text-[#F1F5F8] border-[#64707B]",
+    accent: "text-[#1A2024]",
+    muted: "text-[#434E57]",
+    divider: "border-[#5D6A75]/25",
+    iconBg:
+      "bg-gradient-to-br from-[#3A4650] to-[#1D242A] text-[#E6ECF2] border border-white/25",
   },
   gold: {
     container:
@@ -68,8 +65,6 @@ const TIER_CARD_THEMES = {
 export function MemberPrivilegesSection({
   currentTier,
   isMembershipActive = true,
-  activeBadges = 0,
-  upgradeEligibility,
   existingFeePaidInr,
   privileges,
 }: MemberPrivilegesSectionProps) {
@@ -82,13 +77,6 @@ export function MemberPrivilegesSection({
     existingFeePaidInr ??
     list.find((p) => p.tierCode === currentCode)?.membershipFeeInr ??
     250
-  const eligibility =
-    upgradeEligibility ??
-    evaluateUpgradeUnlockEligibility({
-      currentTier: currentCode,
-      activeQualifyingBadges: activeBadges,
-      isMembershipActive,
-    })
 
   return (
     <section className="space-y-3" aria-label="Member Privileges">
@@ -118,36 +106,12 @@ export function MemberPrivilegesSection({
         </div>
       )}
 
-      {isMembershipActive &&
-        currentCode === "silver" &&
-        !eligibility.isUpgradeUnlocked && (
-          <div
-            data-upgrade-unlock-notice="locked"
-            className="flex items-start gap-2.5 rounded-2xl border border-[#D6CEBA] bg-white px-3.5 py-3 text-xs text-[#1C2321] shadow-xs"
-          >
-            <Award className="mt-0.5 size-4 shrink-0 text-[#063D2E]" />
-            <div className="space-y-0.5">
-              <p className="font-semibold text-[#1C2321]">
-                Earn {eligibility.requiredBadges} active badges to unlock upgrades (
-                {eligibility.activeQualifyingBadges}/{eligibility.requiredBadges})
-              </p>
-              <p className="text-[11px] leading-relaxed text-[#5B6662]">
-                Collect {eligibility.remainingBadgesToUnlock} more active
-                qualifying{" "}
-                {eligibility.remainingBadgesToUnlock === 1 ? "badge" : "badges"}{" "}
-                to unlock Gold and Platinum upgrade options.
-              </p>
-            </div>
-          </div>
-        )}
-
       <div className="space-y-3">
         {list.map((plan) => {
           const theme = TIER_CARD_THEMES[plan.tierCode]
           const isCurrent = isMembershipActive && plan.tierCode === currentCode
           const canUpgrade =
             isMembershipActive &&
-            eligibility.isUpgradeUnlocked &&
             isValidUpgradeTransition(currentCode, plan.tierCode)
           const upgradeDiff = Math.max(0, plan.membershipFeeInr - currentPlanFee)
 
@@ -249,6 +213,10 @@ export function MemberPrivilegesSection({
                   </span>
                   <span className="text-right font-semibold">
                     {plan.eightBadgeRewardTitle}
+                    <span className={cn("block text-[10px] font-medium", theme.muted)}>
+                      Min 9th-purchase bill: ₹
+                      {plan.minNinthPurchaseInr.toLocaleString("en-IN")}
+                    </span>
                   </span>
                 </div>
               </div>

@@ -26,8 +26,7 @@ function getTimeGreeting(): string {
 export default function CustomerHomePage() {
   const mounted = useMounted()
   const { customer } = useCustomerAuth()
-  const { loyaltyCard, birthdayBenefit, memberPrivileges, upgradeEligibility } =
-    useCustomerWallet()
+  const { loyaltyCard, birthdayBenefit, memberPrivileges } = useCustomerWallet()
 
   const greeting = mounted ? getTimeGreeting() : "Welcome Back"
   const firstName = customer.name.split(" ")[0] ?? customer.name
@@ -90,8 +89,6 @@ export default function CustomerHomePage() {
       <MemberPrivilegesSection
         currentTier={loyaltyCard.tier}
         isMembershipActive={loyaltyCard.isMembershipActive !== false}
-        activeBadges={loyaltyCard.stampsCollected}
-        upgradeEligibility={upgradeEligibility}
         privileges={memberPrivileges}
       />
 

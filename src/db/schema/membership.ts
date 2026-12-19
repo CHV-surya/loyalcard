@@ -34,6 +34,12 @@ export const membershipTierConfigs = pgTable(
       precision: 10,
       scale: 2,
     }).notNull(),
+    minNinthPurchaseInr: numeric("min_ninth_purchase_inr", {
+      precision: 10,
+      scale: 2,
+    })
+      .notNull()
+      .default("1500.00"),
     badgesRequired: integer("badges_required").notNull().default(8),
     rewardType: membershipRewardTypeEnum("reward_type").notNull(),
     rewardPercent: numeric("reward_percent", { precision: 5, scale: 2 }),
@@ -62,6 +68,10 @@ export const membershipTierConfigs = pgTable(
     check(
       "membership_tier_configs_threshold_non_negative",
       sql`${table.minQualifyingPurchaseInr} >= 0`
+    ),
+    check(
+      "membership_tier_configs_ninth_min_non_negative",
+      sql`${table.minNinthPurchaseInr} >= 0`
     ),
     check(
       "membership_tier_configs_badges_positive",

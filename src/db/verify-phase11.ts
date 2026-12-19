@@ -163,7 +163,8 @@ async function main() {
     const goldStyle = getTierBadgeStyle("Gold")
     const platStyle = getTierBadgeStyle("Platinum")
     assert(
-      silverStyle.cardBg.includes("#FFFFFF") &&
+      silverStyle.cardBg.includes("#DCE1E7") &&
+        silverStyle.cardBg.includes("#B7C0CA") &&
         goldStyle.cardBg.includes("#063D2E") &&
         platStyle.cardBg.includes("#561428"),
       `Membership colour palettes mismatch: silver=${silverStyle.cardBg}, gold=${goldStyle.cardBg}, plat=${platStyle.cardBg}`
@@ -506,9 +507,10 @@ async function main() {
     assert(
       createdBillRes.status === 201 &&
         createdBillData.bill?.manualBillNumber === manualNo &&
-        createdBillData.bill?.manharMemberDiscountInr === 325 &&
-        createdBillData.bill?.totalSavedInr === 1875 &&
-        createdBillData.bill?.finalPayableAmountInr === 7125,
+        createdBillData.bill?.manharMemberDiscountInr === 0 &&
+        createdBillData.bill?.totalSavedInr === 1550 &&
+        createdBillData.bill?.finalPayableAmountInr === 7450 &&
+        createdBillData.badgeEarned === true,
       `Bill creation with manualBillNumber failed: ${JSON.stringify(createdBillData)}`
     )
 
@@ -531,7 +533,7 @@ async function main() {
     )
 
     // Upgrade Customer A from Silver -> Gold, then search the earlier bill:
-    // Search Bill MUST return the original Silver snapshot (₹325 member discount, NOT recalculated Gold ₹520)!
+    // Search Bill MUST return the original 1st-Silver snapshot (₹0 member discount, NOT recalculated Gold ₹520)!
     const upgradeTierRes = await fetch(
       `${BASE_URL}/api/admin/customers/${custAId}/membership`,
       {
@@ -569,10 +571,10 @@ async function main() {
         staffSearchData.bill?.manharOfferDiscountInr === 650 &&
         staffSearchData.bill?.offerItemsAmountInr === 3000 &&
         staffSearchData.bill?.offerItemDiscountInr === 900 &&
-        staffSearchData.bill?.membershipDiscountInr === 325 &&
+        staffSearchData.bill?.membershipDiscountInr === 0 &&
         staffSearchData.bill?.totalBillInr === 9000 &&
-        staffSearchData.bill?.totalSavedInr === 1875 &&
-        staffSearchData.bill?.finalPayableAmountInr === 7125 &&
+        staffSearchData.bill?.totalSavedInr === 1550 &&
+        staffSearchData.bill?.finalPayableAmountInr === 7450 &&
         staffSearchData.bill?.membershipTier === "Silver" &&
         staffSearchData.bill?.badgeInfo?.badgeEarned === true &&
         staffSearchData.bill?.isExchangePurchase === false,
@@ -643,11 +645,11 @@ async function main() {
     ).json()
     const basePending = baselineUpgrades.pendingCount as number
 
-    // Silver upgrades unlock only after 4 active qualifying badges — seed Cust B for this test
+    // Silver -> Gold requires 5 active qualifying badges — seed Cust B for this test
     const { seedActiveBadgesForTest } = await import(
       "./test-helpers/seed-active-badges"
     )
-    const undoCustBSeed = await seedActiveBadgesForTest(custBId, 4)
+    const undoCustBSeed = await seedActiveBadgesForTest(custBId, 5)
 
     // Cust A (Gold) requests Platinum -> pendingCount = base + 1
     const reqA = await (

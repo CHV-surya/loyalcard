@@ -9,6 +9,7 @@ const updateTierSchema = z
     tierCode: z.enum(["silver", "gold", "platinum"]),
     membershipFeeInr: z.number().min(0).max(500_000),
     minQualifyingPurchaseInr: z.number().min(0).max(5_000_000),
+    minNinthPurchaseInr: z.number().min(0).max(5_000_000).optional(),
     badgesRequired: z.number().int().min(1).max(30),
     rewardType: z.enum(["percentage_discount", "free_purchase_cap"]),
     rewardPercent: z.number().min(1).max(100).nullable().optional(),
@@ -81,6 +82,7 @@ export async function PATCH(request: Request) {
       tierCode: parsed.data.tierCode,
       membershipFeeInr: parsed.data.membershipFeeInr,
       minQualifyingPurchaseInr: parsed.data.minQualifyingPurchaseInr,
+      minNinthPurchaseInr: parsed.data.minNinthPurchaseInr,
       badgesRequired: parsed.data.badgesRequired,
       rewardType: parsed.data.rewardType,
       rewardPercent:

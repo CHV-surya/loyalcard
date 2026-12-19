@@ -803,11 +803,11 @@ async function main() {
     )
 
     // 5. Membership Upgrade Workflow: Customer Request -> Pending -> Admin Approve/Reject
-    // Silver upgrades unlock only after 4 active qualifying badges — seed them for this test
+    // Silver -> Gold requires 5 active qualifying badges — seed them for this test
     const { seedActiveBadgesForTest } = await import(
       "./test-helpers/seed-active-badges"
     )
-    const undoSilverSeed = await seedActiveBadgesForTest(silverCust.id, 4)
+    const undoSilverSeed = await seedActiveBadgesForTest(silverCust.id, 5)
     const custUpgradesRes = await fetch(`${BASE_URL}/api/customer/upgrades`, {
       headers: { Cookie: silverCust.cookie },
     })
@@ -1141,8 +1141,9 @@ async function main() {
       `Combined discounts exceeding bill must return 400 DISCOUNT_EXCEEDS_BILL: ${JSON.stringify(overDiscountBill)}`
     )
 
-    // 7c2. Live Silver bill with BOTH MANHAR Offer Discount (₹650) & separate Offer Discount (₹300):
-    // Membership Discount = ₹325 (50% of ₹650 ONLY), Total Saved = ₹1,275, Final Payable = ₹8,225
+    // 7c2. 1st Qualifying Silver bill with BOTH MANHAR Discount (₹650) & separate Offer Discount (₹300):
+    // First Silver qualifying purchase excludes Membership Discount (₹0), preserves manual MANHAR Discount (₹650)
+    // and Offer Discount (₹300), Total Saved = ₹950, Final Payable = ₹8,550, and STILL earns Badge #1!
     const billSilverSeparateDisc = await postBill({
       customerId: silverCust.id,
       regularItemsAmountInr: 6500,
@@ -1156,10 +1157,12 @@ async function main() {
       billSilverSeparateDisc.status === 201 &&
         billSilverSeparateDisc.data.bill?.manharOfferDiscountInr === 650 &&
         billSilverSeparateDisc.data.bill?.offerItemDiscountInr === 300 &&
-        billSilverSeparateDisc.data.bill?.manharMemberDiscountInr === 325 &&
-        billSilverSeparateDisc.data.bill?.totalSavedInr === 1275 &&
-        billSilverSeparateDisc.data.bill?.finalPayableAmountInr === 8225,
-      `Live Silver bill with separate Offer Discount mismatch: ${JSON.stringify(billSilverSeparateDisc)}`
+        billSilverSeparateDisc.data.bill?.membershipBenefitSharePercent === 0 &&
+        billSilverSeparateDisc.data.bill?.manharMemberDiscountInr === 0 &&
+        billSilverSeparateDisc.data.bill?.totalSavedInr === 950 &&
+        billSilverSeparateDisc.data.bill?.finalPayableAmountInr === 8550 &&
+        billSilverSeparateDisc.data.badgeEarned === true,
+      `Live 1st Silver bill with separate Offer Discount mismatch: ${JSON.stringify(billSilverSeparateDisc)}`
     )
     const [separateDiscRow] = await db
       .select()
@@ -1168,11 +1171,12 @@ async function main() {
     assert(
       Number(separateDiscRow?.offerItemDiscountInr) === 300 &&
         Number(separateDiscRow?.manharOfferDiscountInr) === 650 &&
-        Number(separateDiscRow?.manharMemberDiscountInr) === 325,
-      "Immutable offer_item_discount_inr snapshot mismatch in Neon store_bills"
+        Number(separateDiscRow?.membershipBenefitSharePercentSnapshot) === 0 &&
+        Number(separateDiscRow?.manharMemberDiscountInr) === 0,
+      "Immutable 1st Silver purchase snapshot mismatch in Neon store_bills"
     )
 
-    // 7d. Silver live bill: Regular ₹6,500 + Offer ₹3,000 = ₹9,500; Offer Discount ₹650 -> Member ₹325, Total Saved ₹975, Final Payable ₹8,525
+    // 7d. 2nd Qualifying Silver live bill: Regular ₹6,500 + Offer ₹3,000 = ₹9,500; MANHAR Discount ₹650 -> Normal 50% Member ₹325, Total Saved ₹975, Final Payable ₹8,525
     const billSilver9500 = await postBill({
       customerId: silverCust.id,
       regularItemsAmountInr: 6500,

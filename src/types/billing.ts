@@ -86,6 +86,8 @@ export type ConfirmBillResult =
       stampsPerCard: number
       isEligibleForNinthReward?: boolean
       isMembershipActive?: boolean
+      firstSilverPurchaseDiscountExcluded?: boolean
+      isFirstSilverPurchaseDiscountExcludedNext?: boolean
       eligibleVouchers: EligibleVoucherSummary[]
       birthdayBenefit?: BirthdayBenefitEligibility
       idempotentReplay: boolean
@@ -104,6 +106,7 @@ export type ConfirmBillResult =
         | "DUPLICATE_RECENT"
         | "MEMBERSHIP_INACTIVE"
         | "NINTH_REWARD_NOT_ELIGIBLE"
+        | "NINTH_REWARD_MIN_PURCHASE_NOT_MET"
         | "NINTH_REWARD_ALREADY_REDEEMED"
         | "VOUCHER_NOT_FOUND"
         | "VOUCHER_ALREADY_REDEEMED"

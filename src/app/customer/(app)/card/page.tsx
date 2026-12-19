@@ -23,6 +23,7 @@ import { formatIsoDate } from "@/lib/customer-utils"
 import {
   DEFAULT_MEMBERSHIP_TIER_CONFIGS,
   getTierBadgeStyle,
+  getTierDefaultMinNinthPurchaseInr,
   normalizeTierCode,
 } from "@/lib/membership-rules"
 import type { LoyaltyStamp } from "@/types/loyalty"
@@ -36,6 +37,9 @@ export default function CustomerCardPage() {
     loyaltyCard.membershipTier ??
     DEFAULT_MEMBERSHIP_TIER_CONFIGS[normalizeTierCode(loyaltyCard.tier)]
   const tierStyle = getTierBadgeStyle(tierConfig.tierCode)
+  const minNinthBillInr =
+    tierConfig.minNinthPurchaseInr ??
+    getTierDefaultMinNinthPurchaseInr(tierConfig.tierCode)
   const activeEarnedBadges = loyaltyCard.stamps.filter((s) => s.earned && !s.isExpired)
   const expiredBadges = loyaltyCard.expiredBadges ?? []
   const expiredCount = loyaltyCard.expiredStampsCount ?? expiredBadges.length
@@ -91,6 +95,11 @@ export default function CustomerCardPage() {
                 <p className="mt-0.5 font-semibold text-[#1C2321]">
                   {tierConfig.rewardTitle}
                 </p>
+                <p className="mt-0.5 text-[11px] font-medium text-[#063D2E]">
+                  Minimum 9th-purchase bill: ₹
+                  {minNinthBillInr.toLocaleString("en-IN")} (pay balance above
+                  credit)
+                </p>
               </div>
             </div>
           </SurfaceCard>
@@ -114,12 +123,12 @@ export default function CustomerCardPage() {
                 </div>
                 <p className="text-xs leading-relaxed text-[#5B6662]">
                   {loyaltyCard.isEligibleForNinthReward
-                    ? `All 8 active outer badges complete! Present your QR pass on your 9th purchase to redeem ${loyaltyCard.rewardGoalTitle}.`
+                    ? `All 8 active outer badges complete! Present your QR pass on a 9th purchase of ₹${minNinthBillInr.toLocaleString("en-IN")}+ to redeem ${loyaltyCard.rewardGoalTitle}.`
                     : `${loyaltyCard.remainingStamps} more qualifying ${
                         loyaltyCard.remainingStamps === 1
                           ? "purchase"
                           : "purchases"
-                      } (min ₹${tierConfig.minQualifyingPurchaseInr.toLocaleString("en-IN")}) to unlock your 9th-purchase ${loyaltyCard.rewardGoalTitle}. Each badge is valid for 1 calendar year — tap any badge to view its bill summary.`}
+                      } (min ₹${tierConfig.minQualifyingPurchaseInr.toLocaleString("en-IN")}) to unlock your 9th-purchase ${loyaltyCard.rewardGoalTitle} (min 9th bill ₹${minNinthBillInr.toLocaleString("en-IN")}). Each badge is valid for 1 calendar year — tap any badge to view its bill summary.`}
                 </p>
               </div>
             </div>

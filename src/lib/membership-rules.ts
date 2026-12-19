@@ -27,11 +27,12 @@ export const DEFAULT_MEMBERSHIP_TIER_CONFIGS: Record<
     displayName: "Silver",
     membershipFeeInr: 250,
     minQualifyingPurchaseInr: 1000,
+    minNinthPurchaseInr: 1500,
     badgesRequired: 8,
     rewardType: "free_purchase_cap",
     rewardPercent: null,
-    rewardMaxValueInr: 300,
-    rewardTitle: "₹300 Free Purchase Credit",
+    rewardMaxValueInr: 500,
+    rewardTitle: "₹500 Free Purchase Credit",
     rewardValidityDays: 90,
   },
   gold: {
@@ -39,11 +40,12 @@ export const DEFAULT_MEMBERSHIP_TIER_CONFIGS: Record<
     displayName: "Gold",
     membershipFeeInr: 500,
     minQualifyingPurchaseInr: 1500,
+    minNinthPurchaseInr: 2250,
     badgesRequired: 8,
     rewardType: "free_purchase_cap",
     rewardPercent: null,
-    rewardMaxValueInr: 800,
-    rewardTitle: "₹800 Free Purchase Credit",
+    rewardMaxValueInr: 750,
+    rewardTitle: "₹750 Free Purchase Credit",
     rewardValidityDays: 90,
   },
   platinum: {
@@ -51,6 +53,7 @@ export const DEFAULT_MEMBERSHIP_TIER_CONFIGS: Record<
     displayName: "Platinum",
     membershipFeeInr: 700,
     minQualifyingPurchaseInr: 2000,
+    minNinthPurchaseInr: 2999,
     badgesRequired: 8,
     rewardType: "free_purchase_cap",
     rewardPercent: null,
@@ -58,6 +61,20 @@ export const DEFAULT_MEMBERSHIP_TIER_CONFIGS: Record<
     rewardTitle: "₹1,000 Free Purchase Credit",
     rewardValidityDays: 90,
   },
+}
+
+export function getTierDefaultRewardCreditInr(
+  tier: MembershipTierCode | MembershipTierLabel | string | null | undefined
+): number {
+  const code = normalizeTierCode(tier)
+  return DEFAULT_MEMBERSHIP_TIER_CONFIGS[code].rewardMaxValueInr ?? 500
+}
+
+export function getTierDefaultMinNinthPurchaseInr(
+  tier: MembershipTierCode | MembershipTierLabel | string | null | undefined
+): number {
+  const code = normalizeTierCode(tier)
+  return DEFAULT_MEMBERSHIP_TIER_CONFIGS[code].minNinthPurchaseInr
 }
 
 export function normalizeTierCode(
@@ -153,22 +170,27 @@ export function buildDefaultRewardTitle(params: {
     const pct = params.rewardPercent ?? 50
     return `${pct}% Discount Reward`
   }
-  const cap = params.rewardMaxValueInr ?? 800
+  const cap = params.rewardMaxValueInr ?? 750
   return `Free Purchase up to ₹${cap.toLocaleString("en-IN")}`
 }
 
 export function formatTierRewardDescription(
   config: Pick<
     MembershipTierConfig,
-    "rewardType" | "rewardPercent" | "rewardMaxValueInr" | "badgesRequired"
+    | "rewardType"
+    | "rewardPercent"
+    | "rewardMaxValueInr"
+    | "badgesRequired"
+    | "minNinthPurchaseInr"
   >
 ): string {
   if (config.rewardType === "percentage_discount") {
     const pct = config.rewardPercent ?? 50
     return `Unlock a flat ${pct}% discount on your purchase after collecting ${config.badgesRequired} badges.`
   }
-  const cap = config.rewardMaxValueInr ?? 300
-  return `Complete ${config.badgesRequired} qualifying purchases to unlock a ₹${cap.toLocaleString("en-IN")} free purchase credit on your 9th purchase. If your 9th purchase exceeds ₹${cap.toLocaleString("en-IN")}, pay only the difference.`
+  const cap = config.rewardMaxValueInr ?? 500
+  const minBill = config.minNinthPurchaseInr ?? 1500
+  return `Complete ${config.badgesRequired} qualifying purchases to unlock a ₹${cap.toLocaleString("en-IN")} free purchase credit on your 9th purchase (minimum 9th-purchase bill ₹${minBill.toLocaleString("en-IN")}). Pay only the balance exceeding ₹${cap.toLocaleString("en-IN")}.`
 }
 
 export function getTierBadgeStyle(tier: MembershipTierLabel | MembershipTierCode) {
@@ -200,11 +222,11 @@ export function getTierBadgeStyle(tier: MembershipTierLabel | MembershipTierCode
   return {
     label: "Silver" as const,
     badgeClass:
-      "border-[#C8C0AD]/80 bg-[#F8F5EC] text-[#1C2321]",
+      "border-[#96A0AB] bg-gradient-to-r from-[#EEF1F5] via-[#E2E7ED] to-[#CFD6DF] text-[#1A2024]",
     cardBg:
-      "bg-gradient-to-br from-[#FFFFFF] via-[#FBF8F0] to-[#F2ECE0] border-[#D6CEBA] text-[#1C2321]",
-    accentHex: "#063D2E",
-    accentText: "text-[#063D2E]",
-    pillBg: "bg-[#063D2E] border-[#063D2E] text-[#F8F5EC]",
+      "bg-gradient-to-br from-[#F4F6F8] via-[#DCE1E7] to-[#B7C0CA] border-[#96A0AB] text-[#1A2024]",
+    accentHex: "#253038",
+    accentText: "text-[#253038]",
+    pillBg: "bg-[#253038] border-[#7E8995] text-[#F1F5F8]",
   }
 }

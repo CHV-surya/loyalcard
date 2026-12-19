@@ -512,10 +512,10 @@ export function useCustomerWallet() {
       stampsRequired: 8,
       remainingStamps: 8,
       progressPercent: 0,
-      rewardGoalTitle: "₹300 Free Purchase Credit",
+      rewardGoalTitle: "₹500 Free Purchase Credit",
       rewardGoalSummary:
-        "Complete 8 qualifying purchases to unlock your 9th-purchase credit.",
-      rewardCreditAmountInr: 300,
+        "Complete 8 qualifying purchases to unlock your ₹500 9th-purchase credit (min ₹1,500 bill).",
+      rewardCreditAmountInr: 500,
       isCompleted: false,
       isEligibleForNinthReward: false,
       memberSince: customer.memberSince,

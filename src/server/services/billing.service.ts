@@ -1,7 +1,7 @@
 import "server-only"
 
 import crypto from "node:crypto"
-import { and, desc, eq, gte, sql } from "drizzle-orm"
+import { and, desc, eq, gte, inArray, ne, sql } from "drizzle-orm"
 import { getDb } from "@/db"
 import {
   birthdayBenefitRedemptions,
@@ -25,6 +25,8 @@ import {
 } from "@/lib/manhar-benefits"
 import {
   calculateRewardRedemption,
+  getTierDefaultMinNinthPurchaseInr,
+  getTierDefaultRewardCreditInr,
   isQualifyingPurchase,
   normalizeTierCode,
 } from "@/lib/membership-rules"
@@ -54,7 +56,63 @@ import {
   toTimeLabel,
 } from "@/server/mappers"
 import type { SearchBillResultDto } from "@/types/billing"
-import type { MembershipRewardType } from "@/types/membership"
+import type {
+  MembershipRewardType,
+  MembershipTierCode,
+} from "@/types/membership"
+
+type DbInstance = ReturnType<typeof getDb>
+type DbOrTx =
+  | DbInstance
+  | Parameters<Parameters<DbInstance["transaction"]>[0]>[0]
+
+/**
+ * Determines from authoritative server-side transaction history (never frontend
+ * badge count) whether a Silver member has NOT yet completed a prior qualifying
+ * purchase.
+ *
+ * Rules:
+ * - Applies ONLY to Silver (`tierCode === "silver"`). Gold & Platinum are unaffected.
+ * - Counts committed non-rejected qualifying regular purchases (`store_bills` with
+ *   `badgeEarned = true` and `isExchangePurchase = false`, or `stamp_transactions`
+ *   with `source IN ('qr_scan', 'manual_lookup')` and `status != 'rejected'`).
+ * - Exchange purchases, below-threshold bills, and birthday bonus grants do NOT
+ *   satisfy the first qualifying purchase requirement.
+ */
+export async function isFirstSilverPurchaseDiscountExcluded(params: {
+  customerId: string
+  tierCode: MembershipTierCode
+  dbOrTx: DbOrTx
+}): Promise<boolean> {
+  if (params.tierCode !== "silver") return false
+
+  const [priorQualifyingBills, priorQualifyingStamps] = await Promise.all([
+    params.dbOrTx
+      .select({ id: storeBills.id })
+      .from(storeBills)
+      .where(
+        and(
+          eq(storeBills.customerId, params.customerId),
+          eq(storeBills.badgeEarned, true),
+          eq(storeBills.isExchangePurchase, false)
+        )
+      )
+      .limit(1),
+    params.dbOrTx
+      .select({ id: stampTransactions.id })
+      .from(stampTransactions)
+      .where(
+        and(
+          eq(stampTransactions.customerId, params.customerId),
+          ne(stampTransactions.status, "rejected"),
+          inArray(stampTransactions.source, ["qr_scan", "manual_lookup"])
+        )
+      )
+      .limit(1),
+  ])
+
+  return priorQualifyingBills.length === 0 && priorQualifyingStamps.length === 0
+}
 
 function formatTodayIso(): string {
   return new Date().toISOString().slice(0, 10)
@@ -81,6 +139,7 @@ export class BillingServiceError extends Error {
       | "DUPLICATE_RECENT"
       | "MEMBERSHIP_INACTIVE"
       | "NINTH_REWARD_NOT_ELIGIBLE"
+      | "NINTH_REWARD_MIN_PURCHASE_NOT_MET"
       | "NINTH_REWARD_ALREADY_REDEEMED"
       | "VOUCHER_NOT_FOUND"
       | "VOUCHER_ALREADY_REDEEMED"
@@ -549,6 +608,15 @@ export const billingService = {
       const effectiveBadgesRequired =
         membership.stampsPerCard || tierConfig.badgesRequired
 
+      // 6a. Authoritative first-Silver-qualifying-purchase check under row lock
+      // (prevents concurrent requests from both applying or bypassing the rule).
+      const firstSilverPurchaseDiscountExcluded =
+        await isFirstSilverPurchaseDiscountExcluded({
+          customerId: customer.id,
+          tierCode,
+          dbOrTx: tx,
+        })
+
       // 6b. Enforce individual 1-calendar-year badge expiry under row lock
       const badgeSync =
         await badgeExpiryService.computeAndSyncActiveStampsForCustomer({
@@ -581,7 +649,7 @@ export const billingService = {
       // =========================================================================
       // BRANCH A0: 9th-Purchase Reward Redemption (9-Position Loyalty Card)
       // Earned & recorded atomically ON the 9th purchase (never on the 8th).
-      // Silver: ₹300 credit | Gold: ₹800 credit | Platinum: ₹1,000 credit.
+      // Silver: ₹500 credit (min bill ₹1,500) | Gold: ₹750 credit (min bill ₹2,250) | Platinum: ₹1,000 credit (min bill ₹2,999).
       // =========================================================================
       if (params.applyNinthPurchaseReward) {
         if (activeCurrentStamps < effectiveBadgesRequired) {
@@ -598,6 +666,18 @@ export const billingService = {
               : badgeSync.expiredStampsCount > 0
                 ? `Customer has ${activeCurrentStamps}/${effectiveBadgesRequired} active badges (${badgeSync.expiredStampsCount} expired). Expired badges cannot be used toward the 9th-purchase reward.`
                 : `Customer has ${activeCurrentStamps}/${effectiveBadgesRequired} qualifying purchases. Complete all ${effectiveBadgesRequired} outer badges first to unlock the 9th-purchase reward.`
+          )
+        }
+
+        const minNinthBillInr =
+          tierConfig.minNinthPurchaseInr ??
+          getTierDefaultMinNinthPurchaseInr(tierCode)
+        const rewardCapInr =
+          tierConfig.rewardMaxValueInr ?? getTierDefaultRewardCreditInr(tierCode)
+        if (originalAmount < minNinthBillInr) {
+          throw new BillingServiceError(
+            "NINTH_REWARD_MIN_PURCHASE_NOT_MET",
+            `${tierConfig.displayName} 9th-purchase reward (₹${rewardCapInr.toLocaleString("en-IN")} Free Purchase Credit) requires a minimum bill of ₹${minNinthBillInr.toLocaleString("en-IN")}. Current bill is ₹${originalAmount.toLocaleString("en-IN")}.`
           )
         }
 
@@ -1058,35 +1138,20 @@ export const billingService = {
 
       // =========================================================================
       // BRANCH B: Category-Based Bill (Manual MANHAR Offer Discount + Membership Share + Optional Birthday Benefit)
-      // Inactive memberships receive 0% active membership discount and no badges, while bill is still recorded.
+      // - Inactive memberships receive 0% active membership discount and no badges.
+      // - Newly registered Silver members receive 0% membership discount until they have
+      //   completed their first qualifying purchase (starting 50% from 2nd qualifying purchase).
       // =========================================================================
-      const categoryCalc = isMembershipActive
-        ? calculateCategoryBill({
-            regularItemsAmountInr: regularItems,
-            offerItemsAmountInr: offerItems,
-            manharOfferDiscountInr: manharOfferDiscount,
-            offerItemDiscountInr: offerItemDiscount,
-            tier: tierCode,
-          })
-        : {
-            regularItemsAmountInr: regularItems,
-            offerItemsAmountInr: offerItems,
-            totalBillInr: originalAmount,
-            manharOfferDiscountInr: manharOfferDiscount,
-            offerItemDiscountInr: offerItemDiscount,
-            membershipTier: tierCode,
-            membershipSharePercent: 0,
-            membershipDiscountInr: 0,
-            totalSavedInr: roundCurrencyInr(
-              manharOfferDiscount + offerItemDiscount
-            ),
-            finalPayableInr: roundCurrencyInr(
-              Math.max(
-                0,
-                originalAmount - (manharOfferDiscount + offerItemDiscount)
-              )
-            ),
-          }
+      const excludeMembershipDiscount =
+        !isMembershipActive || firstSilverPurchaseDiscountExcluded
+      const categoryCalc = calculateCategoryBill({
+        regularItemsAmountInr: regularItems,
+        offerItemsAmountInr: offerItems,
+        manharOfferDiscountInr: manharOfferDiscount,
+        offerItemDiscountInr: offerItemDiscount,
+        tier: tierCode,
+        excludeMembershipDiscount,
+      })
 
       if (categoryCalc.totalSavedInr > originalAmount) {
         throw new BillingServiceError(
@@ -1270,7 +1335,9 @@ export const billingService = {
 
         statusMessage = cardCompleted
           ? `Bill confirmed & Badge ${newStamps}/${effectiveBadgesRequired} issued — customer is now eligible for the 9th-purchase ${tierConfig.rewardTitle}!`
-          : `Bill confirmed & +1 ${tierConfig.displayName} badge issued (${newStamps}/${effectiveBadgesRequired}).`
+          : firstSilverPurchaseDiscountExcluded
+            ? `First qualifying Silver purchase confirmed — +1 Silver badge issued (${newStamps}/${effectiveBadgesRequired}). Silver 50% membership discount starts from the 2nd qualifying purchase.`
+            : `Bill confirmed & +1 ${tierConfig.displayName} badge issued (${newStamps}/${effectiveBadgesRequired}).`
       } else if (isExchangePurchase) {
         statusMessage = `Exchange bill recorded (₹${originalAmount.toLocaleString("en-IN")}). Exchange purchases are not eligible for loyalty badges and do not count toward the next loyalty reward cycle.`
       } else if (!isMembershipActive) {
@@ -1420,6 +1487,9 @@ export const billingService = {
         isEligibleForNinthReward:
           isMembershipActive && newStamps >= effectiveBadgesRequired,
         isMembershipActive,
+        firstSilverPurchaseDiscountExcluded,
+        isFirstSilverPurchaseDiscountExcludedNext:
+          firstSilverPurchaseDiscountExcluded && !badgeEarned,
         eligibleVouchers: currentVouchers.map(mapEligibleVoucherSummary),
         birthdayBenefit: updatedBirthdayEligibility,
         idempotentReplay: false,

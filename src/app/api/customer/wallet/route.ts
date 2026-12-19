@@ -27,7 +27,11 @@ import {
   toIsoDate,
 } from "@/server/mappers"
 import { formatIsoDate } from "@/lib/customer-utils"
-import { normalizeTierCode } from "@/lib/membership-rules"
+import {
+  getTierDefaultMinNinthPurchaseInr,
+  getTierDefaultRewardCreditInr,
+  normalizeTierCode,
+} from "@/lib/membership-rules"
 import {
   ensureMembershipTierDefaults,
   membershipService,
@@ -165,8 +169,10 @@ export async function GET(request: Request) {
     )
     const completionRewardTitle = tierConfig.rewardTitle
     const rewardCreditAmountInr =
-      tierConfig.rewardMaxValueInr ??
-      (tierCode === "platinum" ? 1000 : tierCode === "gold" ? 800 : 300)
+      tierConfig.rewardMaxValueInr ?? getTierDefaultRewardCreditInr(tierCode)
+    const minNinthPurchaseInr =
+      tierConfig.minNinthPurchaseInr ??
+      getTierDefaultMinNinthPurchaseInr(tierCode)
 
     const stampsRequired =
       membership?.stampsPerCard ?? tierConfig.badgesRequired ?? 8
@@ -208,11 +214,27 @@ export async function GET(request: Request) {
     const expiredStampsCount = evaluatedCycle.expiredCount
     const remainingStamps = Math.max(0, stampsRequired - stampsCollected)
     const progressPercent = Math.round((stampsCollected / stampsRequired) * 100)
+    const activeQualifyingBadgesForUpgrade = membership
+      ? await badgeExpiryService.computeActiveQualifyingRegularBadgesForUpgrade(
+          {
+            customerId: profile.id,
+            membership: {
+              id: membership.id,
+              currentStamps: stampsCollected,
+              stampsPerCard: stampsRequired,
+              currentCycleNumber: currentCycle,
+            },
+            now,
+            timeZone: storeTimezone,
+            dbOrTx: db,
+          }
+        )
+      : stampsCollected
     const isEligibleForNinthReward =
       isMembershipActive && stampsCollected >= stampsRequired
     const upgradeEligibility = evaluateUpgradeUnlockEligibility({
       currentTier: tierCode,
-      activeQualifyingBadges: stampsCollected,
+      activeQualifyingBadges: activeQualifyingBadgesForUpgrade,
       isMembershipActive,
     })
 
@@ -303,7 +325,7 @@ export async function GET(request: Request) {
       remainingStamps,
       progressPercent,
       rewardGoalTitle: completionRewardTitle,
-      rewardGoalSummary: `Complete ${stampsRequired} qualifying purchases (min ₹${tierConfig.minQualifyingPurchaseInr.toLocaleString("en-IN")}) to unlock ${completionRewardTitle} on your 9th purchase.`,
+      rewardGoalSummary: `Complete ${stampsRequired} qualifying purchases (min ₹${tierConfig.minQualifyingPurchaseInr.toLocaleString("en-IN")}) to unlock ${completionRewardTitle} on a 9th purchase of ₹${minNinthPurchaseInr.toLocaleString("en-IN")}+.`,
       rewardCreditAmountInr,
       isCompleted: remainingStamps === 0,
       isEligibleForNinthReward,

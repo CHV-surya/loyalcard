@@ -44,6 +44,8 @@ import {
   calculateRewardRedemption,
   DEFAULT_MEMBERSHIP_TIER_CONFIGS,
   getTierBadgeStyle,
+  getTierDefaultMinNinthPurchaseInr,
+  getTierDefaultRewardCreditInr,
   isQualifyingPurchase,
   normalizeTierCode,
 } from "@/lib/membership-rules"
@@ -60,6 +62,7 @@ interface CustomerVerificationPanelProps {
   customer: Customer | null
   eligibleVouchers: EligibleVoucherSummary[]
   birthdayBenefit?: BirthdayBenefitEligibility
+  isFirstSilverPurchaseDiscountExcluded?: boolean
   verificationSource: "qr" | "manual" | null
   staffName: string
   staffRole: "admin" | "staff"
@@ -108,6 +111,7 @@ export function CustomerVerificationPanel({
   customer,
   eligibleVouchers,
   birthdayBenefit,
+  isFirstSilverPurchaseDiscountExcluded = false,
   verificationSource,
   staffName,
   staffRole,
@@ -163,9 +167,15 @@ export function CustomerVerificationPanel({
   const tierCode = tierConfig.tierCode
   const tierStyle = getTierBadgeStyle(tierCode)
   const isMembershipActive = customer.isMembershipActive !== false
-  const membershipSharePct = isMembershipActive
-    ? MEMBERSHIP_DISCOUNT_SHARE_PERCENT[tierCode]
-    : 0
+  const silverFirstPurchaseActive =
+    isMembershipActive &&
+    tierCode === "silver" &&
+    isFirstSilverPurchaseDiscountExcluded
+  const excludeMembershipDiscount =
+    !isMembershipActive || silverFirstPurchaseActive
+  const membershipSharePct = excludeMembershipDiscount
+    ? 0
+    : MEMBERSHIP_DISCOUNT_SHARE_PERCENT[tierCode]
   const threshold =
     customer.stampsPerCard ||
     tierConfig.badgesRequired ||
@@ -175,8 +185,10 @@ export function CustomerVerificationPanel({
   const isCardFull = collected >= threshold
   const isEligibleForNinthReward = isMembershipActive && isCardFull
   const ninthRewardCreditInr =
-    tierConfig.rewardMaxValueInr ??
-    (tierCode === "platinum" ? 1000 : tierCode === "gold" ? 800 : 300)
+    tierConfig.rewardMaxValueInr ?? getTierDefaultRewardCreditInr(tierCode)
+  const minNinthPurchaseInr =
+    tierConfig.minNinthPurchaseInr ??
+    getTierDefaultMinNinthPurchaseInr(tierCode)
   const minQualifyingPurchase = tierConfig.minQualifyingPurchaseInr
 
   const regularParsed = parseNonNegativeInput(regularItemsInput)
@@ -219,35 +231,14 @@ export function CustomerVerificationPanel({
     : offerItemDiscountParsed.value
 
   const categoryPreview = hasValidBillTotal
-    ? isMembershipActive
-      ? calculateCategoryBill({
-          regularItemsAmountInr: regularParsed.value,
-          offerItemsAmountInr: offerParsed.value,
-          manharOfferDiscountInr: effectiveManualManharDiscount,
-          offerItemDiscountInr: effectiveManualOfferItemDiscount,
-          tier: tierCode,
-        })
-      : {
-          regularItemsAmountInr: regularParsed.value,
-          offerItemsAmountInr: offerParsed.value,
-          totalBillInr,
-          manharOfferDiscountInr: effectiveManualManharDiscount,
-          offerItemDiscountInr: effectiveManualOfferItemDiscount,
-          membershipTier: tierCode,
-          membershipSharePercent: 0,
-          membershipDiscountInr: 0,
-          totalSavedInr: roundCurrencyInr(
-            effectiveManualManharDiscount + effectiveManualOfferItemDiscount
-          ),
-          finalPayableInr: roundCurrencyInr(
-            Math.max(
-              0,
-              totalBillInr -
-                (effectiveManualManharDiscount +
-                  effectiveManualOfferItemDiscount)
-            )
-          ),
-        }
+    ? calculateCategoryBill({
+        regularItemsAmountInr: regularParsed.value,
+        offerItemsAmountInr: offerParsed.value,
+        manharOfferDiscountInr: effectiveManualManharDiscount,
+        offerItemDiscountInr: effectiveManualOfferItemDiscount,
+        tier: tierCode,
+        excludeMembershipDiscount,
+      })
     : null
 
   const discountExceedsBill = Boolean(
@@ -375,6 +366,12 @@ export function CustomerVerificationPanel({
       )
       return
     }
+    if (effectiveNinthRewardToggle && totalBillInr < minNinthPurchaseInr) {
+      setValidationError(
+        `${tierConfig.displayName} 9th-purchase reward (₹${ninthRewardCreditInr.toLocaleString("en-IN")} credit) requires a minimum bill of ₹${minNinthPurchaseInr.toLocaleString("en-IN")}. Current bill is ${formatCurrencyInr(totalBillInr)}.`
+      )
+      return
+    }
     setValidationError(null)
     if (!idempotencyKeyRef.current) {
       idempotencyKeyRef.current = createIdempotencyKey(customer.id)
@@ -414,7 +411,13 @@ export function CustomerVerificationPanel({
         setApplyNinthPurchaseReward(false)
         setApplyBirthdayBenefit(false)
         setIsExchangePurchase(false)
-        setValidationError(null)
+        if (effectiveNinthRewardToggle && totalBillInr < minNinthPurchaseInr) {
+      setValidationError(
+        `${tierConfig.displayName} 9th-purchase reward (₹${ninthRewardCreditInr.toLocaleString("en-IN")} credit) requires a minimum bill of ₹${minNinthPurchaseInr.toLocaleString("en-IN")}. Current bill is ${formatCurrencyInr(totalBillInr)}.`
+      )
+      return
+    }
+    setValidationError(null)
         idempotencyKeyRef.current = ""
       }
     } finally {
@@ -433,6 +436,12 @@ export function CustomerVerificationPanel({
     setApplyNinthPurchaseReward(false)
     setApplyBirthdayBenefit(false)
     setIsExchangePurchase(false)
+    if (effectiveNinthRewardToggle && totalBillInr < minNinthPurchaseInr) {
+      setValidationError(
+        `${tierConfig.displayName} 9th-purchase reward (₹${ninthRewardCreditInr.toLocaleString("en-IN")} credit) requires a minimum bill of ₹${minNinthPurchaseInr.toLocaleString("en-IN")}. Current bill is ${formatCurrencyInr(totalBillInr)}.`
+      )
+      return
+    }
     setValidationError(null)
     onResetForNewBill()
   }
@@ -761,7 +770,9 @@ export function CustomerVerificationPanel({
                     </strong>{" "}
                     · Membership Discount:{" "}
                     <strong className="text-[#D9AD52]">
-                      {membershipSharePct}% of MANHAR Discount
+                      {silverFirstPurchaseActive
+                        ? "0% on 1st purchase (50% from 2nd qualifying purchase)"
+                        : `${membershipSharePct}% of MANHAR Discount`}
                     </strong>
                   </p>
                 </div>
@@ -793,6 +804,28 @@ export function CustomerVerificationPanel({
                   history are preserved, but active membership discounts (0%),
                   birthday benefits, badges, and 9th-purchase rewards are
                   disabled while inactive.
+                </p>
+              </div>
+            </div>
+          )}
+
+          {/* First Silver Purchase Rule Banner (Authoritative Server History) */}
+          {silverFirstPurchaseActive && (
+            <div
+              role="status"
+              data-first-silver-purchase="true"
+              className="flex items-start gap-2.5 rounded-xl border border-[#D9AD52]/65 bg-[#F3E8CE]/45 p-3.5 text-xs text-[#1C2321]"
+            >
+              <Sparkles className="mt-0.5 size-4 shrink-0 text-[#8B6418]" />
+              <div className="space-y-0.5">
+                <p className="font-semibold text-[#022B20]">
+                  First Silver Qualifying Purchase · Membership Discount Excluded
+                </p>
+                <p className="text-[11px] leading-relaxed text-[#5B6662]">
+                  The 50% Silver membership discount is excluded until the
+                  customer completes their first qualifying purchase (starts from
+                  the 2nd qualifying purchase). Manual MANHAR Discount, Offer
+                  Discount, and Badge #1 still apply normally.
                 </p>
               </div>
             </div>
@@ -936,10 +969,20 @@ export function CustomerVerificationPanel({
                     <p className="text-[11px] text-[#5B6662]">
                       Applies up to ₹
                       {ninthRewardCreditInr.toLocaleString("en-IN")} capped
-                      purchase credit (customer pays any excess), records the
-                      9th-purchase reward, and resets the card to 0/8 for the
-                      next cycle.
+                      purchase credit on a minimum bill of ₹
+                      {minNinthPurchaseInr.toLocaleString("en-IN")} (customer
+                      pays any balance above credit), records the 9th-purchase
+                      reward, and resets the card to 0/8 for the next cycle.
                     </p>
+                    {hasValidBillTotal &&
+                      effectiveNinthRewardToggle &&
+                      totalBillInr < minNinthPurchaseInr && (
+                        <p className="pt-0.5 text-[11px] font-semibold text-destructive">
+                          Minimum bill for {tierConfig.displayName} 9th reward
+                          is ₹{minNinthPurchaseInr.toLocaleString("en-IN")} (current{" "}
+                          {formatCurrencyInr(totalBillInr)}).
+                        </p>
+                      )}
                   </div>
                 </div>
                 <span
@@ -1389,7 +1432,9 @@ export function CustomerVerificationPanel({
                     <span className="text-sm font-semibold text-[#1C2321]">
                       3. Membership Discount{" "}
                       <span className="text-xs font-normal text-[#5B6662]">
-                        ({tierConfig.displayName} {membershipSharePct}%)
+                        {silverFirstPurchaseActive
+                          ? "(Silver 0% · 1st purchase)"
+                          : `(${tierConfig.displayName} ${membershipSharePct}%)`}
                       </span>
                     </span>
                     <span className="font-serif text-lg font-bold text-[#063D2E] tabular-nums">

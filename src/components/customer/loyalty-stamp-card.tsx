@@ -15,6 +15,8 @@ import { VastraLogo } from "@/components/shared/vastra-logo"
 import {
   DEFAULT_MEMBERSHIP_TIER_CONFIGS,
   getTierBadgeStyle,
+  getTierDefaultMinNinthPurchaseInr,
+  getTierDefaultRewardCreditInr,
   normalizeTierCode,
 } from "@/lib/membership-rules"
 import type { CustomerLoyaltyCard, LoyaltyStamp } from "@/types/loyalty"
@@ -58,7 +60,10 @@ export function LoyaltyStampCard({
   const creditAmount =
     card.rewardCreditAmountInr ??
     tierConfig.rewardMaxValueInr ??
-    (tierCode === "platinum" ? 1000 : tierCode === "gold" ? 800 : 300)
+    getTierDefaultRewardCreditInr(tierCode)
+  const minNinthPurchaseInr =
+    tierConfig.minNinthPurchaseInr ??
+    getTierDefaultMinNinthPurchaseInr(tierCode)
   const isNinthRewardReady =
     isMembershipActive &&
     (card.isEligibleForNinthReward ||
@@ -155,9 +160,9 @@ export function LoyaltyStampCard({
   // =========================================================================
   // ACTIVE NINE-POSITION LOYALTY CARD (8 Outer Circular Badges + Centre 9th Reward)
   // Membership-based palettes:
-  //   Silver:   White / Warm Cream
+  //   Silver:   Premium Metallic Silver / Brushed Steel + Dark Charcoal Typography
   //   Gold:     Premium Deep Forest Green
-  //   Platinum: Elegant Premium Maroon (iPhone maroon finish)
+  //   Platinum: Elegant Premium Maroon
   // =========================================================================
   const stampByPos = new Map<number, LoyaltyStamp>()
   for (const s of card.stamps) {
@@ -168,49 +173,52 @@ export function LoyaltyStampCard({
     tierCode === "silver"
       ? {
           logoVariant: "dark" as const,
-          frameBorder: "border-[#063D2E]/15",
-          cornerBorder: "border-[#B58A33]/55",
-          programText: "text-[#063D2E]",
-          qrBorder: "border-[#D6CEBA]",
-          qrFg: "#063D2E",
-          qrLabel: "text-[#063D2E]",
-          bannerBg: "border-[#E3DBCA] bg-[#F8F5EC]",
-          bannerTitle: "text-[#1C2321]",
-          bannerAccent: "text-[#063D2E]",
-          bannerMuted: "text-[#5B6662]",
-          crownIcon: "text-[#B58A33]",
+          frameBorder: "border-[#38434D]/25",
+          cornerBorder: "border-[#5D6A75]/70",
+          programText: "text-[#2E3840]",
+          qrBorder: "border-[#8E99A4]",
+          qrFg: "#1A2024",
+          qrLabel: "text-[#1A2024]",
+          bannerBg:
+            "border-[#99A4B0]/65 bg-gradient-to-r from-[#F7F9FB]/88 via-[#E7ECEF]/88 to-[#DCE2E8]/88",
+          bannerTitle: "text-[#1A2024]",
+          bannerAccent: "text-[#253038]",
+          bannerMuted: "text-[#434E57]",
+          crownIcon: "text-[#525E69]",
           centerReady:
-            "border-[#063D2E] bg-gradient-to-br from-[#E4BD68] via-[#D9AD52] to-[#B6892C] text-[#022B20] shadow-[0_0_20px_rgba(217,173,82,0.45)] ring-4 ring-[#D9AD52]/30",
+            "border-[#2B353D] bg-gradient-to-br from-[#F8FAFC] via-[#CFD6DE] to-[#98A4B0] text-[#1A2024] shadow-[0_0_20px_rgba(148,163,184,0.55)] ring-4 ring-white/45",
           centerLocked:
-            "border-dashed border-[#B58A33] bg-[#F8F5EC] text-[#063D2E] shadow-inner",
-          centerReadyIcon: "text-[#022B20]",
-          centerLockedIcon: "text-[#B58A33]",
-          centerReadyAmount: "text-[#022B20]",
-          centerLockedAmount: "text-[#063D2E]",
-          centerReadySub: "text-[#022B20]",
-          centerLockedSub: "text-[#5B6662]",
+            "border-dashed border-[#6D7985] bg-gradient-to-br from-[#F3F6F8] to-[#D9E0E6] text-[#253038] shadow-inner",
+          centerReadyIcon: "text-[#1A2024]",
+          centerLockedIcon: "text-[#434E57]",
+          centerReadyAmount: "text-[#1A2024]",
+          centerLockedAmount: "text-[#1A2024]",
+          centerReadySub: "text-[#1A2024]",
+          centerLockedSub: "text-[#434E57]",
           badgeEarned:
-            "border-[#063D2E] bg-[#063D2E] text-[#D9AD52] shadow-sm animate-in fade-in zoom-in-95",
+            "border-[#2F3A42] bg-gradient-to-br from-[#3A4650] to-[#1D242A] text-[#E6ECF2] shadow-sm animate-in fade-in zoom-in-95",
           badgeUnearned:
-            "border-dashed border-[#C7BFA9] bg-white text-[#5B6662] hover:border-[#063D2E]/60",
+            "border-dashed border-[#828E99] bg-white/65 text-[#434E57] hover:border-[#2F3A42]",
           badgeCheckCircle:
-            "border-[#F3E8CE]/60 bg-[#D9AD52] text-[#022B20]",
-          badgeDate: "text-[#F8F5EC]/90",
-          progressText: "text-[#5B6662]",
-          progressPct: "text-[#063D2E]",
-          progressTrack: "bg-[#E6DFCE]",
-          progressFill: "bg-[#063D2E]",
-          compactDotEarned: "border-[#063D2E] bg-[#063D2E] text-[#D9AD52]",
-          compactDotUnearned: "border-[#D6CEBA] bg-white text-[#7A847F]",
-          compactGiftReady: "border-[#063D2E] bg-[#D9AD52] text-[#022B20]",
+            "border-white/50 bg-gradient-to-br from-[#F5F7FA] to-[#BCC6D0] text-[#1A2024]",
+          badgeDate: "text-[#E6ECF2]/90",
+          progressText: "text-[#2E3840]",
+          progressPct: "text-[#1A2024]",
+          progressTrack: "bg-[#B5BFC9]/60",
+          progressFill: "bg-[#2C363F]",
+          compactDotEarned: "border-[#2B353D] bg-[#253038] text-[#EDF2F7]",
+          compactDotUnearned:
+            "border-[#94A0AC] bg-white/75 text-[#4C5760]",
+          compactGiftReady:
+            "border-[#2B353D] bg-gradient-to-r from-[#F5F7FA] to-[#BFC8D1] text-[#1A2024]",
           compactGiftLocked:
-            "border-dashed border-[#B58A33] bg-[#F8F5EC] text-[#063D2E]",
-          compactMetaText: "text-[#5B6662]",
-          compactStrong: "text-[#063D2E]",
-          footerBorder: "border-[#E3DBCA]",
-          footerLabel: "text-[#7A847F]",
-          footerName: "text-[#1C2321]",
-          footerId: "text-[#063D2E]",
+            "border-dashed border-[#6D7985] bg-[#EEF2F5] text-[#253038]",
+          compactMetaText: "text-[#2E3840]",
+          compactStrong: "text-[#1A2024]",
+          footerBorder: "border-[#5D6A75]/25",
+          footerLabel: "text-[#47535D]",
+          footerName: "text-[#1A2024]",
+          footerId: "text-[#253038]",
         }
       : tierCode === "platinum"
         ? {
@@ -317,6 +325,13 @@ export function LoyaltyStampCard({
         tierStyle.cardBg
       )}
     >
+      {/* Subtle metallic highlight sheen for Silver cards */}
+      {tierCode === "silver" && (
+        <div
+          className="pointer-events-none absolute inset-0 bg-gradient-to-tr from-white/0 via-white/35 to-white/10"
+          aria-hidden="true"
+        />
+      )}
       {/* Architectural hairline inner frame */}
       <div
         className={cn(
@@ -428,12 +443,16 @@ export function LoyaltyStampCard({
             )}
           >
             <span>
-              Fee: ₹{tierConfig.membershipFeeInr.toLocaleString("en-IN")}
-            </span>
-            <span>
-              Qualifying min:{" "}
+              Fee: ₹{tierConfig.membershipFeeInr.toLocaleString("en-IN")} ·
+              Qualifying:{" "}
               <strong className={cardTheme.bannerAccent}>
                 ₹{tierConfig.minQualifyingPurchaseInr.toLocaleString("en-IN")}
+              </strong>
+            </span>
+            <span>
+              Min 9th bill:{" "}
+              <strong className={cardTheme.bannerAccent}>
+                ₹{minNinthPurchaseInr.toLocaleString("en-IN")}
               </strong>
             </span>
           </div>
@@ -553,10 +572,10 @@ export function LoyaltyStampCard({
               <div className="flex items-center justify-between text-[11px]">
                 <span className={cardTheme.progressText}>
                   {isNinthRewardReady
-                    ? `All 8 outer badges complete! Redeem ₹${creditAmount.toLocaleString("en-IN")} on your 9th purchase.`
+                    ? `All 8 outer badges complete! Redeem ₹${creditAmount.toLocaleString("en-IN")} on a 9th purchase of ₹${minNinthPurchaseInr.toLocaleString("en-IN")}+.`
                     : `${card.remainingStamps} more qualifying ${
                         card.remainingStamps === 1 ? "purchase" : "purchases"
-                      } to unlock your 9th-purchase ₹${creditAmount.toLocaleString("en-IN")} credit`}
+                      } to unlock your 9th-purchase ₹${creditAmount.toLocaleString("en-IN")} credit (min bill ₹${minNinthPurchaseInr.toLocaleString("en-IN")})`}
                 </span>
                 <span
                   className={cn("font-semibold tabular-nums", cardTheme.progressPct)}

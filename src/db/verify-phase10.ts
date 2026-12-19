@@ -478,12 +478,12 @@ async function main() {
       `p10.upgb.${suffix}@example.com`,
       "Silver"
     )
-    // Silver upgrades unlock only after 4 active qualifying badges — seed them for upgrade tests
+    // Silver -> Gold requires 5 active badges; Silver -> Platinum requires 7 active badges
     const { seedActiveBadgesForTest } = await import(
       "./test-helpers/seed-active-badges"
     )
-    await seedActiveBadgesForTest(upgCustA.id, 4)
-    await seedActiveBadgesForTest(upgCustB.id, 4)
+    await seedActiveBadgesForTest(upgCustA.id, 5)
+    await seedActiveBadgesForTest(upgCustB.id, 7)
     const inactiveCust = await signupAndAssignTier(
       "P10 Inactive Gold",
       `9816${suffix}`,
@@ -571,7 +571,7 @@ async function main() {
     await completeEightPurchases(gold9.id, 1500, "Gold")
     await completeEightPurchases(plat9.id, 2000, "Platinum")
 
-    // Verify customer wallet shows 8/8 outer badges + 9th reward ready (₹300 Silver)
+    // Verify customer wallet shows 8/8 outer badges + 9th reward ready (₹500 Silver)
     const silverWalletAt8 = await (
       await fetch(`${BASE_URL}/api/customer/wallet`, {
         headers: { Cookie: silver9.cookie },
@@ -580,15 +580,15 @@ async function main() {
     assert(
       silverWalletAt8.loyaltyCard?.stampsCollected === 8 &&
         silverWalletAt8.loyaltyCard?.isEligibleForNinthReward === true &&
-        silverWalletAt8.loyaltyCard?.rewardCreditAmountInr === 300,
+        silverWalletAt8.loyaltyCard?.rewardCreditAmountInr === 500,
       `Silver wallet at 8/8 mismatch: ${JSON.stringify(silverWalletAt8.loyaltyCard)}`
     )
 
     // 9th Purchase Redemption:
-    // Silver: ₹500 bill -> ₹300 credit applied, ₹200 payable, cycle resets to 0/8!
+    // Silver: ₹1,800 bill (>= ₹1,500 min) -> ₹500 credit applied, ₹1,300 payable, cycle resets to 0/8!
     const silver9th = await postBill({
       customerId: silver9.id,
-      regularItemsAmountInr: 500,
+      regularItemsAmountInr: 1800,
       offerItemsAmountInr: 0,
       applyNinthPurchaseReward: true,
       bypassDuplicateCooldown: true,
@@ -599,15 +599,15 @@ async function main() {
         silver9th.data.cycleResetApplied === true &&
         silver9th.data.currentStamps === 0 &&
         silver9th.data.isEligibleForNinthReward === false &&
-        silver9th.data.bill?.discountAmountInr === 300 &&
-        silver9th.data.bill?.finalPayableAmountInr === 200,
-      `Silver 9th purchase ₹300 credit mismatch: ${JSON.stringify(silver9th)}`
+        silver9th.data.bill?.discountAmountInr === 500 &&
+        silver9th.data.bill?.finalPayableAmountInr === 1300,
+      `Silver 9th purchase ₹500 credit mismatch: ${JSON.stringify(silver9th)}`
     )
 
-    // Gold: ₹1,000 bill -> ₹800 credit applied, ₹200 payable!
+    // Gold: ₹2,500 bill (>= ₹2,250 min) -> ₹750 credit applied, ₹1,750 payable!
     const gold9th = await postBill({
       customerId: gold9.id,
-      regularItemsAmountInr: 1000,
+      regularItemsAmountInr: 2500,
       offerItemsAmountInr: 0,
       applyNinthPurchaseReward: true,
       bypassDuplicateCooldown: true,
@@ -617,23 +617,23 @@ async function main() {
         gold9th.data.rewardRedeemed === true &&
         gold9th.data.cycleResetApplied === true &&
         gold9th.data.currentStamps === 0 &&
-        gold9th.data.bill?.discountAmountInr === 800 &&
-        gold9th.data.bill?.finalPayableAmountInr === 200,
-      `Gold 9th purchase ₹800 credit mismatch: ${JSON.stringify(gold9th)}`
+        gold9th.data.bill?.discountAmountInr === 750 &&
+        gold9th.data.bill?.finalPayableAmountInr === 1750,
+      `Gold 9th purchase ₹750 credit mismatch: ${JSON.stringify(gold9th)}`
     )
 
-    // Platinum: Concurrent double 9th-purchase race -> exactly one 201 (₹1,000 credit on ₹1,200 -> ₹200 payable) and one 409!
+    // Platinum: Concurrent double 9th-purchase race at ₹3,200 (>= ₹2,999 min) -> one 201 (₹1,000 credit, ₹2,200 payable) and one 409!
     const [pRaceA, pRaceB] = await Promise.all([
       postBill({
         customerId: plat9.id,
-        regularItemsAmountInr: 1200,
+        regularItemsAmountInr: 3200,
         offerItemsAmountInr: 0,
         applyNinthPurchaseReward: true,
         bypassDuplicateCooldown: true,
       }),
       postBill({
         customerId: plat9.id,
-        regularItemsAmountInr: 1200,
+        regularItemsAmountInr: 3200,
         offerItemsAmountInr: 0,
         applyNinthPurchaseReward: true,
         bypassDuplicateCooldown: true,
@@ -647,7 +647,7 @@ async function main() {
     const pWin = pRaceA.status === 201 ? pRaceA.data : pRaceB.data
     assert(
       pWin.bill?.discountAmountInr === 1000 &&
-        pWin.bill?.finalPayableAmountInr === 200 &&
+        pWin.bill?.finalPayableAmountInr === 2200 &&
         pWin.currentStamps === 0,
       `Platinum 9th purchase ₹1,000 credit mismatch: ${JSON.stringify(pWin)}`
     )
@@ -671,7 +671,7 @@ async function main() {
       "Cycle 2 purchase #1 and historical redemption preservation failed"
     )
     console.log(
-      "4. [PASS] 9-position cycle (1–8 outer, 9th reward Silver ₹300 / Gold ₹800 / Platinum ₹1,000, reset, concurrent duplicate block, history preserved) verified"
+      "4. [PASS] 9-position cycle (1–8 outer, 9th reward Silver ₹500 / Gold ₹750 / Platinum ₹1,000, reset, concurrent duplicate block, history preserved) verified"
     )
 
     // =========================================================================

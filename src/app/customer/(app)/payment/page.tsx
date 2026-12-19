@@ -27,7 +27,6 @@ import { getTierBadgeStyle } from "@/lib/membership-rules"
 import { notifyCustomerWalletRefresh } from "@/hooks/use-customer-wallet"
 import { vastraToast } from "@/lib/toast"
 import {
-  SILVER_UPGRADE_MIN_ACTIVE_BADGES,
   type MemberPrivilegeCardData,
   type UpgradeUnlockEvaluation,
 } from "@/lib/manhar-benefits"
@@ -39,6 +38,10 @@ interface AvailableUpgradeOption extends MemberPrivilegeCardData {
   existingFeePaidInr: number
   existingPaymentAdjustmentInr: number
   upgradePayableInr: number
+  requiredBadges: number
+  remainingBadges: number
+  isEligible: boolean
+  ineligibilityMessage: string | null
 }
 
 interface UpgradeContextPayload {
@@ -170,41 +173,41 @@ function getPaymentTheme(tier: MembershipTierCode): PaymentThemeTokens {
     }
   }
 
-  // Silver: White / Warm Cream appearance
+  // Silver: Premium Metallic Silver / Brushed Steel appearance
   return {
     tier: "silver",
     isDark: false,
     pageBg:
-      "bg-gradient-to-b from-[#FDFBF7] via-[#F8F5EC] to-[#F2ECE0] text-[#1C2321]",
-    headingText: "text-[#1C2321]",
-    mutedText: "text-[#5B6662]",
-    accentText: "text-[#063D2E]",
+      "bg-gradient-to-b from-[#F4F6F8] via-[#E8ECF0] to-[#D9DFE6] text-[#1A2024]",
+    headingText: "text-[#1A2024]",
+    mutedText: "text-[#434E57]",
+    accentText: "text-[#253038]",
     heroCard:
-      "border-[#D6CEBA] bg-gradient-to-br from-[#FFFFFF] via-[#FBF8F0] to-[#F2ECE0] text-[#1C2321]",
+      "border-[#96A0AB] bg-gradient-to-br from-[#F8FAFC] via-[#DCE1E7] to-[#B7C0CA] text-[#1A2024]",
     surfaceCard:
-      "border-[#E5DFCF] bg-white text-[#1C2321] shadow-vastra-sm",
-    innerBox: "border-[#EFEADE] bg-[#FDFBF7] text-[#1C2321]",
+      "border-[#B5BFC9] bg-white/95 text-[#1A2024] shadow-vastra-sm",
+    innerBox: "border-[#CBD3DC] bg-[#F4F6F8] text-[#1A2024]",
     innerHighlightBox:
-      "border-[#D9AD52]/60 bg-[#F3E8CE]/35 text-[#1C2321]",
-    divider: "border-[#EFEADE]",
+      "border-[#8E99A4] bg-[#E5EAF0]/75 text-[#1A2024]",
+    divider: "border-[#D8E0E8]",
     optionUnselected:
-      "border-[#E5DFCF] bg-white text-[#1C2321] hover:border-[#063D2E]/40",
+      "border-[#B5BFC9] bg-white text-[#1A2024] hover:border-[#253038]/60",
     optionSelectedGold:
       "border-2 border-[#063D2E] bg-[#063D2E] text-[#F8F5EC] shadow-vastra-sm",
     optionSelectedPlatinum:
       "border-2 border-[#561428] bg-[#4A1021] text-[#FCF6F7] shadow-vastra-sm",
     ctaButton:
-      "bg-[#063D2E] text-[#F8F5EC] hover:bg-[#022B20] shadow-vastra-sm",
+      "bg-[#253038] text-[#F1F5F8] hover:bg-[#1A2024] shadow-vastra-sm",
     whatsappButton:
-      "bg-[#063D2E] text-[#F8F5EC] hover:bg-[#022B20] font-semibold",
+      "bg-[#253038] text-[#F1F5F8] hover:bg-[#1A2024] font-semibold",
     historyCard:
-      "border-[#E5DFCF] bg-white text-[#1C2321]",
+      "border-[#B5BFC9] bg-white/95 text-[#1A2024]",
     qrContainer:
-      "border-[#E5DFCF] bg-[#FDFBF7] text-[#1C2321]",
+      "border-[#CBD3DC] bg-[#F4F6F8] text-[#1A2024]",
     qrPlaceholder:
-      "border-[#D8D0BE] bg-white text-[#7A847F]",
-    strongText: "text-[#1C2321]",
-    listText: "text-[#5B6662]",
+      "border-[#96A0AB] bg-white text-[#434E57]",
+    strongText: "text-[#1A2024]",
+    listText: "text-[#434E57]",
     errorBanner:
       "border-destructive/25 bg-destructive/5 text-destructive",
   }
@@ -217,6 +220,7 @@ export default function CustomerPaymentPage() {
   >(null)
   const [loading, setLoading] = React.useState(true)
   const [submitting, setSubmitting] = React.useState(false)
+  const [proceedError, setProceedError] = React.useState<string | null>(null)
   const [justSubmitted, setJustSubmitted] =
     React.useState<MembershipUpgradeRequestDto | null>(null)
   const [error, setError] = React.useState<string | null>(null)
@@ -354,6 +358,8 @@ export default function CustomerPaymentPage() {
           data?.error || "Unable to create upgrade payment request."
         setError(msg)
         vastraToast.error("Request not created", msg)
+        const refreshed = await loadUpgradeContext()
+        if (refreshed.data) setCtx(refreshed.data)
         return
       }
 
@@ -365,6 +371,37 @@ export default function CustomerPaymentPage() {
         "Payment confirmation recorded",
         `Request ${data.request.requestCode} is Pending Admin Verification. Send your PhonePe screenshot via WhatsApp below.`
       )
+    } finally {
+      setSubmitting(false)
+    }
+  }
+
+  const handleProceedToPayment = async () => {
+    if (!selectedPlan || submitting) return
+    setSubmitting(true)
+    setError(null)
+    setProceedError(null)
+    try {
+      // Revalidate authoritative server-side eligibility before allowing payment
+      const refreshed = await loadUpgradeContext()
+      if (refreshed.err || !refreshed.data) {
+        const msg = refreshed.err || "Unable to verify badge eligibility."
+        setError(msg)
+        vastraToast.error("Verification failed", msg)
+        return
+      }
+      setCtx(refreshed.data)
+      const latestPlan = refreshed.data.availableUpgrades.find(
+        (u) => u.tierCode === selectedPlan
+      )
+      if (!latestPlan?.isEligible) {
+        const msg =
+          latestPlan?.ineligibilityMessage ??
+          `You need to complete ${latestPlan?.requiredBadges ?? 5} badges to upgrade to ${latestPlan?.displayName ?? "this tier"}.`
+        setProceedError(msg)
+        vastraToast.error("Upgrade eligibility not met", msg)
+        return
+      }
     } finally {
       setSubmitting(false)
     }
@@ -398,26 +435,20 @@ export default function CustomerPaymentPage() {
   )
   const activePendingRequest = ctx.requests.find((r) => r.status === "pending")
   const activeQualifyingBadges = ctx.activeQualifyingBadges ?? 0
-  const upgradeMinBadgesRequired =
-    ctx.upgradeMinBadgesRequired ?? SILVER_UPGRADE_MIN_ACTIVE_BADGES
-  const remainingBadgesForUpgrade =
-    ctx.remainingBadgesForUpgrade ??
-    Math.max(0, upgradeMinBadgesRequired - activeQualifyingBadges)
-  const isSilverUpgradeLocked =
-    ctx.isMembershipActive &&
-    ctx.currentTier === "silver" &&
-    !ctx.isUpgradeUnlocked
+  const selectedPlanEligible = targetPlanDetails?.isEligible ?? false
+  const selectedPlanIneligibleMessage =
+    targetPlanDetails && !targetPlanDetails.isEligible
+      ? targetPlanDetails.ineligibilityMessage ??
+        `You need to complete ${targetPlanDetails.requiredBadges} badges to upgrade to ${targetPlanDetails.displayName}.`
+      : null
 
   // Active Payment Page Theme:
-  // - If Silver member has < 4 active badges -> Silver cream theme (upgrade options hidden)
   // - If customer selects Upgrade to Gold -> Gold deep forest green theme
   // - If customer selects Upgrade to Platinum -> Platinum premium maroon theme
   // - If no upgrade is selected -> customer's current membership theme (or Silver cream when inactive)
   const activeThemeTier: MembershipTierCode = !ctx.isMembershipActive
     ? "silver"
-    : isSilverUpgradeLocked
-      ? "silver"
-      : selectedPlan ?? activePendingRequest?.requestedTier ?? ctx.currentTier
+    : selectedPlan ?? activePendingRequest?.requestedTier ?? ctx.currentTier
   const theme = getPaymentTheme(activeThemeTier)
 
   return (
@@ -532,144 +563,6 @@ export default function CustomerPaymentPage() {
             </div>
           </div>
         </div>
-      ) : isSilverUpgradeLocked ? (
-        <section className="space-y-3" data-upgrade-locked="true">
-          <div
-            className={cn(
-              "space-y-3.5 rounded-2xl border p-4 transition-colors duration-300",
-              theme.surfaceCard
-            )}
-          >
-            <div className="flex items-start gap-3">
-              <span className="flex size-10 shrink-0 items-center justify-center rounded-xl bg-[#063D2E] text-[#D9AD52]">
-                <Award className="size-5" />
-              </span>
-              <div className="min-w-0 flex-1 space-y-1">
-                <p
-                  className={cn(
-                    "text-[10px] font-semibold tracking-[0.16em] uppercase",
-                    theme.accentText
-                  )}
-                >
-                  Membership Upgrade Progress
-                </p>
-                <h2
-                  className={cn(
-                    "font-serif text-base font-semibold",
-                    theme.headingText
-                  )}
-                >
-                  Earn {upgradeMinBadgesRequired} Active Badges to Unlock
-                  Upgrades
-                </h2>
-                <p className={cn("text-xs leading-relaxed", theme.mutedText)}>
-                  Complete{" "}
-                  <strong className={theme.strongText}>
-                    {remainingBadgesForUpgrade} more active qualifying{" "}
-                    {remainingBadgesForUpgrade === 1 ? "purchase" : "purchases"}
-                  </strong>{" "}
-                  (min ₹
-                  {(
-                    currentPlanDetails?.minQualifyingPurchaseInr ?? 1000
-                  ).toLocaleString("en-IN")}{" "}
-                  each) to unlock higher membership upgrade options. Only
-                  active, non-expired regular badges count; exchange purchases
-                  do not qualify.
-                </p>
-              </div>
-            </div>
-
-            <div className={cn("space-y-1.5 rounded-xl border p-3", theme.innerBox)}>
-              <div className="flex items-center justify-between text-xs">
-                <span className={cn("font-medium", theme.mutedText)}>
-                  Active Qualifying Badges
-                </span>
-                <span
-                  className={cn(
-                    "font-serif font-bold tabular-nums",
-                    theme.accentText
-                  )}
-                >
-                  {activeQualifyingBadges} / {upgradeMinBadgesRequired} required
-                </span>
-              </div>
-              <div className="h-2 w-full overflow-hidden rounded-full bg-[#E5DFCF]">
-                <div
-                  className="h-full rounded-full bg-[#063D2E] transition-all duration-300"
-                  style={{
-                    width: `${Math.min(
-                      100,
-                      Math.round(
-                        (activeQualifyingBadges /
-                          Math.max(1, upgradeMinBadgesRequired)) *
-                          100
-                      )
-                    )}%`,
-                  }}
-                />
-              </div>
-            </div>
-
-            <Link
-              href={ROUTES.customer.card}
-              className={cn(
-                buttonVariants({ variant: "default", size: "lg" }),
-                "h-11 w-full rounded-xl text-xs font-semibold",
-                theme.ctaButton
-              )}
-            >
-              <CreditCard className="size-4" />
-              <span>View My Loyalty Card</span>
-            </Link>
-          </div>
-
-          {activePendingRequest && (
-            <div
-              className={cn(
-                "space-y-3 rounded-2xl border-2 border-[#D9AD52]/75 p-4 transition-colors duration-300",
-                theme.surfaceCard
-              )}
-            >
-              <div className="flex items-start justify-between gap-2">
-                <div>
-                  <StatusBadge tone="gold">
-                    <Clock className="size-3" />
-                    <span>Pending Admin Verification</span>
-                  </StatusBadge>
-                  <h3
-                    className={cn(
-                      "mt-1.5 font-serif text-base font-semibold",
-                      theme.headingText
-                    )}
-                  >
-                    Request {activePendingRequest.requestCode}
-                  </h3>
-                  <p className={cn("text-xs", theme.mutedText)}>
-                    {activePendingRequest.currentTierLabel} →{" "}
-                    <strong className={theme.strongText}>
-                      {activePendingRequest.requestedTierLabel}
-                    </strong>{" "}
-                    · {formatCurrencyInr(activePendingRequest.amountInr)}
-                  </p>
-                </div>
-              </div>
-              <a
-                href={activePendingRequest.whatsappUrl}
-                target="_blank"
-                rel="noopener noreferrer"
-                className={cn(
-                  buttonVariants({ variant: "default", size: "lg" }),
-                  "h-11 w-full rounded-xl text-xs",
-                  theme.whatsappButton
-                )}
-              >
-                <MessageCircle className="size-4" />
-                <span>Send Screenshot on WhatsApp to Admin</span>
-                <ExternalLink className="size-3.5" />
-              </a>
-            </div>
-          )}
-        </section>
       ) : ctx.availableUpgrades.length === 0 ? (
         <div
           className={cn(
@@ -704,6 +597,7 @@ export default function CustomerPaymentPage() {
                 onClick={() => {
                   setSelectedPlan(null)
                   setError(null)
+                  setProceedError(null)
                 }}
                 className={cn(
                   "shrink-0 cursor-pointer text-[11px] font-semibold underline-offset-4 hover:underline",
@@ -729,6 +623,7 @@ export default function CustomerPaymentPage() {
                       prev === plan.tierCode ? null : plan.tierCode
                     )
                     setError(null)
+                    setProceedError(null)
                   }}
                   className={cn(
                     "flex cursor-pointer flex-col gap-1 rounded-2xl border p-3.5 text-left transition-all duration-200",
@@ -1045,90 +940,198 @@ export default function CustomerPaymentPage() {
                 </div>
               </div>
 
-              {/* PhonePe / UPI QR Code Display (Uses Exact Upgrade Difference Payable) */}
-              <div
-                className={cn(
-                  "space-y-3 rounded-2xl border p-4 text-center transition-colors duration-300",
-                  theme.qrContainer
-                )}
-              >
-                <p className={cn("text-xs font-semibold", theme.accentText)}>
-                  Scan &amp; Pay ₹
-                  {targetPlanDetails.upgradePayableInr.toLocaleString("en-IN")}{" "}
-                  via PhonePe / UPI
-                </p>
-
-                {ctx.phonepeQrImageUrl ? (
-                  <div className="mx-auto w-fit rounded-2xl border-2 border-[#D9AD52] bg-white p-3 shadow-xs">
-                    {/* eslint-disable-next-line @next/next/no-img-element */}
-                    <img
-                      src={ctx.phonepeQrImageUrl}
-                      alt="MANHAR Shopping Mall PhonePe UPI QR Code"
-                      className="size-48 object-contain"
-                    />
-                  </div>
-                ) : (
+              {/* PhonePe / UPI QR Code Display (Only shown when eligible) vs Eligibility Enforcement */}
+              {selectedPlanEligible ? (
+                <>
                   <div
                     className={cn(
-                      "mx-auto flex size-44 flex-col items-center justify-center gap-2 rounded-2xl border border-dashed p-4",
-                      theme.qrPlaceholder
+                      "space-y-3 rounded-2xl border p-4 text-center transition-colors duration-300",
+                      theme.qrContainer
                     )}
                   >
-                    <QrCode className="size-10 text-[#D9AD52]/70" />
-                    <p className="text-[11px] leading-snug">
-                      PhonePe QR not uploaded yet by Store Admin. Pay at counter
-                      or contact {ctx.adminWhatsappNumber}.
+                    <p className={cn("text-xs font-semibold", theme.accentText)}>
+                      Scan &amp; Pay ₹
+                      {targetPlanDetails.upgradePayableInr.toLocaleString(
+                        "en-IN"
+                      )}{" "}
+                      via PhonePe / UPI
                     </p>
+
+                    {ctx.phonepeQrImageUrl ? (
+                      <div className="mx-auto w-fit rounded-2xl border-2 border-[#D9AD52] bg-white p-3 shadow-xs">
+                        {/* eslint-disable-next-line @next/next/no-img-element */}
+                        <img
+                          src={ctx.phonepeQrImageUrl}
+                          alt="MANHAR Shopping Mall PhonePe UPI QR Code"
+                          className="size-48 object-contain"
+                        />
+                      </div>
+                    ) : (
+                      <div
+                        className={cn(
+                          "mx-auto flex size-44 flex-col items-center justify-center gap-2 rounded-2xl border border-dashed p-4",
+                          theme.qrPlaceholder
+                        )}
+                      >
+                        <QrCode className="size-10 text-[#D9AD52]/70" />
+                        <p className="text-[11px] leading-snug">
+                          PhonePe QR not uploaded yet by Store Admin. Pay at
+                          counter or contact {ctx.adminWhatsappNumber}.
+                        </p>
+                      </div>
+                    )}
+
+                    <ol
+                      className={cn(
+                        "space-y-1 text-left text-[11px]",
+                        theme.listText
+                      )}
+                    >
+                      <li>
+                        1. Scan the QR code above using{" "}
+                        <strong className={theme.strongText}>PhonePe</strong>,
+                        Google Pay, Paytm, or any UPI app.
+                      </li>
+                      <li>
+                        2. Pay exactly{" "}
+                        <strong className={theme.accentText}>
+                          ₹
+                          {targetPlanDetails.upgradePayableInr.toLocaleString(
+                            "en-IN"
+                          )}
+                        </strong>{" "}
+                        (upgrade difference) and take a screenshot of the
+                        payment receipt.
+                      </li>
+                      <li>
+                        3. Tap{" "}
+                        <strong className={theme.strongText}>
+                          &ldquo;I Have Paid&rdquo;
+                        </strong>{" "}
+                        below, then send your screenshot on WhatsApp for Admin
+                        verification.
+                      </li>
+                    </ol>
                   </div>
-                )}
 
-                <ol className={cn("space-y-1 text-left text-[11px]", theme.listText)}>
-                  <li>
-                    1. Scan the QR code above using{" "}
-                    <strong className={theme.strongText}>PhonePe</strong>,
-                    Google Pay, Paytm, or any UPI app.
-                  </li>
-                  <li>
-                    2. Pay exactly{" "}
-                    <strong className={theme.accentText}>
-                      ₹{targetPlanDetails.upgradePayableInr.toLocaleString("en-IN")}
-                    </strong>{" "}
-                    (upgrade difference) and take a screenshot of the payment
-                    receipt.
-                  </li>
-                  <li>
-                    3. Tap{" "}
-                    <strong className={theme.strongText}>
-                      &ldquo;I Have Paid&rdquo;
-                    </strong>{" "}
-                    below, then send your screenshot on WhatsApp for Admin
-                    verification.
-                  </li>
-                </ol>
-              </div>
+                  <Button
+                    type="button"
+                    size="lg"
+                    disabled={submitting}
+                    onClick={() => void handleConfirmPaid()}
+                    className={cn(
+                      "h-12 w-full rounded-xl text-sm font-semibold",
+                      theme.ctaButton
+                    )}
+                  >
+                    {submitting ? (
+                      <>
+                        <Loader2 className="size-4 animate-spin" />
+                        <span>Recording Request…</span>
+                      </>
+                    ) : (
+                      <>
+                        <CheckCircle2 className="size-4" />
+                        <span>I Have Paid</span>
+                      </>
+                    )}
+                  </Button>
+                </>
+              ) : (
+                <div
+                  data-upgrade-ineligible={targetPlanDetails.tierCode}
+                  role="alert"
+                  className={cn(
+                    "space-y-3 rounded-2xl border p-4 transition-colors duration-300",
+                    theme.qrContainer
+                  )}
+                >
+                  <div className="flex items-start gap-2.5">
+                    <span className="mt-0.5 flex size-9 shrink-0 items-center justify-center rounded-xl border border-[#D9AD52]/50 bg-[#D9AD52]/15 text-[#D9AD52]">
+                      <Award className="size-4.5" />
+                    </span>
+                    <div className="min-w-0 flex-1 space-y-1">
+                      <p
+                        className={cn(
+                          "text-sm font-semibold",
+                          theme.headingText
+                        )}
+                      >
+                        {proceedError || selectedPlanIneligibleMessage}
+                      </p>
+                      <p className={cn("text-[11px]", theme.mutedText)}>
+                        Active qualifying regular badges:{" "}
+                        <strong className={theme.accentText}>
+                          {activeQualifyingBadges} /{" "}
+                          {targetPlanDetails.requiredBadges}
+                        </strong>{" "}
+                        (expired badges, exchange purchases, and 9th reward
+                        redemptions do not count).
+                      </p>
+                    </div>
+                  </div>
 
-              <Button
-                type="button"
-                size="lg"
-                disabled={submitting}
-                onClick={() => void handleConfirmPaid()}
-                className={cn(
-                  "h-12 w-full rounded-xl text-sm font-semibold",
-                  theme.ctaButton
-                )}
-              >
-                {submitting ? (
-                  <>
-                    <Loader2 className="size-4 animate-spin" />
-                    <span>Recording Request…</span>
-                  </>
-                ) : (
-                  <>
-                    <CheckCircle2 className="size-4" />
-                    <span>I Have Paid</span>
-                  </>
-                )}
-              </Button>
+                  <div className="space-y-1.5">
+                    <div className="h-2 w-full overflow-hidden rounded-full bg-black/15">
+                      <div
+                        className="h-full rounded-full bg-[#D9AD52] transition-all duration-300"
+                        style={{
+                          width: `${Math.min(
+                            100,
+                            Math.round(
+                              (activeQualifyingBadges /
+                                Math.max(
+                                  1,
+                                  targetPlanDetails.requiredBadges
+                                )) *
+                                100
+                            )
+                          )}%`,
+                        }}
+                      />
+                    </div>
+                  </div>
+
+                  <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+                    <Button
+                      type="button"
+                      size="lg"
+                      disabled={submitting}
+                      onClick={() => void handleProceedToPayment()}
+                      className={cn(
+                        "h-11 w-full rounded-xl text-xs font-semibold",
+                        theme.ctaButton
+                      )}
+                    >
+                      {submitting ? (
+                        <>
+                          <Loader2 className="size-4 animate-spin" />
+                          <span>Checking Eligibility…</span>
+                        </>
+                      ) : (
+                        <>
+                          <ArrowRight className="size-4" />
+                          <span>Proceed to Payment</span>
+                        </>
+                      )}
+                    </Button>
+                    <Link
+                      href={ROUTES.customer.card}
+                      className={cn(
+                        buttonVariants({ variant: "outline", size: "lg" }),
+                        "h-11 w-full rounded-xl border-[#D9AD52]/50 bg-transparent text-xs font-semibold",
+                        theme.headingText,
+                        theme.isDark
+                          ? "hover:bg-white/10"
+                          : "hover:bg-[#EFEADE]"
+                      )}
+                    >
+                      <CreditCard className="size-4 text-[#D9AD52]" />
+                      <span>View Loyalty Card</span>
+                    </Link>
+                  </div>
+                </div>
+              )}
             </div>
           )}
         </section>

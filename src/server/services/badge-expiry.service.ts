@@ -1,6 +1,6 @@
 import "server-only"
 
-import { and, asc, eq, ne } from "drizzle-orm"
+import { and, asc, eq, inArray, ne } from "drizzle-orm"
 import { getDb } from "@/db"
 import {
   loyaltyMemberships,
@@ -197,5 +197,74 @@ export const badgeExpiryService = {
       expiredBadges: evaluated.expiredBadges,
       syncedToDb,
     }
+  },
+
+  /**
+   * Computes the authoritative count of active, non-expired qualifying regular
+   * purchase badges in the customer's current loyalty cycle for upgrade
+   * eligibility.
+   *
+   * Strictly excludes:
+   * - Expired badges (Asia/Kolkata calendar-date expiry)
+   * - Exchange purchases (even if manually seeded with a bill link)
+   * - 9th-purchase reward redemptions
+   * - Non-purchase bonus stamps (`birthday_bonus`)
+   */
+  async computeActiveQualifyingRegularBadgesForUpgrade(params: {
+    customerId: string
+    membership: {
+      id: string
+      currentStamps: number
+      stampsPerCard: number
+      currentCycleNumber: number
+    }
+    now?: Date
+    timeZone?: string
+    dbOrTx?: DbOrTx
+  }): Promise<number> {
+    const db = params.dbOrTx ?? getDb()
+    const sync = await badgeExpiryService.computeAndSyncActiveStampsForCustomer(
+      params
+    )
+    if (!sync.hasCycleStampRecords) {
+      return sync.activeStamps
+    }
+
+    const activeStampRows = sync.activeBadges.map((b) => b.item)
+    if (activeStampRows.length === 0) return 0
+
+    const stampIds = Array.from(new Set(activeStampRows.map((s) => s.id)))
+    const linkedBills = await db
+      .select({
+        stampTransactionId: storeBills.stampTransactionId,
+        isExchangePurchase: storeBills.isExchangePurchase,
+        rewardRedemptionId: storeBills.rewardRedemptionId,
+      })
+      .from(storeBills)
+      .where(
+        and(
+          eq(storeBills.customerId, params.customerId),
+          inArray(storeBills.stampTransactionId, stampIds)
+        )
+      )
+
+    const excludedStampIds = new Set<string>()
+    for (const bill of linkedBills) {
+      if (
+        bill.stampTransactionId &&
+        (bill.isExchangePurchase || bill.rewardRedemptionId !== null)
+      ) {
+        excludedStampIds.add(bill.stampTransactionId)
+      }
+    }
+
+    let qualifyingCount = 0
+    for (const entry of sync.activeBadges) {
+      if (entry.item.source === "birthday_bonus") continue
+      if (excludedStampIds.has(entry.item.id)) continue
+      qualifyingCount += 1
+    }
+
+    return Math.min(sync.stampsPerCard, qualifyingCount)
   },
 }

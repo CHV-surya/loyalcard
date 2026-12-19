@@ -506,10 +506,24 @@ async function main() {
     )
 
     // 6. Atomic 9th-Purchase Reward Redemption on Bill Confirmation
-    // Silver: ₹1,200 -> ₹300 free purchase credit, ₹900 payable
+    // Silver: ₹500 credit (min bill ₹1,500). Below-min ₹1,499 MUST reject with 400!
+    const silverMinFail = await postBill({
+      customerId: silverCust.id,
+      originalAmountInr: 1499,
+      itemDescription: "Silver Below-Min 9th Test",
+      applyNinthPurchaseReward: true,
+      bypassDuplicateCooldown: true,
+    })
+    assert(
+      silverMinFail.status === 400 &&
+        silverMinFail.data.code === "NINTH_REWARD_MIN_PURCHASE_NOT_MET",
+      `Silver below-min 9th bill (₹1,499) must reject with 400: ${JSON.stringify(silverMinFail)}`
+    )
+
+    // Silver: ₹1,500 -> ₹500 free purchase credit, ₹1,000 payable
     const silverRedeemBill = await postBill({
       customerId: silverCust.id,
-      originalAmountInr: 1200,
+      originalAmountInr: 1500,
       itemDescription: "Silver 9th Purchase Kurta Set",
       applyNinthPurchaseReward: true,
       bypassDuplicateCooldown: true,
@@ -519,16 +533,29 @@ async function main() {
         silverRedeemBill.data.rewardRedeemed === true &&
         silverRedeemBill.data.cycleResetApplied === true &&
         silverRedeemBill.data.currentStamps === 0 &&
-        silverRedeemBill.data.bill?.originalAmountInr === 1200 &&
-        silverRedeemBill.data.bill?.discountAmountInr === 300 &&
-        silverRedeemBill.data.bill?.finalPayableAmountInr === 900,
+        silverRedeemBill.data.bill?.originalAmountInr === 1500 &&
+        silverRedeemBill.data.bill?.discountAmountInr === 500 &&
+        silverRedeemBill.data.bill?.finalPayableAmountInr === 1000,
       `Silver 9th-purchase reward bill mismatch: ${JSON.stringify(silverRedeemBill)}`
     )
 
-    // Gold: ₹1,000 -> ₹800 cap, ₹200 payable
+    // Gold: below min (₹2,249) must reject; ₹2,250 -> ₹750 cap, ₹1,500 payable
+    const goldMinFail = await postBill({
+      customerId: goldCust.id,
+      originalAmountInr: 2249,
+      itemDescription: "Gold Below-Min 9th Test",
+      applyNinthPurchaseReward: true,
+      bypassDuplicateCooldown: true,
+    })
+    assert(
+      goldMinFail.status === 400 &&
+        goldMinFail.data.code === "NINTH_REWARD_MIN_PURCHASE_NOT_MET",
+      `Gold below-min 9th bill (₹2,249) must reject with 400: ${JSON.stringify(goldMinFail)}`
+    )
+
     const goldRedeemBill = await postBill({
       customerId: goldCust.id,
-      originalAmountInr: 1000,
+      originalAmountInr: 2250,
       itemDescription: "Gold 9th Purchase Tunic",
       applyNinthPurchaseReward: true,
       bypassDuplicateCooldown: true,
@@ -538,24 +565,37 @@ async function main() {
         goldRedeemBill.data.rewardRedeemed === true &&
         goldRedeemBill.data.cycleResetApplied === true &&
         goldRedeemBill.data.currentStamps === 0 &&
-        goldRedeemBill.data.bill?.originalAmountInr === 1000 &&
-        goldRedeemBill.data.bill?.discountAmountInr === 800 &&
-        goldRedeemBill.data.bill?.finalPayableAmountInr === 200,
+        goldRedeemBill.data.bill?.originalAmountInr === 2250 &&
+        goldRedeemBill.data.bill?.discountAmountInr === 750 &&
+        goldRedeemBill.data.bill?.finalPayableAmountInr === 1500,
       `Gold 9th-purchase reward bill mismatch: ${JSON.stringify(goldRedeemBill)}`
     )
 
-    // Platinum: Concurrent double-redemption race on 9th-purchase reward -> exactly one 201 & one 409!
+    // Platinum: below min (₹2,998) must reject; concurrent double-redemption race at ₹2,999 -> exactly one 201 (₹1,000 cap, ₹1,999 payable) & one 409!
+    const platMinFail = await postBill({
+      customerId: platCust.id,
+      originalAmountInr: 2998,
+      itemDescription: "Platinum Below-Min 9th Test",
+      applyNinthPurchaseReward: true,
+      bypassDuplicateCooldown: true,
+    })
+    assert(
+      platMinFail.status === 400 &&
+        platMinFail.data.code === "NINTH_REWARD_MIN_PURCHASE_NOT_MET",
+      `Platinum below-min 9th bill (₹2,998) must reject with 400: ${JSON.stringify(platMinFail)}`
+    )
+
     const [platRaceA, platRaceB] = await Promise.all([
       postBill({
         customerId: platCust.id,
-        originalAmountInr: 1200,
+        originalAmountInr: 2999,
         itemDescription: "Platinum 9th Purchase Blazer",
         applyNinthPurchaseReward: true,
         bypassDuplicateCooldown: true,
       }),
       postBill({
         customerId: platCust.id,
-        originalAmountInr: 1200,
+        originalAmountInr: 2999,
         itemDescription: "Platinum 9th Purchase Blazer (Concurrent)",
         applyNinthPurchaseReward: true,
         bypassDuplicateCooldown: true,
@@ -571,13 +611,13 @@ async function main() {
       platWinner.rewardRedeemed === true &&
         platWinner.cycleResetApplied === true &&
         platWinner.currentStamps === 0 &&
-        platWinner.bill?.originalAmountInr === 1200 &&
+        platWinner.bill?.originalAmountInr === 2999 &&
         platWinner.bill?.discountAmountInr === 1000 &&
-        platWinner.bill?.finalPayableAmountInr === 200,
+        platWinner.bill?.finalPayableAmountInr === 1999,
       `Platinum 9th-purchase reward bill mismatch: ${JSON.stringify(platWinner)}`
     )
     console.log(
-      "6. [PASS] Silver (₹300 cap), Gold (₹800 cap), Platinum (₹1,000 cap) atomic 9th-purchase redemption, cycle reset, & concurrency safety verified"
+      "6. [PASS] Silver (₹500 / min ₹1,500), Gold (₹750 / min ₹2,250), Platinum (₹1,000 / min ₹2,999) atomic 9th-purchase redemption, min-bill enforcement, cycle reset, & concurrency safety verified"
     )
 
     // 7. Next Qualifying Purchase After Reset Earns Badge 1/8 of Cycle 2 + History Preserved

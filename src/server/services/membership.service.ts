@@ -35,6 +35,7 @@ function mapTierConfigRow(
     displayName: tierCodeToLabel(row.tierCode),
     membershipFeeInr: Number(row.membershipFeeInr),
     minQualifyingPurchaseInr: Number(row.minQualifyingPurchaseInr),
+    minNinthPurchaseInr: Number(row.minNinthPurchaseInr),
     badgesRequired: row.badgesRequired,
     rewardType: row.rewardType,
     rewardPercent: row.rewardPercent !== null ? Number(row.rewardPercent) : null,
@@ -58,10 +59,11 @@ function buildTierRewardTerms(config: MembershipTierConfig): string[] {
       "Single-use voucher; resets your badge cycle upon redemption.",
     ]
   }
-  const cap = config.rewardMaxValueInr ?? 800
+  const cap = config.rewardMaxValueInr ?? 500
+  const minBill = config.minNinthPurchaseInr ?? 1500
   return [
     `Exclusive to ${config.displayName} members upon completing ${config.badgesRequired} badges.`,
-    `Covers up to ₹${cap.toLocaleString("en-IN")} on your purchase. Pay only the balance if your bill exceeds ₹${cap.toLocaleString("en-IN")}.`,
+    `Covers up to ₹${cap.toLocaleString("en-IN")} on your 9th purchase (minimum bill ₹${minBill.toLocaleString("en-IN")}). Pay only the balance exceeding ₹${cap.toLocaleString("en-IN")}.`,
     "Single-use voucher; resets your badge cycle upon redemption.",
   ]
 }
@@ -81,6 +83,7 @@ export async function ensureMembershipTierDefaults(
         displayName: def.displayName,
         membershipFeeInr: def.membershipFeeInr.toFixed(2),
         minQualifyingPurchaseInr: def.minQualifyingPurchaseInr.toFixed(2),
+        minNinthPurchaseInr: def.minNinthPurchaseInr.toFixed(2),
         badgesRequired: def.badgesRequired,
         rewardType: def.rewardType,
         rewardPercent:
@@ -159,6 +162,7 @@ export const membershipService = {
     tierCode: MembershipTierCode
     membershipFeeInr: number
     minQualifyingPurchaseInr: number
+    minNinthPurchaseInr?: number
     badgesRequired: number
     rewardType: MembershipRewardType
     rewardPercent: number | null
@@ -168,7 +172,14 @@ export const membershipService = {
     updatedByUserId: string
   }): Promise<MembershipTierConfig> {
     const db = getDb()
-    await ensureMembershipTierDefaults(db)
+    const existingMap = await ensureMembershipTierDefaults(db)
+    const existingTier =
+      existingMap.get(params.tierCode) ??
+      DEFAULT_MEMBERSHIP_TIER_CONFIGS[params.tierCode]
+    const minNinthPurchaseInr =
+      params.minNinthPurchaseInr !== undefined
+        ? params.minNinthPurchaseInr
+        : existingTier.minNinthPurchaseInr
 
     const resolvedTitle =
       params.rewardTitle?.trim() ||
@@ -187,6 +198,7 @@ export const membershipService = {
         .set({
           membershipFeeInr: params.membershipFeeInr.toFixed(2),
           minQualifyingPurchaseInr: params.minQualifyingPurchaseInr.toFixed(2),
+          minNinthPurchaseInr: minNinthPurchaseInr.toFixed(2),
           badgesRequired: params.badgesRequired,
           rewardType: params.rewardType,
           rewardPercent:

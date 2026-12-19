@@ -98,6 +98,7 @@ export function useBilling() {
           eligibleVouchers: EligibleVoucherSummary[]
           isMembershipActive: boolean
           isEligibleForNinthReward: boolean
+          isFirstSilverPurchaseDiscountExcluded: boolean
           inactivityReason: string | null
           manharDiscountPercent: number
           birthdayBenefit?: BirthdayBenefitEligibility
@@ -117,6 +118,7 @@ export function useBilling() {
           eligibleVouchers?: EligibleVoucherSummary[]
           isMembershipActive?: boolean
           isEligibleForNinthReward?: boolean
+          isFirstSilverPurchaseDiscountExcluded?: boolean
           inactivityReason?: string | null
           manharDiscountPercent?: number
           birthdayBenefit?: BirthdayBenefitEligibility
@@ -136,6 +138,9 @@ export function useBilling() {
           eligibleVouchers: data.eligibleVouchers ?? [],
           isMembershipActive: data.isMembershipActive !== false,
           isEligibleForNinthReward: Boolean(data.isEligibleForNinthReward),
+          isFirstSilverPurchaseDiscountExcluded: Boolean(
+            data.isFirstSilverPurchaseDiscountExcluded
+          ),
           inactivityReason: data.inactivityReason ?? null,
           manharDiscountPercent: data.manharDiscountPercent ?? 10,
           birthdayBenefit: data.birthdayBenefit,

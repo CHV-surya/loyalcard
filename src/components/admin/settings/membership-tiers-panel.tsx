@@ -86,6 +86,7 @@ export function MembershipTiersPanel() {
           tierCode: tier.tierCode,
           membershipFeeInr: Number(tier.membershipFeeInr),
           minQualifyingPurchaseInr: Number(tier.minQualifyingPurchaseInr),
+          minNinthPurchaseInr: Number(tier.minNinthPurchaseInr),
           badgesRequired: Number(tier.badgesRequired),
           rewardType: tier.rewardType,
           rewardPercent:
@@ -214,6 +215,21 @@ export function MembershipTiersPanel() {
 
                   <div className="grid grid-cols-2 gap-3">
                     <FormInput
+                      label="Min 9th-Purchase Bill (₹)"
+                      type="number"
+                      min={0}
+                      step={1}
+                      value={tier.minNinthPurchaseInr}
+                      onChange={(e) =>
+                        updateLocalTier(tier.tierCode, {
+                          minNinthPurchaseInr: Math.max(
+                            0,
+                            Number(e.target.value) || 0
+                          ),
+                        })
+                      }
+                    />
+                    <FormInput
                       label="Badges Required"
                       type="number"
                       min={1}
@@ -297,12 +313,12 @@ export function MembershipTiersPanel() {
                       label="Max Free Purchase Value (₹)"
                       type="number"
                       min={1}
-                      value={tier.rewardMaxValueInr ?? 800}
+                      value={tier.rewardMaxValueInr ?? 750}
                       onChange={(e) =>
                         updateLocalTier(tier.tierCode, {
                           rewardMaxValueInr: Math.max(
                             1,
-                            Number(e.target.value) || 800
+                            Number(e.target.value) || 750
                           ),
                         })
                       }

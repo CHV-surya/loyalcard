@@ -46,6 +46,10 @@ export function ScanStampView() {
   const [birthdayBenefit, setBirthdayBenefit] = React.useState<
     BirthdayBenefitEligibility | undefined
   >(undefined)
+  const [
+    isFirstSilverPurchaseDiscountExcluded,
+    setIsFirstSilverPurchaseDiscountExcluded,
+  ] = React.useState(false)
   const [verificationSource, setVerificationSource] = React.useState<
     "qr" | "manual" | null
   >(null)
@@ -73,6 +77,7 @@ export function ScanStampView() {
         setVerifiedCustomerId(null)
         setVerifiedCustomerSnapshot(null)
         setEligibleVouchers([])
+        setIsFirstSilverPurchaseDiscountExcluded(false)
         setVerificationSource(null)
         setLastBillResult(null)
         vastraToast.error("Unknown member", res.error)
@@ -87,6 +92,9 @@ export function ScanStampView() {
       setVerifiedCustomerSnapshot(res.customer)
       setEligibleVouchers(res.eligibleVouchers)
       setBirthdayBenefit(res.birthdayBenefit)
+      setIsFirstSilverPurchaseDiscountExcluded(
+        res.isFirstSilverPurchaseDiscountExcluded
+      )
       setVerificationSource(source)
 
       vastraToast.success(
@@ -110,6 +118,7 @@ export function ScanStampView() {
         setVerifiedCustomerId(null)
         setVerifiedCustomerSnapshot(null)
         setEligibleVouchers([])
+        setIsFirstSilverPurchaseDiscountExcluded(false)
         setVerificationSource(null)
         vastraToast.error("Invalid QR code", parsed.error)
         return
@@ -181,6 +190,11 @@ export function ScanStampView() {
       setBillError(null)
       setLastBillResult(result)
       setEligibleVouchers(result.eligibleVouchers)
+      if (result.isFirstSilverPurchaseDiscountExcludedNext !== undefined) {
+        setIsFirstSilverPurchaseDiscountExcluded(
+          result.isFirstSilverPurchaseDiscountExcludedNext
+        )
+      }
       if (result.birthdayBenefit) {
         setBirthdayBenefit(result.birthdayBenefit)
       }
@@ -235,6 +249,7 @@ export function ScanStampView() {
     setVerifiedCustomerSnapshot(null)
     setEligibleVouchers([])
     setBirthdayBenefit(undefined)
+    setIsFirstSilverPurchaseDiscountExcluded(false)
     setVerificationSource(null)
     setBillError(null)
     setLastBillResult(null)
@@ -307,6 +322,9 @@ export function ScanStampView() {
             customer={verifiedCustomer}
             eligibleVouchers={eligibleVouchers}
             birthdayBenefit={birthdayBenefit}
+            isFirstSilverPurchaseDiscountExcluded={
+              isFirstSilverPurchaseDiscountExcluded
+            }
             verificationSource={verificationSource}
             staffName={user.name}
             staffRole={user.role}
