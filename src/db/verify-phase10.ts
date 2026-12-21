@@ -491,12 +491,12 @@ async function main() {
       `p10.upgb.${suffix}@example.com`,
       "Silver"
     )
-    // Silver -> Gold requires 5 active badges; Silver -> Platinum requires 7 active badges
+    // Customers already have 1 active badge from Registration Approval; seed 4 & 6 more to reach 5 & 7 active badges
     const { seedActiveBadgesForTest } = await import(
       "./test-helpers/seed-active-badges"
     )
-    await seedActiveBadgesForTest(upgCustA.id, 5)
-    await seedActiveBadgesForTest(upgCustB.id, 7)
+    await seedActiveBadgesForTest(upgCustA.id, 4)
+    await seedActiveBadgesForTest(upgCustB.id, 6)
     const inactiveCust = await signupAndAssignTier(
       "P10 Inactive Gold",
       `9816${suffix}`,
@@ -542,7 +542,8 @@ async function main() {
       amount: number,
       tierLabel: string
     ) {
-      for (let i = 1; i <= 8; i += 1) {
+      // Customer already has 1st badge from registration approval; purchases fill badges 2..8
+      for (let i = 2; i <= 8; i += 1) {
         const res = await postBill({
           customerId,
           regularItemsAmountInr: amount,
@@ -565,7 +566,7 @@ async function main() {
           assert(
             res.data.isEligibleForNinthReward === true &&
               res.data.rewardJustCompleted === true,
-            `${tierLabel} MUST become eligible for 9th reward after 8th purchase`
+            `${tierLabel} MUST become eligible for 9th reward after 8th badge`
           )
         }
       }

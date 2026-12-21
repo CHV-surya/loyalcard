@@ -81,6 +81,9 @@ export const stampTransactions = pgTable(
   (table) => [
     uniqueIndex("stamp_transactions_code_uidx").on(table.transactionCode),
     uniqueIndex("stamp_transactions_idempotency_uidx").on(table.idempotencyKey),
+    uniqueIndex("stamp_transactions_reg_approval_customer_uidx")
+      .on(table.customerId)
+      .where(sql`${table.source} = 'REGISTRATION_APPROVAL'`),
     index("stamp_transactions_customer_issued_idx").on(
       table.customerId,
       table.issuedAt

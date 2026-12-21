@@ -338,18 +338,20 @@ export function mapCustomerToDto(params: {
     (v) => v.status === "eligible"
   ).length
 
-  const purchases: PurchaseRecord[] = stamps.map((st) => ({
-    id: st.id,
-    invoiceNumber: st.invoiceNumber ?? `INV-${st.transactionCode.slice(-4)}`,
-    date: toIsoDate(st.issuedAt),
-    itemsSummary: st.purchaseNote ?? "Flagship Boutique Purchase",
-    category:
-      st.source === "birthday_bonus"
-        ? "Birthday Privilege"
-        : "Boutique Purchase",
-    amountInr: st.purchaseAmountInr !== null ? Number(st.purchaseAmountInr) : 0,
-    stampsEarned: st.stampsIssued,
-  }))
+  const purchases: PurchaseRecord[] = stamps
+    .filter((st) => st.source !== "REGISTRATION_APPROVAL")
+    .map((st) => ({
+      id: st.id,
+      invoiceNumber: st.invoiceNumber ?? `INV-${st.transactionCode.slice(-4)}`,
+      date: toIsoDate(st.issuedAt),
+      itemsSummary: st.purchaseNote ?? "Flagship Boutique Purchase",
+      category:
+        st.source === "birthday_bonus"
+          ? "Birthday Privilege"
+          : "Boutique Purchase",
+      amountInr: st.purchaseAmountInr !== null ? Number(st.purchaseAmountInr) : 0,
+      stampsEarned: st.stampsIssued,
+    }))
 
   const bills = params.bills ?? []
   const now = new Date()
@@ -408,6 +410,7 @@ export function mapCustomerToDto(params: {
     return {
       id: st.id,
       date: expiryEval.earnedDateIso,
+      source: st.source,
       earnedDateIso: expiryEval.earnedDateIso,
       expiryDateIso: expiryEval.expiryDateIso,
       isExpired: expiryEval.isExpired,

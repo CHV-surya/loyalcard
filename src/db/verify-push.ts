@@ -46,6 +46,7 @@ async function main() {
     roles,
     sessions,
     staffProfiles,
+    stampTransactions,
     users,
   } = await import("./schema")
   const { auth } = await import("../lib/auth")
@@ -78,6 +79,9 @@ async function main() {
       await db
         .delete(pushSubscriptions)
         .where(inArray(pushSubscriptions.customerId, createdCustomerIds))
+      await db
+        .delete(stampTransactions)
+        .where(inArray(stampTransactions.customerId, createdCustomerIds))
       await db
         .delete(customerNotifications)
         .where(inArray(customerNotifications.customerId, createdCustomerIds))

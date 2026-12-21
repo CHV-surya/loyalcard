@@ -32,7 +32,10 @@ async function main() {
   const pendingToRejectPhone = `9846${suffix}`
   const preExistingPhone = `9847${suffix}`
 
-  const { toStoreCalendarDateIso } = await import("../lib/badge-expiry")
+  const {
+    addCalendarYearsIso,
+    toStoreCalendarDateIso,
+  } = await import("../lib/badge-expiry")
   const { DEFAULT_STORE_TIMEZONE } = await import("../lib/manhar-benefits")
   const { getDb, closeDbPool } = await import("./client")
   const {
@@ -41,10 +44,15 @@ async function main() {
     customerProfiles,
     loyaltyMemberships,
     membershipTierAssignments,
+    membershipUpgradeRequests,
     notificationPreferences,
+    rewardRedemptions,
+    rewardVouchers,
     roles,
     sessions,
     staffProfiles,
+    stampTransactions,
+    storeBills,
     users,
   } = await import("./schema")
   const { auth } = await import("../lib/auth")
@@ -59,6 +67,21 @@ async function main() {
       "\nCleaning up Customer Registration Approval test records from Neon PostgreSQL..."
     )
     if (createdCustomerIds.length > 0) {
+      await db
+        .delete(membershipUpgradeRequests)
+        .where(inArray(membershipUpgradeRequests.customerId, createdCustomerIds))
+      await db
+        .delete(storeBills)
+        .where(inArray(storeBills.customerId, createdCustomerIds))
+      await db
+        .delete(rewardRedemptions)
+        .where(inArray(rewardRedemptions.customerId, createdCustomerIds))
+      await db
+        .delete(rewardVouchers)
+        .where(inArray(rewardVouchers.customerId, createdCustomerIds))
+      await db
+        .delete(stampTransactions)
+        .where(inArray(stampTransactions.customerId, createdCustomerIds))
       await db
         .delete(customerNotifications)
         .where(inArray(customerNotifications.customerId, createdCustomerIds))
@@ -264,6 +287,14 @@ async function main() {
         signupAData.customerProfile.tier === null,
       "Silver membership must NOT be activated on signup"
     )
+    const pendingStamps = await db
+      .select()
+      .from(stampTransactions)
+      .where(eq(stampTransactions.customerId, custAId))
+    assert(
+      pendingStamps.length === 0,
+      `Pending customer must have 0 badges, found ${pendingStamps.length}`
+    )
 
     // Duplicate phone registration blocked
     const dupRes = await fetch(`${BASE_URL}/api/auth/customer/signup`, {
@@ -380,7 +411,7 @@ async function main() {
     )
     console.log("4. [PASS] Admin pending registrations list, RBAC enforcement, and directory isolation verified")
 
-    // 5. Admin Approves Customer A -> Silver membership active + auto access without re-login + birthday benefit
+    // 5. Admin Approves Customer A -> Silver membership active + 1st REGISTRATION_APPROVAL badge + auto access
     const approveRes = await fetch(
       `${BASE_URL}/api/admin/registrations/${custAId}`,
       {
@@ -397,12 +428,75 @@ async function main() {
     assert(
       approveData.registration.approvalStatus === "APPROVED" &&
         approveData.registration.membershipTier === "silver" &&
-        approveData.registration.membershipCode?.startsWith("VST-"),
-      `Approved payload unexpected: ${JSON.stringify(approveData)}`
+        approveData.registration.membershipCode?.startsWith("VST-") &&
+        approveData.registration.currentStamps === 1,
+      `Approved payload unexpected (expected Silver + 1st badge): ${JSON.stringify(approveData)}`
     )
 
-    // Duplicate approve/reject prevented (409)
-    const dupApproveRes = await fetch(
+    // Assert exact DB records: 1 REGISTRATION_APPROVAL badge, 1-yr expiry, NO fake bill/payment/redemption
+    const [custAApprovalStamps, custABills, custAMembership, custAProfileRow] =
+      await Promise.all([
+        db
+          .select()
+          .from(stampTransactions)
+          .where(eq(stampTransactions.customerId, custAId)),
+        db
+          .select()
+          .from(storeBills)
+          .where(eq(storeBills.customerId, custAId)),
+        db
+          .select()
+          .from(loyaltyMemberships)
+          .where(eq(loyaltyMemberships.customerId, custAId)),
+        db
+          .select()
+          .from(customerProfiles)
+          .where(eq(customerProfiles.id, custAId)),
+      ])
+
+    assert(
+      custAApprovalStamps.length === 1 &&
+        custAApprovalStamps[0].source === "REGISTRATION_APPROVAL" &&
+        custAApprovalStamps[0].stampsIssued === 1 &&
+        custAApprovalStamps[0].previousStamps === 0 &&
+        custAApprovalStamps[0].newStamps === 1 &&
+        custAApprovalStamps[0].purchaseAmountInr === null &&
+        custAApprovalStamps[0].invoiceNumber === null &&
+        custAApprovalStamps[0].expiryDate ===
+          addCalendarYearsIso(
+            toStoreCalendarDateIso(custAProfileRow[0].approvedAt!, DEFAULT_STORE_TIMEZONE)
+          ) &&
+        Math.abs(
+          new Date(custAApprovalStamps[0].issuedAt).getTime() -
+            new Date(custAProfileRow[0].approvedAt!).getTime()
+        ) <= 1000,
+      `Approval badge DB fields mismatch: ${JSON.stringify(custAApprovalStamps[0])}`
+    )
+    assert(
+      custABills.length === 0,
+      `Approval badge must NOT create any fake store_bills row (found ${custABills.length})`
+    )
+    assert(
+      custAMembership[0]?.currentStamps === 1 &&
+        custAMembership[0]?.lifetimeStampsEarned === 1,
+      `Membership badge counters must equal 1: ${JSON.stringify(custAMembership[0])}`
+    )
+
+    // Repeated approve/reject prevented via API (409) AND DB unique partial index blocks duplicate REGISTRATION_APPROVAL badge
+    const dupApproveApiRes = await fetch(
+      `${BASE_URL}/api/admin/registrations/${custAId}`,
+      {
+        method: "PATCH",
+        headers: adminUser.headers,
+        body: JSON.stringify({ decision: "approve" }),
+      }
+    )
+    assert(
+      dupApproveApiRes.status === 409,
+      `Repeated approve must fail 409, got ${dupApproveApiRes.status}`
+    )
+
+    const dupApproveRejectRes = await fetch(
       `${BASE_URL}/api/admin/registrations/${custAId}`,
       {
         method: "PATCH",
@@ -411,8 +505,44 @@ async function main() {
       }
     )
     assert(
-      dupApproveRes.status === 409,
-      `Duplicate review must fail 409, got ${dupApproveRes.status}`
+      dupApproveRejectRes.status === 409,
+      `Duplicate review must fail 409, got ${dupApproveRejectRes.status}`
+    )
+
+    let duplicateDbBlocked = false
+    try {
+      await db.insert(stampTransactions).values({
+        transactionCode: `DUP-REG-${suffix}`,
+        customerId: custAId,
+        membershipId: custAMembership[0].id,
+        membershipCodeSnapshot: custAMembership[0].membershipCode,
+        customerNameSnapshot: custAProfileRow[0].fullName,
+        cycleNumber: 1,
+        stampsIssued: 1,
+        previousStamps: 1,
+        newStamps: 2,
+        stampsThresholdSnapshot: 8,
+        source: "REGISTRATION_APPROVAL",
+        status: "completed",
+        staffNameSnapshot: "Duplicate Check",
+        staffRoleSnapshot: "admin",
+      })
+    } catch {
+      duplicateDbBlocked = true
+    }
+    assert(
+      duplicateDbBlocked,
+      "DB unique partial index must reject a second REGISTRATION_APPROVAL badge per customer"
+    )
+
+    // Verify existing pre-approved customer created earlier did NOT receive any approval badge
+    const preExistingStamps = await db
+      .select()
+      .from(stampTransactions)
+      .where(eq(stampTransactions.customerId, adminCreatedCust.customer.id))
+    assert(
+      preExistingStamps.length === 0,
+      "Pre-existing approved customer must not receive a retroactive first badge"
     )
 
     // Polling registration-status using SAME session (no re-login!) detects APPROVED
@@ -448,7 +578,7 @@ async function main() {
       `Approved customer accessing /customer/home must succeed 200, got ${homeRes.status}`
     )
 
-    // /api/customer/wallet returns Silver card + active birthday benefit for today's birthday
+    // /api/customer/wallet shows 1st badge filled, 7 remaining, Silver card & active birthday benefit
     const walletRes = await fetch(`${BASE_URL}/api/customer/wallet`, {
       headers: custAHeaders,
     })
@@ -459,14 +589,142 @@ async function main() {
     const walletData = await walletRes.json()
     assert(
       walletData.loyaltyCard?.tier === "Silver" &&
+        walletData.loyaltyCard?.stampsCollected === 1 &&
+        walletData.loyaltyCard?.remainingStamps === 7 &&
+        walletData.loyaltyCard?.stamps?.[0]?.earned === true &&
+        walletData.loyaltyCard?.stamps?.[0]?.source === "REGISTRATION_APPROVAL" &&
+        !walletData.loyaltyCard?.stamps?.[0]?.billSummary &&
+        walletData.loyaltyCard?.stamps?.[1]?.earned === false &&
         walletData.birthdayBenefit?.tier === "silver" &&
         walletData.birthdayBenefit?.isEligibleNow === true &&
         walletData.birthdayBenefit?.benefitCapInr === 300,
-      `Approved customer Silver & Birthday verification failed: ${JSON.stringify({ loyaltyCard: walletData.loyaltyCard, birthdayBenefit: walletData.birthdayBenefit })}`
+      `Approved customer 1st badge, Silver & Birthday verification failed: ${JSON.stringify({ loyaltyCard: walletData.loyaltyCard, birthdayBenefit: walletData.birthdayBenefit })}`
     )
-    console.log("5. [PASS] Admin Approve activates Silver membership, preserves birthday benefit, and auto-unlocks session without re-login")
+    console.log(
+      "5. [PASS] Admin Approve fills 1st REGISTRATION_APPROVAL badge (no fake bill, idempotent, 1-yr expiry) & preserves existing customers"
+    )
 
-    // 6. Admin Reject Flow (Customer B)
+    // 6. Next eligible QR scan awards 2nd badge -> 4 more purchases reach 5 badges (Gold eligible), +2 = 7 (Platinum eligible) -> 1-yr expiry deducts it
+    const scanBillRes = await fetch(`${BASE_URL}/api/admin/billing`, {
+      method: "POST",
+      headers: staffUser.headers,
+      body: JSON.stringify({
+        customerId: approveData.registration.membershipCode,
+        manualBillNumber: `MNH-REG2-${suffix}-1`,
+        regularItemsAmountInr: 1500,
+        offerItemsAmountInr: 0,
+        manharOfferDiscountInr: 100,
+        source: "qr_scan",
+        bypassDuplicateCooldown: true,
+      }),
+    })
+    const scanBillData = await scanBillRes.json()
+    assert(
+      scanBillRes.status === 201 &&
+        scanBillData.badgeEarned === true &&
+        scanBillData.currentStamps === 2 &&
+        scanBillData.bill?.manharMemberDiscountInr === 0 &&
+        scanBillData.isFirstSilverPurchaseDiscountExcludedNext === false,
+      `Next qualifying QR scan must award 2nd badge & keep 1st-purchase Silver rule: ${JSON.stringify(scanBillData)}`
+    )
+
+    // Purchases 2..4 earn badges 3..5 (total 5 active = 1 approval + 4 purchases -> unlocks Gold at 5!)
+    for (let pos = 3; pos <= 5; pos += 1) {
+      const bRes = await fetch(`${BASE_URL}/api/admin/billing`, {
+        method: "POST",
+        headers: staffUser.headers,
+        body: JSON.stringify({
+          customerId: custAId,
+          manualBillNumber: `MNH-REG2-${suffix}-${pos}`,
+          regularItemsAmountInr: 1200,
+          offerItemsAmountInr: 0,
+          source: "qr_scan",
+          bypassDuplicateCooldown: true,
+        }),
+      })
+      const bData = await bRes.json()
+      assert(
+        bRes.status === 201 && bData.currentStamps === pos,
+        `Purchase earning badge #${pos} failed: ${JSON.stringify(bData)}`
+      )
+    }
+
+    const upgAt5Res = await fetch(`${BASE_URL}/api/customer/upgrades`, {
+      headers: custAHeaders,
+    })
+    const upgAt5 = await upgAt5Res.json()
+    const goldAt5Opt = upgAt5.availableUpgrades.find(
+      (o: { tierCode: string }) => o.tierCode === "gold"
+    )
+    const platAt5Opt = upgAt5.availableUpgrades.find(
+      (o: { tierCode: string }) => o.tierCode === "platinum"
+    )
+    assert(
+      upgAt5.activeQualifyingBadges === 5 &&
+        goldAt5Opt?.isEligible === true &&
+        platAt5Opt?.isEligible === false,
+      `1 approval + 4 purchases must equal 5 active badges (Gold eligible, Platinum locked): ${JSON.stringify(upgAt5)}`
+    )
+
+    // Earn badges 6 & 7 -> 7 active badges -> Platinum unlocked!
+    for (let pos = 6; pos <= 7; pos += 1) {
+      const bRes = await fetch(`${BASE_URL}/api/admin/billing`, {
+        method: "POST",
+        headers: staffUser.headers,
+        body: JSON.stringify({
+          customerId: custAId,
+          manualBillNumber: `MNH-REG2-${suffix}-${pos}`,
+          regularItemsAmountInr: 1200,
+          offerItemsAmountInr: 0,
+          source: "qr_scan",
+          bypassDuplicateCooldown: true,
+        }),
+      })
+      const bData = await bRes.json()
+      assert(
+        bRes.status === 201 && bData.currentStamps === pos,
+        `Purchase earning badge #${pos} failed: ${JSON.stringify(bData)}`
+      )
+    }
+    const upgAt7Res = await fetch(`${BASE_URL}/api/customer/upgrades`, {
+      headers: custAHeaders,
+    })
+    const upgAt7 = await upgAt7Res.json()
+    const platAt7Opt = upgAt7.availableUpgrades.find(
+      (o: { tierCode: string }) => o.tierCode === "platinum"
+    )
+    assert(
+      upgAt7.activeQualifyingBadges === 7 && platAt7Opt?.isEligible === true,
+      `1 approval + 6 purchases must equal 7 active badges (Platinum eligible): ${JSON.stringify(upgAt7)}`
+    )
+
+    // Expire ONLY the REGISTRATION_APPROVAL badge (>1 year ago) -> drops 7 -> 6 active, Platinum re-locked!
+    const twoYearsAgo = new Date()
+    twoYearsAgo.setUTCFullYear(twoYearsAgo.getUTCFullYear() - 2)
+    await db
+      .update(stampTransactions)
+      .set({
+        issuedAt: twoYearsAgo,
+        expiryDate: addCalendarYearsIso(
+          toStoreCalendarDateIso(twoYearsAgo, DEFAULT_STORE_TIMEZONE)
+        ),
+      })
+      .where(eq(stampTransactions.id, custAApprovalStamps[0].id))
+
+    const walletAfterApprovalExp = await (
+      await fetch(`${BASE_URL}/api/customer/wallet`, { headers: custAHeaders })
+    ).json()
+    assert(
+      walletAfterApprovalExp.loyaltyCard?.stampsCollected === 6 &&
+        walletAfterApprovalExp.loyaltyCard?.expiredStampsCount === 1 &&
+        walletAfterApprovalExp.upgradeEligibility?.activeQualifyingBadges === 6,
+      `Expired approval badge must deduct from active progress & upgrade count: ${JSON.stringify(walletAfterApprovalExp.loyaltyCard)}`
+    )
+    console.log(
+      "6. [PASS] Sequential QR badges (2..7), Gold(5)/Platinum(7) upgrade eligibility, & 1-yr expiry of approval badge verified"
+    )
+
+    // 7. Admin Reject Flow (Customer B) -> 0 badges ever created
     const signupBRes = await fetch(`${BASE_URL}/api/auth/customer/signup`, {
       method: "POST",
       headers: { "Content-Type": "application/json", Origin: BASE_URL },
@@ -561,7 +819,17 @@ async function main() {
         ),
       "Rejected customer must be redirected away from /customer/home"
     )
-    console.log("6. [PASS] Admin Reject permanently blocks customer dashboard/API access & preserves audit record")
+    const rejectedStamps = await db
+      .select()
+      .from(stampTransactions)
+      .where(eq(stampTransactions.customerId, custBId))
+    assert(
+      rejectedStamps.length === 0,
+      `Rejected customer must NEVER receive a badge (found ${rejectedStamps.length})`
+    )
+    console.log(
+      "7. [PASS] Admin Reject grants 0 badges, permanently blocks customer dashboard/API access, & preserves audit record"
+    )
 
     console.log(
       "\nALL CUSTOMER REGISTRATION APPROVAL WORKFLOW CHECKS PASSED!"

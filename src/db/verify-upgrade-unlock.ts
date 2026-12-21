@@ -447,7 +447,7 @@ async function main() {
         id: custId,
         code: approveData.registration.membershipCode as string,
         tier: approveData.registration.membershipTier as string,
-        currentStamps: 0,
+        currentStamps: approveData.registration.currentStamps as number,
         cookie,
         headers: {
           "Content-Type": "application/json",
@@ -500,8 +500,8 @@ async function main() {
       "1996-08-21"
     )
     assert(
-      silverCust.tier === "silver" && silverCust.currentStamps === 0,
-      "Newly registered customer must default to Silver with 0 badges"
+      silverCust.tier === "silver" && silverCust.currentStamps === 1,
+      "Newly approved customer must default to Silver with 1st registration-approval badge"
     )
 
     // Validate QR endpoint reports first Silver purchase exclusion before 1st qualifying purchase
@@ -533,6 +533,7 @@ async function main() {
     )
 
     // First Qualifying Silver Purchase (Regular ₹6,500 + Offer ₹3,000, MANHAR Discount ₹650, Offer Discount ₹300)
+    // Earns 2nd loyalty badge (after 1st welcome registration-approval badge)
     const firstQualSilver = await billCustomer({
       customerId: silverCust.code,
       regularItemsAmountInr: 6500,
@@ -542,7 +543,7 @@ async function main() {
     })
     assert(
       firstQualSilver.badgeEarned === true &&
-        firstQualSilver.currentStamps === 1 &&
+        firstQualSilver.currentStamps === 2 &&
         firstQualSilver.bill.manharOfferDiscountInr === 650 &&
         firstQualSilver.bill.offerItemDiscountInr === 300 &&
         firstQualSilver.bill.membershipBenefitSharePercent === 0 &&
@@ -577,7 +578,7 @@ async function main() {
     })
     assert(
       secondQualSilver.badgeEarned === true &&
-        secondQualSilver.currentStamps === 2 &&
+        secondQualSilver.currentStamps === 3 &&
         secondQualSilver.bill.membershipBenefitSharePercent === 50 &&
         secondQualSilver.bill.manharMemberDiscountInr === 325 &&
         secondQualSilver.bill.totalSavedInr === 1275 &&
@@ -667,8 +668,7 @@ async function main() {
       )
     }
 
-    // silverCust currently has 2 active qualifying badges; earn badges 3 and 4
-    await billCustomer({ customerId: silverCust.code, regularItemsAmountInr: 1200 })
+    // silverCust currently has 3 active badges (1st approval + 2 purchases); earn badge #4
     await billCustomer({ customerId: silverCust.code, regularItemsAmountInr: 1200 })
     // Exchange purchase at 4 badges must NOT count as badge #5
     await billCustomer({
@@ -818,12 +818,13 @@ async function main() {
     // =========================================================================
     // 7. Silver at 5 Badges Can Upgrade to Gold + 9th Reward Purchase Excluded
     // =========================================================================
+    // cycleSilver starts with 1st approval badge; purchases 2..5 reach 5 active badges
     const cycleSilver = await registerCustomer(
       "Silver 5-Gold & 9th QA",
       ninthCyclePhone,
       "1994-11-05"
     )
-    for (let i = 1; i <= 5; i += 1) {
+    for (let i = 2; i <= 5; i += 1) {
       await billCustomer({
         customerId: cycleSilver.code,
         regularItemsAmountInr: 1200,

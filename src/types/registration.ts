@@ -21,6 +21,7 @@ export interface CustomerRegistrationRequestDto {
   rejectionReason: string | null
   membershipCode: string | null
   membershipTier: "silver" | "gold" | "platinum" | "royal" | null
+  currentStamps: number
 }
 
 export interface AdminRegistrationsPayload {

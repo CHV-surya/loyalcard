@@ -1,0 +1,1 @@
+ALTER TYPE "public"."stamp_source" ADD VALUE 'REGISTRATION_APPROVAL';

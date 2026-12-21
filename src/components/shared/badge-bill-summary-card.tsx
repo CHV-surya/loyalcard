@@ -7,19 +7,25 @@ import type { BadgeBillSummary } from "@/types/loyalty"
 
 interface BadgeBillSummaryCardProps {
   bill: BadgeBillSummary | null | undefined
+  badgeSource?: string
 }
 
 /**
  * Compact, mobile-friendly MANHAR Bill Summary displaying the exact persisted
  * counter bill associated with a badge. Never invents or fabricates missing values.
  */
-export function BadgeBillSummaryCard({ bill }: BadgeBillSummaryCardProps) {
+export function BadgeBillSummaryCard({
+  bill,
+  badgeSource,
+}: BadgeBillSummaryCardProps) {
   if (!bill) {
     return (
       <div className="flex items-start gap-2.5 rounded-xl border border-[#E5DFCF] bg-[#FDFBF7] p-3.5 text-xs text-[#5B6662]">
         <ReceiptText className="mt-0.5 size-4 shrink-0 text-[#063D2E]" />
         <p className="leading-relaxed">
-          No counter bill record is linked to this historical badge.
+          {badgeSource === "REGISTRATION_APPROVAL"
+            ? "Awarded automatically as your 1st loyalty badge when MANHAR Admin approved your registration. No purchase bill or payment is linked to this approval badge."
+            : "No counter bill record is linked to this historical badge."}
         </p>
       </div>
     )

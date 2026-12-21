@@ -120,6 +120,20 @@
       "when": 1797669225316,
       "tag": "0016_spicy_spencer_smythe",
       "breakpoints": true
+    },
+    {
+      "idx": 17,
+      "version": "7",
+      "when": 1797828733750,
+      "tag": "0017_wandering_wendell_rand",
+      "breakpoints": true
+    },
+    {
+      "idx": 18,
+      "version": "7",
+      "when": 1797828748377,
+      "tag": "0018_powerful_james_howlett",
+      "breakpoints": true
     }
   ]
 }

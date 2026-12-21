@@ -20,6 +20,7 @@ export interface BadgeBillSummary {
 export interface LoyaltyStamp {
   position: number
   earned: boolean
+  source?: string
   stampTransactionId?: string
   date?: string
   earnedDateIso?: string // YYYY-MM-DD

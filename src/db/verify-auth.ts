@@ -43,9 +43,7 @@ async function main() {
   const suffix = `${Date.now()}`.slice(-6)
   const adminEmail = `phase8b.admin.${suffix}@vastraatelier.in`
   const staffEmail = `phase8b.staff.${suffix}@vastraatelier.in`
-  const custAEmail = `phase8b.custa.${suffix}@example.com`
   const custAPhone = `+91 9010${suffix}`
-  const custBEmail = `phase8b.custb.${suffix}@example.com`
   const custBPhone = `+91 9020${suffix}`
   const escEmail = `phase8b.esc.${suffix}@example.com`
   const strongPass = "VastraTest99!"
@@ -64,6 +62,7 @@ async function main() {
     roles,
     sessions,
     staffProfiles,
+    stampTransactions,
     users,
   } = await import("./schema")
   const { auth } = await import("../lib/auth")
@@ -74,6 +73,11 @@ async function main() {
   async function cleanup() {
     console.log("\nCleaning up Phase 8B test records from Neon PostgreSQL...")
     if (createdCustomerProfileIds.length > 0) {
+      await db
+        .delete(stampTransactions)
+        .where(
+          inArray(stampTransactions.customerId, createdCustomerProfileIds)
+        )
       await db
         .delete(customerNotifications)
         .where(

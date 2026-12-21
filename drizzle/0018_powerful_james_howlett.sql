@@ -1,0 +1,1 @@
+CREATE UNIQUE INDEX "stamp_transactions_reg_approval_customer_uidx" ON "stamp_transactions" USING btree ("customer_id") WHERE "stamp_transactions"."source" = 'REGISTRATION_APPROVAL';

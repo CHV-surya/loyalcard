@@ -446,8 +446,8 @@ async function main() {
     }
 
     // =========================================================================
-    // 4. Customer A Earns 7 Badges (Bill #1 has full category/discount values);
-    //    Customer B Earns 1 Badge (Anti-IDOR isolation check)
+    // 4. Customer A Starts With 1st Approval Badge; Earns Purchase Badges #2..7 (Bill A1 on Badge #2);
+    //    Customer B Earns Bill B1 on Badge #2 (Anti-IDOR isolation check)
     // =========================================================================
     const billA1 = await postBill({
       customerId: custA.id,
@@ -458,13 +458,15 @@ async function main() {
       bypassDuplicateCooldown: true,
     })
     assert(
-      billA1.status === 201 && billA1.data.badgeEarned === true,
+      billA1.status === 201 &&
+        billA1.data.badgeEarned === true &&
+        billA1.data.currentStamps === 2,
       `Bill A1 failed: ${JSON.stringify(billA1)}`
     )
     const billA1Code = (billA1.data.bill.manualBillNumber ||
       billA1.data.bill.billCode) as string
 
-    for (let i = 2; i <= 7; i += 1) {
+    for (let i = 3; i <= 7; i += 1) {
       const b = await postBill({
         customerId: custA.id,
         regularItemsAmountInr: 1200 + i * 100,
@@ -490,7 +492,7 @@ async function main() {
     assert(billB1.status === 201 && billB1.data.badgeEarned === true, "Bill B1 failed")
     const billB1Code = billB1.data.bill.billCode as string
 
-    // Inspect Customer A wallet: exact 10-field bill summary on Badge #1, no bill on unearned #8, zero leak of Cust B
+    // Inspect Customer A wallet: Badge #1 is registration-approval (no fake bill), exact 10-field bill summary on Badge #2, no bill on unearned #8, zero leak of Cust B
     const walletA7 = await (
       await fetch(`${BASE_URL}/api/customer/wallet`, {
         headers: { Cookie: custA.cookie },
@@ -498,27 +500,31 @@ async function main() {
     ).json()
     const slot1 = walletA7.loyaltyCard.stamps[0]
     const slot2 = walletA7.loyaltyCard.stamps[1]
+    const slot3 = walletA7.loyaltyCard.stamps[2]
     const slot8 = walletA7.loyaltyCard.stamps[7]
     assert(
       walletA7.loyaltyCard.stampsCollected === 7 &&
         walletA7.loyaltyCard.expiredStampsCount === 0 &&
         slot1.earned === true &&
-        slot1.isExpired === false &&
-        slot1.earnedDateIso &&
-        slot1.expiryDateIso === addCalendarYearsIso(slot1.earnedDateIso) &&
-        slot1.billSummary?.billCode === billA1Code &&
-        slot1.billSummary?.regularItemsAmountInr === 6000 &&
-        slot1.billSummary?.manharOfferDiscountInr === 650 &&
-        slot1.billSummary?.offerItemsAmountInr === 3000 &&
-        slot1.billSummary?.offerItemDiscountInr === 900 &&
-        slot1.billSummary?.membershipDiscountInr === 0 &&
-        slot1.billSummary?.totalBillInr === 9000 &&
-        slot1.billSummary?.totalSavedInr === 1550 &&
-        slot1.billSummary?.finalPayableAmountInr === 7450 &&
-        slot2.billSummary?.manharOfferDiscountInr === 100 &&
-        slot2.billSummary?.membershipDiscountInr === 50 &&
-        slot2.billSummary?.totalSavedInr === 150,
-      `Active Badge #1/#2 exact Bill Summary mismatch: ${JSON.stringify({ slot1, slot2 })}`
+        slot1.source === "REGISTRATION_APPROVAL" &&
+        !slot1.billSummary &&
+        slot2.earned === true &&
+        slot2.isExpired === false &&
+        slot2.earnedDateIso &&
+        slot2.expiryDateIso === addCalendarYearsIso(slot2.earnedDateIso) &&
+        slot2.billSummary?.billCode === billA1Code &&
+        slot2.billSummary?.regularItemsAmountInr === 6000 &&
+        slot2.billSummary?.manharOfferDiscountInr === 650 &&
+        slot2.billSummary?.offerItemsAmountInr === 3000 &&
+        slot2.billSummary?.offerItemDiscountInr === 900 &&
+        slot2.billSummary?.membershipDiscountInr === 0 &&
+        slot2.billSummary?.totalBillInr === 9000 &&
+        slot2.billSummary?.totalSavedInr === 1550 &&
+        slot2.billSummary?.finalPayableAmountInr === 7450 &&
+        slot3.billSummary?.manharOfferDiscountInr === 100 &&
+        slot3.billSummary?.membershipDiscountInr === 50 &&
+        slot3.billSummary?.totalSavedInr === 150,
+      `Active Badge #1/#2/#3 exact Bill Summary mismatch: ${JSON.stringify({ slot1, slot2, slot3 })}`
     )
     assert(
       slot8.earned === false && !slot8.billSummary,
@@ -534,7 +540,7 @@ async function main() {
     )
 
     // =========================================================================
-    // 5. Individual Expiry in Neon: Expire Badge #1 (7 -> 6/8), then Badge #2 (6 -> 5/8)
+    // 5. Individual Expiry in Neon: Expire Badge #2 (billA1: 7 -> 6/8), then Badge #3 (6 -> 5/8)
     // =========================================================================
     const aStamps = await db
       .select()
@@ -545,13 +551,13 @@ async function main() {
     )
     assert(aStamps.length === 7, `Expected 7 stamps for Cust A, got ${aStamps.length}`)
 
-    // Expire Badge #1 (earned 14 months ago -> expired 2 months ago; Badges #2..7 stay active today)
+    // Expire Badge #2 (billA1, earned 14 months ago -> expired 2 months ago; remaining 6 stay active today)
     const fourteenMonthsAgo = new Date(Date.now() - 425 * 86_400_000)
     const badge1ExpiredIso = computeBadgeExpiryDateIso(fourteenMonthsAgo)
     await db
       .update(stampTransactions)
       .set({ issuedAt: fourteenMonthsAgo, expiryDate: badge1ExpiredIso })
-      .where(eq(stampTransactions.id, aStamps[0].id))
+      .where(eq(stampTransactions.id, aStamps[1].id))
 
     const walletA6 = await (
       await fetch(`${BASE_URL}/api/customer/wallet`, {
@@ -595,7 +601,7 @@ async function main() {
         expiryDateIso?: string
         billSummary?: { billCode: string } | null
       }>
-    ).find((h) => h.id === aStamps[0].id)
+    ).find((h) => h.id === aStamps[1].id)
     assert(
       adminProfile6.customer.currentStamps === 6 &&
         adminProfile6.customer.expiredStampsCount === 1 &&
@@ -605,7 +611,7 @@ async function main() {
       `Admin customer profile badge expiry inspection mismatch: ${JSON.stringify(expiredHistoryRow)}`
     )
 
-    // Expire Badge #2 as well -> active progress drops 6 -> 5/8 while Badges #3..7 remain active
+    // Expire Badge #3 as well -> active progress drops 6 -> 5/8 while remaining 5 stay active
     const thirteenMonthsAgo = new Date(Date.now() - 395 * 86_400_000)
     await db
       .update(stampTransactions)
@@ -613,7 +619,7 @@ async function main() {
         issuedAt: thirteenMonthsAgo,
         expiryDate: computeBadgeExpiryDateIso(thirteenMonthsAgo),
       })
-      .where(eq(stampTransactions.id, aStamps[1].id))
+      .where(eq(stampTransactions.id, aStamps[2].id))
 
     const walletA5 = await (
       await fetch(`${BASE_URL}/api/customer/wallet`, {
@@ -649,14 +655,14 @@ async function main() {
       )
     }
 
-    // Now expire 1 of those 8 active badges (aStamps[2]) BEFORE 9th-purchase redemption!
+    // Now expire 1 of those 8 active badges (aStamps[3]) BEFORE 9th-purchase redemption!
     await db
       .update(stampTransactions)
       .set({
         issuedAt: thirteenMonthsAgo,
         expiryDate: computeBadgeExpiryDateIso(thirteenMonthsAgo),
       })
-      .where(eq(stampTransactions.id, aStamps[2].id))
+      .where(eq(stampTransactions.id, aStamps[3].id))
 
     // Server MUST reject 9th-purchase reward with 409 because active badges dropped from 8 -> 7!
     const blockedNinth = await postBill({
@@ -719,7 +725,7 @@ async function main() {
     assert(
       finalStamps.length === 11 &&
         finalRedemptions.length === 1 &&
-        finalBills.length === 12,
+        finalBills.length === 11,
       `Historical audit trail preservation mismatch: stamps=${finalStamps.length}, redemptions=${finalRedemptions.length}, bills=${finalBills.length}`
     )
     console.log(

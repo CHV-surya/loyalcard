@@ -37,6 +37,7 @@ export interface PurchaseRecord {
 export interface StampTransaction {
   id: string
   date: string
+  source?: string
   earnedDateIso?: string
   expiryDateIso?: string
   isExpired?: boolean

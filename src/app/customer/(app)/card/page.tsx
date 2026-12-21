@@ -384,7 +384,10 @@ export default function CustomerCardPage() {
             )}
 
             {/* Actual Persisted Bill Summary (All 10 Fields) */}
-            <BadgeBillSummaryCard bill={selectedStamp.billSummary} />
+            <BadgeBillSummaryCard
+              bill={selectedStamp.billSummary}
+              badgeSource={selectedStamp.source}
+            />
           </div>
         )}
       </VastraModal>

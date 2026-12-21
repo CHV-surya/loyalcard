@@ -8,9 +8,14 @@ import {
   loyaltyMemberships,
   membershipTierAssignments,
   notificationPreferences,
+  stampTransactions,
+  storeSettings,
 } from "@/db/schema"
+import { computeBadgeExpiryDateIso } from "@/lib/badge-expiry"
+import { DEFAULT_STORE_TIMEZONE } from "@/lib/manhar-benefits"
 import { DEFAULT_MEMBERSHIP_TIER_CONFIGS } from "@/lib/membership-rules"
 import { generateNextMembershipCode } from "@/lib/server-auth-helpers"
+import { buildTransactionCode } from "@/server/services/loyalty-transaction.service"
 import { ensureMembershipTierDefaults } from "@/server/services/membership.service"
 import { pushNotificationService } from "@/server/services/push-notification.service"
 import type {
@@ -55,6 +60,7 @@ function mapProfileToDto(
     rejectionReason: row.rejectionReason ?? null,
     membershipCode: membership?.membershipCode ?? null,
     membershipTier: membership?.tier ?? null,
+    currentStamps: membership?.currentStamps ?? 0,
   }
 }
 
@@ -189,9 +195,19 @@ export const registrationApprovalService = {
       const now = new Date()
 
       if (params.decision === "approve") {
-        const tierMap = await ensureMembershipTierDefaults(tx)
+        const [tierMap, settingsRows] = await Promise.all([
+          ensureMembershipTierDefaults(tx),
+          tx
+            .select({ storeTimezone: storeSettings.storeTimezone })
+            .from(storeSettings)
+            .where(eq(storeSettings.storeKey, "vastra_flagship"))
+            .limit(1),
+        ])
         const silverConfig =
           tierMap.get("silver") ?? DEFAULT_MEMBERSHIP_TIER_CONFIGS.silver
+        const storeTimezone =
+          settingsRows[0]?.storeTimezone || DEFAULT_STORE_TIMEZONE
+        const badgeExpiryDateIso = computeBadgeExpiryDateIso(now, storeTimezone)
 
         const [updatedProfile] = await tx
           .update(customerProfiles)
@@ -279,6 +295,57 @@ export const registrationApprovalService = {
           assignedAt: now,
         })
 
+        // Award the 1st loyalty badge automatically upon Admin approval
+        // (idempotent via unique idempotencyKey + DB partial unique index on source='REGISTRATION_APPROVAL').
+        // Does NOT create any fake bill, purchase transaction, or payment record.
+        const [insertedFirstBadge] = await tx
+          .insert(stampTransactions)
+          .values({
+            transactionCode: buildTransactionCode(),
+            customerId: profile.id,
+            membershipId: activeMembership.id,
+            membershipCodeSnapshot: activeMembership.membershipCode,
+            customerNameSnapshot: updatedProfile.fullName,
+            cycleNumber: activeMembership.currentCycleNumber,
+            stampsIssued: 1,
+            previousStamps: 0,
+            newStamps: 1,
+            stampsThresholdSnapshot: silverConfig.badgesRequired,
+            membershipTierSnapshot: "silver",
+            qualifyingThresholdSnapshotInr:
+              silverConfig.minQualifyingPurchaseInr.toFixed(2),
+            source: "REGISTRATION_APPROVAL",
+            status: "completed",
+            staffUserId: params.adminUserId,
+            staffNameSnapshot: params.adminName,
+            staffRoleSnapshot: "admin",
+            purchaseAmountInr: null,
+            purchaseNote: "Welcome 1st Badge · Registration Approved",
+            invoiceNumber: null,
+            rewardUnlockedTitleSnapshot: null,
+            idempotencyKey: `reg-approval-badge:${profile.id}`,
+            issuedAt: now,
+            expiryDate: badgeExpiryDateIso,
+          })
+          .onConflictDoNothing()
+          .returning()
+
+        if (insertedFirstBadge) {
+          const [refreshedMembership] = await tx
+            .update(loyaltyMemberships)
+            .set({
+              currentStamps: 1,
+              lifetimeStampsEarned: sql`${loyaltyMemberships.lifetimeStampsEarned} + 1`,
+              lastQualifyingActivityAt: now,
+              updatedAt: now,
+            })
+            .where(eq(loyaltyMemberships.id, activeMembership.id))
+            .returning()
+          if (refreshedMembership) {
+            activeMembership = refreshedMembership
+          }
+        }
+
         const [prefs] = await tx
           .select()
           .from(notificationPreferences)
@@ -294,8 +361,8 @@ export const registrationApprovalService = {
               category: "loyalty_updates",
               categoryLabel: "Registration Approved",
               title: "Welcome to MANHAR Shopping Mall!",
-              preview: `Your customer registration is approved and your Silver Membership (${activeMembership.membershipCode}) is now active.`,
-              details: `Your MANHAR Shopping Mall customer registration has been approved by our team. Your Silver Membership (${activeMembership.membershipCode}) is active — start collecting badges on qualifying purchases of ₹${silverConfig.minQualifyingPurchaseInr.toLocaleString("en-IN")} or more!`,
+              preview: `Your customer registration is approved, Silver Membership (${activeMembership.membershipCode}) is active, and your 1st loyalty badge (1/${silverConfig.badgesRequired}) has been credited!`,
+              details: `Your MANHAR Shopping Mall customer registration has been approved by our team. Your Silver Membership (${activeMembership.membershipCode}) is active and your 1st welcome loyalty badge (1/${silverConfig.badgesRequired}) is filled! Earn your remaining ${Math.max(0, silverConfig.badgesRequired - 1)} badges on qualifying purchases of ₹${silverConfig.minQualifyingPurchaseInr.toLocaleString("en-IN")} or more.`,
               actionLabel: "Open Loyalty Card",
               actionHref: "/customer/card",
               isRead: false,

@@ -58,6 +58,7 @@ export const stampSourceEnum = pgEnum("stamp_source", [
   "manual_lookup",
   "birthday_bonus",
   "adjustment",
+  "REGISTRATION_APPROVAL",
 ])
 
 export const rewardCategoryEnum = pgEnum("reward_category", [

@@ -1094,7 +1094,10 @@ export function CustomerProfileView({ customerId }: CustomerProfileViewProps) {
                 the customer&apos;s active 8-badge reward progress.
               </div>
             )}
-            <BadgeBillSummaryCard bill={inspectedBadge.billSummary} />
+            <BadgeBillSummaryCard
+              bill={inspectedBadge.billSummary}
+              badgeSource={inspectedBadge.source}
+            />
           </div>
         )}
       </VastraModal>

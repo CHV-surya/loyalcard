@@ -251,6 +251,7 @@ export async function GET(request: Request) {
           return {
             position,
             earned: true,
+            source: activeEntry.item.source,
             stampTransactionId: activeEntry.item.id,
             date: formatStampShortDate(activeEntry.earnedDateIso),
             earnedDateIso: activeEntry.earnedDateIso,
@@ -284,6 +285,7 @@ export async function GET(request: Request) {
         return {
           position: idx + 1,
           earned: true,
+          source: entry.item.source,
           stampTransactionId: entry.item.id,
           date: formatStampShortDate(entry.earnedDateIso),
           earnedDateIso: entry.earnedDateIso,
@@ -446,9 +448,12 @@ export async function GET(request: Request) {
       }
     })
 
+    const purchaseOrVisitStamps = stamps.filter(
+      (s) => s.source !== "REGISTRATION_APPROVAL"
+    )
     const visits: CustomerVisit[] =
-      stamps.length > 0
-        ? stamps.map((s) => ({
+      purchaseOrVisitStamps.length > 0
+        ? purchaseOrVisitStamps.map((s) => ({
             id: s.id,
             date: formatIsoDate(toIsoDate(s.issuedAt)),
             invoiceNumber: s.invoiceNumber ?? undefined,
