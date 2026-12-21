@@ -660,7 +660,7 @@ export function mapRedemptionToDto(
     voucherCode: row.voucherCodeSnapshot,
     rewardId: row.rewardId,
     rewardName: row.rewardNameSnapshot,
-    customerId: row.customerId,
+    customerId: row.customerId ?? "",
     membershipId: row.membershipCodeSnapshot,
     customerName: row.customerNameSnapshot,
     stampsUsed: row.stampsUsedSnapshot,

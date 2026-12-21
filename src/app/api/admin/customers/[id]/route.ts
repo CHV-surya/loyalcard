@@ -8,10 +8,8 @@ import {
   membershipTierAssignments,
   rewardRedemptions,
   rewardVouchers,
-  sessions,
   stampTransactions,
   storeBills,
-  users,
 } from "@/db/schema"
 import { requireApiRoles } from "@/lib/server-auth"
 import { normalizePhone } from "@/lib/server-auth-helpers"
@@ -26,6 +24,7 @@ import {
   membershipService,
 } from "@/server/services/membership.service"
 import { badgeExpiryService } from "@/server/services/badge-expiry.service"
+import { customerDeletionService } from "@/server/services/customer-deletion.service"
 import { membershipInactivityService } from "@/server/services/membership-inactivity.service"
 
 const UUID_REGEX =
@@ -335,8 +334,9 @@ export async function PATCH(
 }
 
 /**
- * DELETE /api/admin/customers/[id] — Admin-only soft-archive (never hard-deletes
- * historical stamp or redemption audit trails).
+ * DELETE /api/admin/customers/[id] — Admin-only permanent customer account deletion.
+ * Removes auth credentials, active sessions, profile, membership card, and pending requests
+ * inside a single DB transaction while preserving anonymized financial billing snapshots.
  */
 export async function DELETE(
   request: Request,
@@ -347,45 +347,30 @@ export async function DELETE(
 
   try {
     const { id } = await context.params
-    const existing = await findCustomerProfile(id)
-    if (!existing) {
+    const result = await customerDeletionService.permanentlyDeleteCustomer(id)
+
+    if (result.alreadyDeleted || !result.deleted) {
       return NextResponse.json(
-        { error: "Customer record not found." },
+        {
+          ok: false,
+          alreadyDeleted: true,
+          error: "This customer account has already been permanently deleted.",
+        },
         { status: 404 }
       )
     }
 
-    const db = getDb()
-    const now = new Date()
-    await db.transaction(async (tx) => {
-      await tx
-        .update(customerProfiles)
-        .set({
-          isArchived: true,
-          archivedAt: now,
-          status: "inactive",
-          updatedAt: now,
-        })
-        .where(eq(customerProfiles.id, existing.id))
-
-      if (existing.userId) {
-        await tx
-          .update(users)
-          .set({
-            isActive: false,
-            updatedAt: now,
-          })
-          .where(eq(users.id, existing.userId))
-
-        await tx.delete(sessions).where(eq(sessions.userId, existing.userId))
-      }
+    return NextResponse.json({
+      ok: true,
+      permanentlyDeleted: true,
+      deletedId: result.deletedCustomerId,
+      anonymizedBillsCount: result.anonymizedBillsCount,
+      anonymizedRedemptionsCount: result.anonymizedRedemptionsCount,
     })
-
-    return NextResponse.json({ ok: true, archivedId: existing.id })
   } catch (error) {
     console.error("[DELETE /api/admin/customers/[id]] Failed:", error)
     return NextResponse.json(
-      { error: "Unable to archive customer record." },
+      { error: "Unable to permanently delete customer account." },
       { status: 500 }
     )
   }

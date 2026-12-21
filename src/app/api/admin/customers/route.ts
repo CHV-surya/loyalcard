@@ -114,6 +114,7 @@ export async function GET(request: Request) {
 
     const redemptionsByCust = new Map<string, (typeof allRedemptions)[number][]>()
     for (const r of allRedemptions) {
+      if (!r.customerId) continue
       const list = redemptionsByCust.get(r.customerId) ?? []
       list.push(r)
       redemptionsByCust.set(r.customerId, list)

@@ -32,10 +32,10 @@ export const storeBills = pgTable(
       length: 64,
     }),
     customerId: uuid("customer_id").references(() => customerProfiles.id, {
-      onDelete: "restrict",
+      onDelete: "set null",
     }),
     membershipId: uuid("membership_id").references(() => loyaltyMemberships.id, {
-      onDelete: "restrict",
+      onDelete: "set null",
     }),
     membershipCodeSnapshot: varchar("membership_code_snapshot", {
       length: 32,

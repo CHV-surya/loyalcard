@@ -190,7 +190,9 @@ export function useCustomers() {
   )
 
   const deleteCustomer = React.useCallback(
-    async (id: string): Promise<{ ok: boolean; error?: string }> => {
+    async (
+      id: string
+    ): Promise<{ ok: boolean; alreadyDeleted?: boolean; error?: string }> => {
       try {
         const res = await fetch(`/api/admin/customers/${encodeURIComponent(id)}`, {
           method: "DELETE",
@@ -198,21 +200,37 @@ export function useCustomers() {
         })
         const data = (await res.json().catch(() => null)) as {
           ok?: boolean
+          alreadyDeleted?: boolean
           error?: string
         } | null
         if (!res.ok) {
+          if (res.status === 404 || data?.alreadyDeleted) {
+            setCustomers((prev) => prev.filter((c) => c.id !== id))
+            notifyCustomersRefresh()
+            return {
+              ok: false,
+              alreadyDeleted: true,
+              error:
+                data?.error ||
+                "This customer account has already been permanently deleted.",
+            }
+          }
           return {
             ok: false,
-            error: data?.error || "Unable to archive customer.",
+            error: data?.error || "Unable to permanently delete customer.",
           }
         }
         setCustomers((prev) => prev.filter((c) => c.id !== id))
         notifyCustomersRefresh()
+        if (typeof window !== "undefined") {
+          window.dispatchEvent(new Event("manhar:admin-registrations-refresh"))
+          window.dispatchEvent(new Event("manhar:admin-upgrades-refresh"))
+        }
         return { ok: true }
       } catch {
         return {
           ok: false,
-          error: "Network error while archiving customer.",
+          error: "Network error while permanently deleting customer.",
         }
       }
     },

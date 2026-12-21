@@ -150,9 +150,9 @@ export const rewardRedemptions = pgTable(
   {
     id: uuid("id").defaultRandom().primaryKey(),
     redemptionCode: varchar("redemption_code", { length: 32 }).notNull(), // e.g. RDM-2026-3003
-    voucherId: uuid("voucher_id")
-      .notNull()
-      .references(() => rewardVouchers.id, { onDelete: "restrict" }),
+    voucherId: uuid("voucher_id").references(() => rewardVouchers.id, {
+      onDelete: "set null",
+    }),
     voucherCodeSnapshot: varchar("voucher_code_snapshot", {
       length: 48,
     }).notNull(),
@@ -162,12 +162,12 @@ export const rewardRedemptions = pgTable(
     rewardNameSnapshot: varchar("reward_name_snapshot", {
       length: 120,
     }).notNull(),
-    customerId: uuid("customer_id")
-      .notNull()
-      .references(() => customerProfiles.id, { onDelete: "restrict" }),
-    membershipId: uuid("membership_id")
-      .notNull()
-      .references(() => loyaltyMemberships.id, { onDelete: "restrict" }),
+    customerId: uuid("customer_id").references(() => customerProfiles.id, {
+      onDelete: "set null",
+    }),
+    membershipId: uuid("membership_id").references(() => loyaltyMemberships.id, {
+      onDelete: "set null",
+    }),
     membershipCodeSnapshot: varchar("membership_code_snapshot", {
       length: 32,
     }).notNull(),

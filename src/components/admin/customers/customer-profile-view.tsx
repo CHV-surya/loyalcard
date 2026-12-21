@@ -160,14 +160,20 @@ export function CustomerProfileView({ customerId }: CustomerProfileViewProps) {
     const res = await deleteCustomer(customer.id)
     if (res.ok) {
       vastraToast.success(
-        "Customer archived",
-        `${customer.fullName} (${customer.customerId}) was archived.`
+        "Customer permanently deleted",
+        `${customer.fullName} (${customer.customerId}) and their account credentials were permanently deleted.`
+      )
+      router.push(ROUTES.admin.customers)
+    } else if (res.alreadyDeleted) {
+      vastraToast.info(
+        "Already deleted",
+        res.error || "This customer account was already permanently deleted."
       )
       router.push(ROUTES.admin.customers)
     } else {
       vastraToast.error(
-        "Archive failed",
-        res.error || "Unable to archive customer."
+        "Deletion failed",
+        res.error || "Unable to permanently delete customer account."
       )
     }
   }

@@ -231,13 +231,18 @@ export function CustomersManagementView() {
     const res = await deleteCustomer(customer.id)
     if (res.ok) {
       vastraToast.success(
-        "Customer archived",
-        `${customer.fullName} (${customer.customerId}) was archived while preserving historical transactions.`
+        "Customer permanently deleted",
+        `${customer.fullName} (${customer.customerId}) and their account credentials were permanently deleted.`
+      )
+    } else if (res.alreadyDeleted) {
+      vastraToast.info(
+        "Already deleted",
+        res.error || "This customer account was already permanently deleted."
       )
     } else {
       vastraToast.error(
-        "Archive blocked",
-        res.error || "Only Store Administrators can archive customer records."
+        "Deletion failed",
+        res.error || "Only Store Administrators can permanently delete customer accounts."
       )
     }
   }

@@ -25,8 +25,8 @@ export function DeleteCustomerModal({
     <VastraModal
       open={open}
       onOpenChange={onOpenChange}
-      title="Archive Customer Profile?"
-      description="Archiving removes the patron from active directory listings while preserving immutable stamp and reward redemption audit records in Neon PostgreSQL."
+      title="Permanently Delete Customer Account?"
+      description="This action cannot be undone. The customer's login account, active sessions, profile, membership card, and pending requests will be permanently deleted."
       footer={
         <>
           <Button
@@ -34,18 +34,19 @@ export function DeleteCustomerModal({
             variant="outline"
             onClick={() => onOpenChange(false)}
           >
-            Keep Customer
+            Cancel
           </Button>
           <Button
             type="button"
             variant="destructive"
+            data-testid="confirm-permanent-delete-customer-btn"
             className="bg-destructive text-white hover:bg-destructive/90"
             onClick={() => {
               onConfirmDelete(customer)
               onOpenChange(false)
             }}
           >
-            Archive Customer
+            Permanently Delete
           </Button>
         </>
       }
@@ -53,12 +54,19 @@ export function DeleteCustomerModal({
       <div className="space-y-3">
         <div className="flex items-start gap-3 rounded-xl border border-destructive/25 bg-destructive/5 p-3.5 text-xs text-destructive">
           <AlertTriangle className="mt-0.5 size-4 shrink-0" />
-          <p className="leading-relaxed">
-            Archiving <strong>{customer.fullName}</strong> hides them from the
-            active directory while preserving their historical stamp ledger (
-            {customer.currentStamps}/{customer.stampsPerCard} stamps) and{" "}
-            {customer.totalVisits} recorded visits for audit compliance.
-          </p>
+          <div className="space-y-1 leading-relaxed">
+            <p className="font-semibold">
+              Permanent deletion cannot be undone.
+            </p>
+            <p>
+              Deleting <strong>{customer.fullName}</strong> will permanently
+              remove their authentication credentials, invalidate all active
+              sessions immediately, delete their personal profile, membership
+              card ({customer.currentStamps}/{customer.stampsPerCard} badges),
+              and any pending registration or upgrade requests. Required
+              historical billing snapshots will be preserved in anonymized form.
+            </p>
+          </div>
         </div>
 
         <div className="flex items-center justify-between rounded-xl border border-[#E5DFCF] bg-[#FDFBF7] px-3.5 py-2.5 text-xs">
