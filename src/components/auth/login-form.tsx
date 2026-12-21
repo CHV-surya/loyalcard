@@ -79,10 +79,10 @@ export function LoginForm() {
       )}
 
       <FormInput
-        label="Work Email"
-        type="email"
-        placeholder="name@manharatelier.in"
-        autoComplete="email"
+        label="Username or Work Email"
+        type="text"
+        placeholder="manhar or name@manharatelier.in"
+        autoComplete="username"
         leftIcon={<Mail className="size-4" />}
         error={errors.email?.message}
         required

@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server"
-import { eq } from "drizzle-orm"
+import { eq, or, sql } from "drizzle-orm"
 import { z } from "zod"
 import { auth } from "@/lib/auth"
 import { getDb } from "@/db"
@@ -12,7 +12,10 @@ import {
 import { checkApiRateLimit, getClientIp } from "@/lib/api-rate-limit"
 
 const storeLoginBodySchema = z.object({
-  email: z.string().trim().email("Please enter a valid work email address"),
+  email: z
+    .string()
+    .trim()
+    .min(1, "Please enter your username or work email"),
   password: z.string().min(1, "Password is required"),
 })
 
@@ -38,7 +41,7 @@ export async function POST(request: Request) {
       )
     }
 
-    const email = parsed.data.email.toLowerCase()
+    const identifier = parsed.data.email.trim().toLowerCase()
     const password = parsed.data.password
 
     const db = getDb()
@@ -54,15 +57,23 @@ export async function POST(request: Request) {
         deletedAt: users.deletedAt,
       })
       .from(users)
-      .where(eq(users.email, email))
+      .where(
+        or(
+          eq(users.email, identifier),
+          sql`lower(${users.name}) = ${identifier}`,
+          sql`lower(${users.fullName}) = ${identifier}`
+        )
+      )
       .limit(1)
 
     if (!dbUser || dbUser.deletedAt) {
       return NextResponse.json(
-        { error: "Invalid email or password." },
+        { error: "Invalid username/email or password." },
         { status: 401 }
       )
     }
+
+    const email = dbUser.email
 
     if (!dbUser.isActive) {
       return NextResponse.json(
