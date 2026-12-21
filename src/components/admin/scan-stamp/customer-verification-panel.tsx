@@ -94,7 +94,7 @@ function formatVoucherBenefit(v: EligibleVoucherSummary): string {
     return `${v.rewardPercent}% discount on this bill`
   }
   if (v.rewardType === "free_purchase_cap" && v.rewardMaxValueInr) {
-    return `Free purchase up to ₹${v.rewardMaxValueInr.toLocaleString("en-IN")}`
+    return `Free purchase up to ${formatCurrencyInr(v.rewardMaxValueInr)}`
   }
   return "Complimentary reward benefit"
 }
@@ -104,7 +104,7 @@ function parseNonNegativeInput(raw: string): { valid: boolean; value: number } {
   if (trimmed === "") return { valid: true, value: 0 }
   const n = Number.parseFloat(trimmed)
   if (!Number.isFinite(n) || n < 0) return { valid: false, value: 0 }
-  return { valid: true, value: roundCurrencyInr(n) }
+  return { valid: true, value: Math.round(n) }
 }
 
 export function CustomerVerificationPanel({
@@ -368,7 +368,7 @@ export function CustomerVerificationPanel({
     }
     if (effectiveNinthRewardToggle && totalBillInr < minNinthPurchaseInr) {
       setValidationError(
-        `${tierConfig.displayName} 9th-purchase reward (₹${ninthRewardCreditInr.toLocaleString("en-IN")} credit) requires a minimum bill of ₹${minNinthPurchaseInr.toLocaleString("en-IN")}. Current bill is ${formatCurrencyInr(totalBillInr)}.`
+        `${tierConfig.displayName} 9th-purchase reward (${formatCurrencyInr(ninthRewardCreditInr)} credit) requires a minimum bill of ${formatCurrencyInr(minNinthPurchaseInr)}. Current bill is ${formatCurrencyInr(totalBillInr)}.`
       )
       return
     }
@@ -413,7 +413,7 @@ export function CustomerVerificationPanel({
         setIsExchangePurchase(false)
         if (effectiveNinthRewardToggle && totalBillInr < minNinthPurchaseInr) {
       setValidationError(
-        `${tierConfig.displayName} 9th-purchase reward (₹${ninthRewardCreditInr.toLocaleString("en-IN")} credit) requires a minimum bill of ₹${minNinthPurchaseInr.toLocaleString("en-IN")}. Current bill is ${formatCurrencyInr(totalBillInr)}.`
+        `${tierConfig.displayName} 9th-purchase reward (${formatCurrencyInr(ninthRewardCreditInr)} credit) requires a minimum bill of ${formatCurrencyInr(minNinthPurchaseInr)}. Current bill is ${formatCurrencyInr(totalBillInr)}.`
       )
       return
     }
@@ -438,7 +438,7 @@ export function CustomerVerificationPanel({
     setIsExchangePurchase(false)
     if (effectiveNinthRewardToggle && totalBillInr < minNinthPurchaseInr) {
       setValidationError(
-        `${tierConfig.displayName} 9th-purchase reward (₹${ninthRewardCreditInr.toLocaleString("en-IN")} credit) requires a minimum bill of ₹${minNinthPurchaseInr.toLocaleString("en-IN")}. Current bill is ${formatCurrencyInr(totalBillInr)}.`
+        `${tierConfig.displayName} 9th-purchase reward (${formatCurrencyInr(ninthRewardCreditInr)} credit) requires a minimum bill of ${formatCurrencyInr(minNinthPurchaseInr)}. Current bill is ${formatCurrencyInr(totalBillInr)}.`
       )
       return
     }
@@ -766,7 +766,7 @@ export function CustomerVerificationPanel({
                   <p className="mt-1 text-[11px] text-[#F8F5EC]/80">
                     Badge Minimum:{" "}
                     <strong className="text-[#D9AD52]">
-                      ₹{minQualifyingPurchase.toLocaleString("en-IN")}
+                      {formatCurrencyInr(minQualifyingPurchase)}
                     </strong>{" "}
                     · Membership Discount:{" "}
                     <strong className="text-[#D9AD52]">
@@ -908,8 +908,8 @@ export function CustomerVerificationPanel({
                   {!isMembershipActive
                     ? "Membership inactive — active badge cycle paused"
                     : isEligibleForNinthReward
-                      ? `9th-purchase ₹${ninthRewardCreditInr.toLocaleString("en-IN")} credit ready to redeem!`
-                      : `${collected}/8 outer badges · ${remaining} more for 9th-purchase ₹${ninthRewardCreditInr.toLocaleString("en-IN")} credit`}
+                      ? `9th-purchase ${formatCurrencyInr(ninthRewardCreditInr)} credit ready to redeem!`
+                      : `${collected}/8 outer badges · ${remaining} more for 9th-purchase ${formatCurrencyInr(ninthRewardCreditInr)} credit`}
                 </span>
               </div>
               <StatusBadge
@@ -937,8 +937,8 @@ export function CustomerVerificationPanel({
                 <div className="flex items-center gap-2">
                   <Gift className="size-4 text-[#8B6418]" />
                   <p className="text-xs font-bold tracking-wide text-[#022B20] uppercase">
-                    9th-Purchase Reward Eligible ({tierConfig.displayName} · ₹
-                    {ninthRewardCreditInr.toLocaleString("en-IN")} Credit)
+                    9th-Purchase Reward Eligible ({tierConfig.displayName} ·{" "}
+                    {formatCurrencyInr(ninthRewardCreditInr)} Credit)
                   </p>
                 </div>
                 <StatusBadge tone="gold">8/8 Outer Badges Complete</StatusBadge>
@@ -967,11 +967,10 @@ export function CustomerVerificationPanel({
                       Redeem 9th-Purchase Reward: {tierConfig.rewardTitle}
                     </p>
                     <p className="text-[11px] text-[#5B6662]">
-                      Applies up to ₹
-                      {ninthRewardCreditInr.toLocaleString("en-IN")} capped
-                      purchase credit on a minimum bill of ₹
-                      {minNinthPurchaseInr.toLocaleString("en-IN")} (customer
-                      pays any balance above credit), records the 9th-purchase
+                      Applies up to {formatCurrencyInr(ninthRewardCreditInr)}{" "}
+                      capped purchase credit on a minimum bill of{" "}
+                      {formatCurrencyInr(minNinthPurchaseInr)} (customer pays
+                      any balance above credit), records the 9th-purchase
                       reward, and resets the card to 0/8 for the next cycle.
                     </p>
                     {hasValidBillTotal &&
@@ -979,7 +978,7 @@ export function CustomerVerificationPanel({
                       totalBillInr < minNinthPurchaseInr && (
                         <p className="pt-0.5 text-[11px] font-semibold text-destructive">
                           Minimum bill for {tierConfig.displayName} 9th reward
-                          is ₹{minNinthPurchaseInr.toLocaleString("en-IN")} (current{" "}
+                          is {formatCurrencyInr(minNinthPurchaseInr)} (current{" "}
                           {formatCurrencyInr(totalBillInr)}).
                         </p>
                       )}
@@ -1186,8 +1185,9 @@ export function CustomerVerificationPanel({
                   <Input
                     id="bill-regular-items"
                     type="number"
+                    inputMode="numeric"
                     min="0"
-                    step="0.01"
+                    step="1"
                     value={regularItemsInput}
                     onChange={(e) => {
                       idempotencyKeyRef.current = ""
@@ -1213,8 +1213,9 @@ export function CustomerVerificationPanel({
                   <Input
                     id="bill-manhar-offer-discount"
                     type="number"
+                    inputMode="numeric"
                     min="0"
-                    step="0.01"
+                    step="1"
                     disabled={anyCycleRewardSelected}
                     value={anyCycleRewardSelected ? "0" : manharOfferDiscountInput}
                     onChange={(e) => {
@@ -1243,8 +1244,9 @@ export function CustomerVerificationPanel({
                   <Input
                     id="bill-offer-items"
                     type="number"
+                    inputMode="numeric"
                     min="0"
-                    step="0.01"
+                    step="1"
                     value={offerItemsInput}
                     onChange={(e) => {
                       idempotencyKeyRef.current = ""
@@ -1272,8 +1274,9 @@ export function CustomerVerificationPanel({
                   <Input
                     id="bill-offer-item-discount"
                     type="number"
+                    inputMode="numeric"
                     min="0"
-                    step="0.01"
+                    step="1"
                     disabled={anyCycleRewardSelected}
                     value={anyCycleRewardSelected ? "0" : offerItemDiscountInput}
                     onChange={(e) => {
@@ -1386,8 +1389,8 @@ export function CustomerVerificationPanel({
                 </p>
               ) : (
                 <p className="text-[11px] text-[#5B6662]">
-                  Below ₹{minQualifyingPurchase.toLocaleString("en-IN")}{" "}
-                  threshold — bill will still be recorded with no badge.
+                  Below {formatCurrencyInr(minQualifyingPurchase)} threshold —
+                  bill will still be recorded with no badge.
                 </p>
               )
             ) : (

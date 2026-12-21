@@ -831,6 +831,163 @@ async function main() {
       "7. [PASS] Admin Reject grants 0 badges, permanently blocks customer dashboard/API access, & preserves audit record"
     )
 
+    // 8. Normal Pending Customer Logout + Deleted-Account Session Invalidation
+    const logoutPhone = `9848${suffix}`
+    const signupCRes = await fetch(`${BASE_URL}/api/auth/customer/signup`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", Origin: BASE_URL },
+      body: JSON.stringify({
+        fullName: "Meera Pending Logout",
+        phone: `+91 ${logoutPhone}`,
+        birthday: "1997-03-10",
+        password: "pass",
+      }),
+    })
+    assert(signupCRes.status === 201, "Customer C signup failed")
+    const custCCookie = extractCookie(signupCRes)
+    const signupCData = await signupCRes.json()
+    const custCId = signupCData.customerProfile.id as string
+    const custCUserId = signupCData.user.id as string
+    createdCustomerIds.push(custCId)
+    createdUserIds.push(custCUserId)
+
+    // Pending screen SSR HTML includes the top-right Logout button
+    const pendingHtmlRes = await fetch(`${BASE_URL}/customer/pending-approval`, {
+      headers: { Cookie: custCCookie },
+    })
+    const pendingHtml = await pendingHtmlRes.text()
+    assert(
+      pendingHtmlRes.status === 200 &&
+        pendingHtml.includes("pending-approval-logout-btn"),
+      "Pending Approval screen must render visible top-right Logout button"
+    )
+
+    // Normal logout invalidates session on server and blocks reused cookie
+    const signOutRes = await fetch(`${BASE_URL}/api/auth/sign-out`, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        Cookie: custCCookie,
+        Origin: BASE_URL,
+      },
+      body: JSON.stringify({}),
+    })
+    assert(signOutRes.status === 200, `Customer sign-out failed (${signOutRes.status})`)
+
+    const postLogoutStatusRes = await fetch(
+      `${BASE_URL}/api/customer/registration-status`,
+      { headers: { Cookie: custCCookie } }
+    )
+    assert(
+      postLogoutStatusRes.status === 401,
+      `Logged-out session must return 401 on registration-status, got ${postLogoutStatusRes.status}`
+    )
+    const postLogoutHomeRes = await fetch(`${BASE_URL}/customer/home`, {
+      headers: { Cookie: custCCookie },
+      redirect: "manual",
+    })
+    assert(
+      postLogoutHomeRes.status === 307 &&
+        (postLogoutHomeRes.headers.get("location") || "").includes(
+          "/customer/login"
+        ),
+      "Logged-out session must redirect /customer/home -> /customer/login"
+    )
+
+    // Deleted account handling: Admin deletes Customer A -> session invalidated, cannot re-login, never shows Pending Approval
+    const deleteCustARes = await fetch(
+      `${BASE_URL}/api/admin/customers/${custAId}`,
+      {
+        method: "DELETE",
+        headers: adminUser.headers,
+      }
+    )
+    assert(
+      deleteCustARes.status === 200,
+      `Admin DELETE customer A failed (${deleteCustARes.status})`
+    )
+
+    const [deletedProfileRow] = await db
+      .select()
+      .from(customerProfiles)
+      .where(eq(customerProfiles.id, custAId))
+    const [deletedUserRow] = await db
+      .select()
+      .from(users)
+      .where(eq(users.id, signupAData.user.id))
+    const remainingSessionsA = await db
+      .select()
+      .from(sessions)
+      .where(eq(sessions.userId, signupAData.user.id))
+    assert(
+      deletedProfileRow?.isArchived === true &&
+        deletedUserRow?.isActive === false &&
+        remainingSessionsA.length === 0,
+      "Deleting customer must archive profile, deactivate user, and purge all active sessions"
+    )
+
+    const deletedPollRes = await fetch(
+      `${BASE_URL}/api/customer/registration-status`,
+      { headers: custAHeaders }
+    )
+    assert(
+      deletedPollRes.status === 401,
+      `Deleted customer polling registration-status must receive 401, got ${deletedPollRes.status}`
+    )
+
+    const deletedReloginRes = await fetch(`${BASE_URL}/api/auth/customer/login`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", Origin: BASE_URL },
+      body: JSON.stringify({
+        identifier: pendingToApprovePhone,
+        password: "pass",
+      }),
+    })
+    const deletedReloginBody = await deletedReloginRes.json()
+    assert(
+      deletedReloginRes.status === 403 &&
+        String(deletedReloginBody.error || "").includes(
+          "Your account is no longer active"
+        ),
+      `Deleted customer re-login must be blocked 403 with inactive message: ${JSON.stringify(deletedReloginBody)}`
+    )
+
+    // Legacy archived-profile edge case (profile archived while user still active & logged in):
+    // registration-status MUST return 403 ACCOUNT_INACTIVE and purge the session
+    const reloginCRes = await fetch(`${BASE_URL}/api/auth/customer/login`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", Origin: BASE_URL },
+      body: JSON.stringify({ identifier: logoutPhone, password: "pass" }),
+    })
+    assert(reloginCRes.status === 200, "Customer C relogin failed")
+    const custCCookie2 = extractCookie(reloginCRes)
+    await db
+      .update(customerProfiles)
+      .set({ isArchived: true, archivedAt: new Date(), status: "inactive" })
+      .where(eq(customerProfiles.id, custCId))
+    const legacyArchivedPoll = await fetch(
+      `${BASE_URL}/api/customer/registration-status`,
+      { headers: { Cookie: custCCookie2 } }
+    )
+    const legacyArchivedBody = await legacyArchivedPoll.json()
+    assert(
+      legacyArchivedPoll.status === 403 &&
+        legacyArchivedBody.code === "ACCOUNT_INACTIVE",
+      `Archived profile with active user must return 403 ACCOUNT_INACTIVE: ${JSON.stringify(legacyArchivedBody)}`
+    )
+    const sessionsAfterLegacy = await db
+      .select()
+      .from(sessions)
+      .where(eq(sessions.userId, custCUserId))
+    assert(
+      sessionsAfterLegacy.length === 0,
+      "Legacy archived-profile poll must invalidate server session"
+    )
+
+    console.log(
+      "8. [PASS] Pending screen top-right Logout, session invalidation, & deleted-account detection/blocking verified"
+    )
+
     console.log(
       "\nALL CUSTOMER REGISTRATION APPROVAL WORKFLOW CHECKS PASSED!"
     )

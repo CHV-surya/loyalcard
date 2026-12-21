@@ -12,7 +12,7 @@ export function CustomerBottomNav() {
   return (
     <nav
       aria-label="Customer Navigation"
-      className="pb-safe sticky bottom-0 z-30 mt-auto border-t border-[#E5DFCF] bg-white/95 px-2 pt-2 backdrop-blur-md"
+      className="pb-safe fixed inset-x-0 bottom-0 z-30 border-t border-[#E5DFCF] bg-white/95 px-2 pt-2 backdrop-blur-md md:sticky md:inset-x-auto md:mt-auto"
     >
       <ul className="grid grid-cols-4 gap-0.5">
         {CUSTOMER_BOTTOM_NAV_ITEMS.map((item) => {

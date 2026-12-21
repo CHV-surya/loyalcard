@@ -15,6 +15,7 @@ import {
 import { StatusBadge } from "@/components/shared/status-badge"
 import { buttonVariants } from "@/components/ui/button"
 import { ROUTES } from "@/constants/routes"
+import { formatCurrencyInr } from "@/lib/customer-utils"
 import {
   buildMemberPrivilegesList,
   isValidUpgradeTransition,
@@ -159,15 +160,15 @@ export function MemberPrivilegesSection({
                       )}
                     </div>
                     <p className={cn("text-[11px]", theme.muted)}>
-                      Min qualifying purchase: ₹
-                      {plan.minQualifyingPurchaseInr.toLocaleString("en-IN")}
+                      Min qualifying purchase:{" "}
+                      {formatCurrencyInr(plan.minQualifyingPurchaseInr)}
                     </p>
                   </div>
                 </div>
 
                 <div className="text-right">
                   <p className={cn("font-serif text-lg font-bold tabular-nums", theme.accent)}>
-                    ₹{plan.membershipFeeInr.toLocaleString("en-IN")}
+                    {formatCurrencyInr(plan.membershipFeeInr)}
                   </p>
                   <p className={cn("text-[10px]", theme.muted)}>
                     Membership Fee
@@ -199,10 +200,10 @@ export function MemberPrivilegesSection({
                   </span>
                   <span className="text-right font-semibold">
                     {plan.tierCode === "platinum"
-                      ? `₹${plan.birthdayBenefitInr.toLocaleString("en-IN")} (1-month window)`
+                      ? `${formatCurrencyInr(plan.birthdayBenefitInr)} (1-month window)`
                       : plan.tierCode === "gold"
-                        ? `₹${plan.birthdayBenefitInr.toLocaleString("en-IN")} (7-day window)`
-                        : `₹${plan.birthdayBenefitInr.toLocaleString("en-IN")} (3-day window)`}
+                        ? `${formatCurrencyInr(plan.birthdayBenefitInr)} (7-day window)`
+                        : `${formatCurrencyInr(plan.birthdayBenefitInr)} (3-day window)`}
                   </span>
                 </div>
 
@@ -214,8 +215,8 @@ export function MemberPrivilegesSection({
                   <span className="text-right font-semibold">
                     {plan.eightBadgeRewardTitle}
                     <span className={cn("block text-[10px] font-medium", theme.muted)}>
-                      Min 9th-purchase bill: ₹
-                      {plan.minNinthPurchaseInr.toLocaleString("en-IN")}
+                      Min 9th-purchase bill:{" "}
+                      {formatCurrencyInr(plan.minNinthPurchaseInr)}
                     </span>
                   </span>
                 </div>
@@ -237,8 +238,8 @@ export function MemberPrivilegesSection({
                     )}
                   >
                     <span>
-                      Upgrade to {plan.displayName} (Pay ₹
-                      {upgradeDiff.toLocaleString("en-IN")} diff)
+                      Upgrade to {plan.displayName} (Pay{" "}
+                      {formatCurrencyInr(upgradeDiff)} diff)
                     </span>
                     <ArrowUpRight className="size-3.5" />
                   </Link>

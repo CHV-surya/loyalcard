@@ -26,7 +26,7 @@ import {
   mapRedemptionToDto,
   toIsoDate,
 } from "@/server/mappers"
-import { formatIsoDate } from "@/lib/customer-utils"
+import { formatCurrencyInr, formatIsoDate } from "@/lib/customer-utils"
 import {
   getTierDefaultMinNinthPurchaseInr,
   getTierDefaultRewardCreditInr,
@@ -412,7 +412,7 @@ export async function GET(request: Request) {
           : undefined
       const financialNote =
         origAmt !== undefined && discVal !== undefined && finalPay !== undefined
-          ? ` Original bill ₹${origAmt.toLocaleString("en-IN")} · Reward applied ₹${discVal.toLocaleString("en-IN")} · Paid ₹${finalPay.toLocaleString("en-IN")}.`
+          ? ` Original bill ${formatCurrencyInr(origAmt)} · Reward applied ${formatCurrencyInr(discVal)} · Paid ${formatCurrencyInr(finalPay)}.`
           : ""
       return {
         id: `rdm-${r.redemptionCode}`,
@@ -435,13 +435,13 @@ export async function GET(request: Request) {
           `Redemption ID: ${r.redemptionCode}`,
           `Verified by: ${r.staffNameSnapshot}`,
           ...(origAmt !== undefined
-            ? [`Original Purchase: ₹${origAmt.toLocaleString("en-IN")}`]
+            ? [`Original Purchase: ${formatCurrencyInr(origAmt)}`]
             : []),
           ...(discVal !== undefined
-            ? [`Reward Value Applied: ₹${discVal.toLocaleString("en-IN")}`]
+            ? [`Reward Value Applied: ${formatCurrencyInr(discVal)}`]
             : []),
           ...(finalPay !== undefined
-            ? [`Final Payable: ₹${finalPay.toLocaleString("en-IN")}`]
+            ? [`Final Payable: ${formatCurrencyInr(finalPay)}`]
             : []),
           "Already redeemed in-store and cannot be reused.",
         ],

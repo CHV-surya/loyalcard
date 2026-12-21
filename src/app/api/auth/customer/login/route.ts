@@ -134,7 +134,7 @@ export async function POST(request: Request) {
       return NextResponse.json(
         {
           error:
-            "This membership account is currently inactive. Please contact MANHAR concierge.",
+            "Your account is no longer active. Please contact MANHAR Shopping Mall for assistance.",
         },
         { status: 403 }
       )
@@ -155,6 +155,21 @@ export async function POST(request: Request) {
         {
           error:
             "Store Admin & Staff accounts must sign in through the Store Admin Portal.",
+        },
+        { status: 403 }
+      )
+    }
+
+    const existingCustomerProfile = await db.query.customerProfiles.findFirst({
+      where: eq(customerProfiles.userId, dbUser.id),
+      columns: { id: true, isArchived: true },
+    })
+
+    if (!existingCustomerProfile || existingCustomerProfile.isArchived) {
+      return NextResponse.json(
+        {
+          error:
+            "Your account is no longer active. Please contact MANHAR Shopping Mall for assistance.",
         },
         { status: 403 }
       )

@@ -12,7 +12,7 @@ export function CustomerMobileShell({
   children: React.ReactNode
 }) {
   return (
-    <div className="min-h-dvh overflow-x-hidden bg-[#F8F5EC] md:flex md:flex-col md:items-center md:bg-[#EAE4D4] md:px-4 md:py-6">
+    <div className="min-h-dvh overflow-x-clip bg-[#F8F5EC] md:flex md:flex-col md:items-center md:bg-[#EAE4D4] md:px-4 md:py-6">
       {/* Subtle desktop preview bar — hidden on mobile viewports */}
       <div className="mb-4 hidden w-full max-w-[430px] items-center justify-between text-xs text-[#5B6662] md:flex">
         <Link
@@ -35,7 +35,7 @@ export function CustomerMobileShell({
       </div>
 
       {/* Native-proportion mobile viewport */}
-      <div className="relative flex min-h-dvh w-full max-w-full flex-col overflow-x-hidden bg-[#F8F5EC] md:min-h-[820px] md:max-w-[430px] md:overflow-hidden md:rounded-[32px] md:border md:border-[#D8D0BE] md:shadow-vastra-lg">
+      <div className="relative flex min-h-dvh w-full max-w-full flex-col overflow-x-clip bg-[#F8F5EC] md:min-h-[820px] md:max-w-[430px] md:overflow-hidden md:rounded-[32px] md:border md:border-[#D8D0BE] md:shadow-vastra-lg">
         {children}
       </div>
     </div>

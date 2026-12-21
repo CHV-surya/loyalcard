@@ -19,7 +19,7 @@ import { StatusBadge } from "@/components/shared/status-badge"
 import { VastraModal } from "@/components/shared/vastra-modal"
 import { Button } from "@/components/ui/button"
 import { useCustomerWallet } from "@/hooks/use-customer-wallet"
-import { formatIsoDate } from "@/lib/customer-utils"
+import { formatCurrencyInr, formatIsoDate } from "@/lib/customer-utils"
 import {
   DEFAULT_MEMBERSHIP_TIER_CONFIGS,
   getTierBadgeStyle,
@@ -77,7 +77,7 @@ export default function CustomerCardPage() {
                   Membership Fee
                 </p>
                 <p className="mt-0.5 font-semibold text-[#1C2321]">
-                  ₹{tierConfig.membershipFeeInr.toLocaleString("en-IN")}
+                  {formatCurrencyInr(tierConfig.membershipFeeInr)}
                 </p>
               </div>
               <div className="rounded-xl border border-[#EFEADE] bg-[#FDFBF7] p-2.5">
@@ -85,7 +85,7 @@ export default function CustomerCardPage() {
                   Purchase for 1 Badge
                 </p>
                 <p className="mt-0.5 font-semibold text-[#063D2E]">
-                  Min ₹{tierConfig.minQualifyingPurchaseInr.toLocaleString("en-IN")}
+                  Min {formatCurrencyInr(tierConfig.minQualifyingPurchaseInr)}
                 </p>
               </div>
               <div className="col-span-2 rounded-xl border border-[#EFEADE] bg-[#FDFBF7] p-2.5">
@@ -96,9 +96,8 @@ export default function CustomerCardPage() {
                   {tierConfig.rewardTitle}
                 </p>
                 <p className="mt-0.5 text-[11px] font-medium text-[#063D2E]">
-                  Minimum 9th-purchase bill: ₹
-                  {minNinthBillInr.toLocaleString("en-IN")} (pay balance above
-                  credit)
+                  Minimum 9th-purchase bill: {formatCurrencyInr(minNinthBillInr)}{" "}
+                  (pay balance above credit)
                 </p>
               </div>
             </div>
@@ -123,12 +122,12 @@ export default function CustomerCardPage() {
                 </div>
                 <p className="text-xs leading-relaxed text-[#5B6662]">
                   {loyaltyCard.isEligibleForNinthReward
-                    ? `All 8 active outer badges complete! Present your QR pass on a 9th purchase of ₹${minNinthBillInr.toLocaleString("en-IN")}+ to redeem ${loyaltyCard.rewardGoalTitle}.`
+                    ? `All 8 active outer badges complete! Present your QR pass on a 9th purchase of ${formatCurrencyInr(minNinthBillInr)}+ to redeem ${loyaltyCard.rewardGoalTitle}.`
                     : `${loyaltyCard.remainingStamps} more qualifying ${
                         loyaltyCard.remainingStamps === 1
                           ? "purchase"
                           : "purchases"
-                      } (min ₹${tierConfig.minQualifyingPurchaseInr.toLocaleString("en-IN")}) to unlock your 9th-purchase ${loyaltyCard.rewardGoalTitle} (min 9th bill ₹${minNinthBillInr.toLocaleString("en-IN")}). Each badge is valid for 1 calendar year — tap any badge to view its bill summary.`}
+                      } (min ${formatCurrencyInr(tierConfig.minQualifyingPurchaseInr)}) to unlock your 9th-purchase ${loyaltyCard.rewardGoalTitle} (min 9th bill ${formatCurrencyInr(minNinthBillInr)}). Each badge is valid for 1 calendar year — tap any badge to view its bill summary.`}
                 </p>
               </div>
             </div>
@@ -337,7 +336,7 @@ export default function CustomerCardPage() {
                 }`
             : selectedStamp?.position === loyaltyCard.stampsRequired
               ? `Collect all ${loyaltyCard.stampsRequired} active badges to unlock ${loyaltyCard.rewardGoalTitle} on your 9th purchase.`
-              : `Spend ₹${tierConfig.minQualifyingPurchaseInr.toLocaleString("en-IN")} or more and show your MANHAR membership QR at billing to earn this badge.`
+              : `Spend ${formatCurrencyInr(tierConfig.minQualifyingPurchaseInr)} or more and show your MANHAR membership QR at billing to earn this badge.`
         }
         footer={
           <Button

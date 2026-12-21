@@ -401,7 +401,7 @@ export function CustomerProfileView({ customerId }: CustomerProfileViewProps) {
                     Membership Fee
                   </p>
                   <p className="mt-0.5 font-semibold text-[#1C2321]">
-                    ₹{tierCfg.membershipFeeInr.toLocaleString("en-IN")}
+                    {formatCurrencyInr(tierCfg.membershipFeeInr)}
                   </p>
                 </div>
                 <div>
@@ -409,8 +409,7 @@ export function CustomerProfileView({ customerId }: CustomerProfileViewProps) {
                     Qualifying Purchase
                   </p>
                   <p className="mt-0.5 font-semibold text-[#063D2E]">
-                    Min ₹
-                    {tierCfg.minQualifyingPurchaseInr.toLocaleString("en-IN")}
+                    Min {formatCurrencyInr(tierCfg.minQualifyingPurchaseInr)}
                   </p>
                 </div>
                 <div>
@@ -421,8 +420,7 @@ export function CustomerProfileView({ customerId }: CustomerProfileViewProps) {
                     {tierCfg.rewardTitle}
                   </p>
                   <p className="mt-0.5 text-[10px] font-medium text-[#063D2E]">
-                    Min 9th bill: ₹
-                    {tierCfg.minNinthPurchaseInr.toLocaleString("en-IN")}
+                    Min 9th bill: {formatCurrencyInr(tierCfg.minNinthPurchaseInr)}
                   </p>
                 </div>
               </div>

@@ -67,8 +67,17 @@ export function formatBirthday(iso: string): string {
   })
 }
 
+export function formatWholeRupees(amount: number): string {
+  const safe = Number.isFinite(amount) ? Math.round(amount) : 0
+  return safe.toLocaleString("en-IN", { maximumFractionDigits: 0 })
+}
+
 export function formatCurrencyInr(amount: number): string {
-  return `₹${amount.toLocaleString("en-IN")}`
+  const safe = Number.isFinite(amount) ? Math.round(amount) : 0
+  const sign = safe < 0 ? "-" : ""
+  return `${sign}₹${Math.abs(safe).toLocaleString("en-IN", {
+    maximumFractionDigits: 0,
+  })}`
 }
 
 export function daysBetweenIso(earlierIso: string, laterIso = REFERENCE_TODAY_ISO): number {

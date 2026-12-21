@@ -4,6 +4,7 @@ import * as React from "react"
 import { Award, CheckCircle2, ChevronRight, Lock, Ticket } from "lucide-react"
 import type { CustomerReward } from "@/types/loyalty"
 import { StatusBadge } from "@/components/shared/status-badge"
+import { formatCurrencyInr } from "@/lib/customer-utils"
 import { cn } from "@/lib/utils"
 
 interface RewardCardProps {
@@ -135,18 +136,13 @@ export function RewardCard({
               {reward.originalPurchaseAmountInr !== undefined && (
                 <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg bg-[#F8F5EC] px-2.5 py-1.5 text-[10px] text-[#5B6662] tabular-nums">
                   <span>
-                    Bill: ₹
-                    {reward.originalPurchaseAmountInr.toLocaleString("en-IN")}
+                    Bill: {formatCurrencyInr(reward.originalPurchaseAmountInr)}
                   </span>
                   <span className="font-semibold text-[#063D2E]">
-                    Saved: ₹
-                    {(reward.discountOrRewardValueInr ?? 0).toLocaleString(
-                      "en-IN"
-                    )}
+                    Saved: {formatCurrencyInr(reward.discountOrRewardValueInr ?? 0)}
                   </span>
                   <span className="font-semibold text-[#1C2321]">
-                    Paid: ₹
-                    {(reward.finalPayableAmountInr ?? 0).toLocaleString("en-IN")}
+                    Paid: {formatCurrencyInr(reward.finalPayableAmountInr ?? 0)}
                   </span>
                 </div>
               )}

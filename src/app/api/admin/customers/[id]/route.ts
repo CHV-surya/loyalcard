@@ -8,8 +8,10 @@ import {
   membershipTierAssignments,
   rewardRedemptions,
   rewardVouchers,
+  sessions,
   stampTransactions,
   storeBills,
+  users,
 } from "@/db/schema"
 import { requireApiRoles } from "@/lib/server-auth"
 import { normalizePhone } from "@/lib/server-auth-helpers"
@@ -354,15 +356,30 @@ export async function DELETE(
     }
 
     const db = getDb()
-    await db
-      .update(customerProfiles)
-      .set({
-        isArchived: true,
-        archivedAt: new Date(),
-        status: "inactive",
-        updatedAt: new Date(),
-      })
-      .where(eq(customerProfiles.id, existing.id))
+    const now = new Date()
+    await db.transaction(async (tx) => {
+      await tx
+        .update(customerProfiles)
+        .set({
+          isArchived: true,
+          archivedAt: now,
+          status: "inactive",
+          updatedAt: now,
+        })
+        .where(eq(customerProfiles.id, existing.id))
+
+      if (existing.userId) {
+        await tx
+          .update(users)
+          .set({
+            isActive: false,
+            updatedAt: now,
+          })
+          .where(eq(users.id, existing.userId))
+
+        await tx.delete(sessions).where(eq(sessions.userId, existing.userId))
+      }
+    })
 
     return NextResponse.json({ ok: true, archivedId: existing.id })
   } catch (error) {

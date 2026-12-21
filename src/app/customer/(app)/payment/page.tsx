@@ -455,7 +455,7 @@ export default function CustomerPaymentPage() {
     <div
       data-payment-theme={activeThemeTier}
       className={cn(
-        "-mx-4 -mt-4 -mb-6 min-h-[calc(100dvh-8rem)] space-y-5 px-4 pt-4 pb-8 transition-colors duration-300 md:min-h-[692px]",
+        "-mx-4 -mt-4 -mb-[calc(5.75rem+env(safe-area-inset-bottom))] min-h-[calc(100dvh-3.75rem)] space-y-5 px-4 pt-4 pb-[calc(6.25rem+env(safe-area-inset-bottom))] transition-colors duration-300 md:-mb-6 md:min-h-[692px] md:pb-8",
         theme.pageBg
       )}
     >
@@ -651,7 +651,7 @@ export default function CustomerPaymentPage() {
                           : "text-[#063D2E]"
                       )}
                     >
-                      Pay ₹{plan.upgradePayableInr.toLocaleString("en-IN")}
+                      Pay {formatCurrencyInr(plan.upgradePayableInr)}
                     </span>
                   </div>
                   <p
@@ -664,8 +664,8 @@ export default function CustomerPaymentPage() {
                           : "text-[#5B6662]"
                     )}
                   >
-                    New ₹{plan.membershipFeeInr.toLocaleString("en-IN")} − Paid ₹
-                    {plan.existingFeePaidInr.toLocaleString("en-IN")} ·{" "}
+                    New {formatCurrencyInr(plan.membershipFeeInr)} − Paid{" "}
+                    {formatCurrencyInr(plan.existingFeePaidInr)} ·{" "}
                     {plan.discountSharePercent}% discount share ·{" "}
                     {plan.eightBadgeRewardTitle}
                   </p>
@@ -807,7 +807,7 @@ export default function CustomerPaymentPage() {
                       theme.accentText
                     )}
                   >
-                    ₹{targetPlanDetails.upgradePayableInr.toLocaleString("en-IN")}
+                    {formatCurrencyInr(targetPlanDetails.upgradePayableInr)}
                   </p>
                   <p className={cn("text-[10px]", theme.mutedText)}>
                     Upgrade Difference Payable
@@ -836,7 +836,7 @@ export default function CustomerPaymentPage() {
                   <span
                     className={cn("font-medium tabular-nums", theme.strongText)}
                   >
-                    ₹{targetPlanDetails.existingFeePaidInr.toLocaleString("en-IN")}
+                    {formatCurrencyInr(targetPlanDetails.existingFeePaidInr)}
                   </span>
                 </div>
                 <div className="flex items-center justify-between py-2">
@@ -846,7 +846,7 @@ export default function CustomerPaymentPage() {
                   <span
                     className={cn("font-medium tabular-nums", theme.strongText)}
                   >
-                    ₹{targetPlanDetails.membershipFeeInr.toLocaleString("en-IN")}
+                    {formatCurrencyInr(targetPlanDetails.membershipFeeInr)}
                   </span>
                 </div>
                 <div className="flex items-center justify-between py-2">
@@ -856,10 +856,7 @@ export default function CustomerPaymentPage() {
                   <span
                     className={cn("font-semibold tabular-nums", theme.accentText)}
                   >
-                    -₹
-                    {targetPlanDetails.existingPaymentAdjustmentInr.toLocaleString(
-                      "en-IN"
-                    )}
+                    -{formatCurrencyInr(targetPlanDetails.existingPaymentAdjustmentInr)}
                   </span>
                 </div>
                 <div className="flex items-center justify-between py-2.5 text-sm">
@@ -872,7 +869,7 @@ export default function CustomerPaymentPage() {
                       theme.accentText
                     )}
                   >
-                    ₹{targetPlanDetails.upgradePayableInr.toLocaleString("en-IN")}
+                    {formatCurrencyInr(targetPlanDetails.upgradePayableInr)}
                   </span>
                 </div>
               </div>
@@ -950,10 +947,8 @@ export default function CustomerPaymentPage() {
                     )}
                   >
                     <p className={cn("text-xs font-semibold", theme.accentText)}>
-                      Scan &amp; Pay ₹
-                      {targetPlanDetails.upgradePayableInr.toLocaleString(
-                        "en-IN"
-                      )}{" "}
+                      Scan &amp; Pay{" "}
+                      {formatCurrencyInr(targetPlanDetails.upgradePayableInr)}{" "}
                       via PhonePe / UPI
                     </p>
 

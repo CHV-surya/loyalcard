@@ -316,8 +316,8 @@ export function UpgradeRequestsPanel() {
                         {formatCurrencyInr(req.amountInr)}
                       </p>
                       <p className="text-[10px] text-[#7A847F]">
-                        New ₹{req.newMembershipFeeInr} − Paid ₹
-                        {req.existingFeePaidInr}
+                        New {formatCurrencyInr(req.newMembershipFeeInr)} − Paid{" "}
+                        {formatCurrencyInr(req.existingFeePaidInr)}
                       </p>
                     </td>
                     <td className="px-3 py-3">

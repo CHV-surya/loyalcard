@@ -1,4 +1,7 @@
 import { NextResponse } from "next/server"
+import { eq } from "drizzle-orm"
+import { getDb } from "@/db"
+import { sessions } from "@/db/schema"
 import { getVerifiedServerSession } from "@/lib/server-auth"
 import { isCustomerRole } from "@/lib/rbac"
 import type { CustomerRegistrationStatusDto } from "@/types/registration"
@@ -7,14 +10,32 @@ export async function GET(request: Request) {
   const ctx = await getVerifiedServerSession(request.headers)
   if (!ctx) {
     return NextResponse.json(
-      { error: "Authentication required" },
+      {
+        error: "Your account is no longer active or your session has ended.",
+        code: "SESSION_INVALID",
+      },
       { status: 401 }
     )
   }
 
-  if (!isCustomerRole(ctx.user.role) || !ctx.customerProfile) {
+  if (!isCustomerRole(ctx.user.role)) {
     return NextResponse.json(
       { error: "Customer registration profile not found" },
+      { status: 403 }
+    )
+  }
+
+  if (!ctx.customerProfile) {
+    // Customer profile was deleted/archived — invalidate this session immediately
+    const db = getDb()
+    await db.delete(sessions).where(eq(sessions.id, ctx.sessionId))
+    return NextResponse.json(
+      {
+        error:
+          "Your account is no longer active. Please contact MANHAR Shopping Mall for assistance.",
+        code: "ACCOUNT_INACTIVE",
+        accountInactive: true,
+      },
       { status: 403 }
     )
   }

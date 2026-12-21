@@ -12,6 +12,7 @@ import {
   UserCheck,
 } from "lucide-react"
 import { VastraLogo } from "@/components/shared/vastra-logo"
+import { formatCurrencyInr } from "@/lib/customer-utils"
 import {
   DEFAULT_MEMBERSHIP_TIER_CONFIGS,
   getTierBadgeStyle,
@@ -423,8 +424,7 @@ export function LoyaltyStampCard({
               <span
                 className={cn("truncate text-xs font-medium", cardTheme.bannerTitle)}
               >
-                9th Purchase: ₹{creditAmount.toLocaleString("en-IN")} Free
-                Credit
+                9th Purchase: {formatCurrencyInr(creditAmount)} Free Credit
               </span>
             </div>
             <span
@@ -443,16 +443,16 @@ export function LoyaltyStampCard({
             )}
           >
             <span>
-              Fee: ₹{tierConfig.membershipFeeInr.toLocaleString("en-IN")} ·
+              Fee: {formatCurrencyInr(tierConfig.membershipFeeInr)} ·
               Qualifying:{" "}
               <strong className={cardTheme.bannerAccent}>
-                ₹{tierConfig.minQualifyingPurchaseInr.toLocaleString("en-IN")}
+                {formatCurrencyInr(tierConfig.minQualifyingPurchaseInr)}
               </strong>
             </span>
             <span>
               Min 9th bill:{" "}
               <strong className={cardTheme.bannerAccent}>
-                ₹{minNinthPurchaseInr.toLocaleString("en-IN")}
+                {formatCurrencyInr(minNinthPurchaseInr)}
               </strong>
             </span>
           </div>
@@ -498,7 +498,7 @@ export function LoyaltyStampCard({
                             : cardTheme.centerLockedAmount
                         )}
                       >
-                        ₹{creditAmount.toLocaleString("en-IN")}
+                        {formatCurrencyInr(creditAmount)}
                       </span>
                       <span
                         className={cn(
@@ -572,10 +572,10 @@ export function LoyaltyStampCard({
               <div className="flex items-center justify-between text-[11px]">
                 <span className={cardTheme.progressText}>
                   {isNinthRewardReady
-                    ? `All 8 outer badges complete! Redeem ₹${creditAmount.toLocaleString("en-IN")} on a 9th purchase of ₹${minNinthPurchaseInr.toLocaleString("en-IN")}+.`
+                    ? `All 8 outer badges complete! Redeem ${formatCurrencyInr(creditAmount)} on a 9th purchase of ${formatCurrencyInr(minNinthPurchaseInr)}+.`
                     : `${card.remainingStamps} more qualifying ${
                         card.remainingStamps === 1 ? "purchase" : "purchases"
-                      } to unlock your 9th-purchase ₹${creditAmount.toLocaleString("en-IN")} credit (min bill ₹${minNinthPurchaseInr.toLocaleString("en-IN")})`}
+                      } to unlock your 9th-purchase ${formatCurrencyInr(creditAmount)} credit (min bill ${formatCurrencyInr(minNinthPurchaseInr)})`}
                 </span>
                 <span
                   className={cn("font-semibold tabular-nums", cardTheme.progressPct)}
@@ -631,7 +631,7 @@ export function LoyaltyStampCard({
                 )}
               >
                 <Gift className="size-3" />
-                <span>₹{creditAmount.toLocaleString("en-IN")}</span>
+                <span>{formatCurrencyInr(creditAmount)}</span>
               </div>
             </div>
 
@@ -639,8 +639,7 @@ export function LoyaltyStampCard({
               <span className={cardTheme.compactMetaText}>
                 {isNinthRewardReady ? (
                   <strong className={cn("font-semibold", cardTheme.compactStrong)}>
-                    9th-purchase ₹{creditAmount.toLocaleString("en-IN")} credit
-                    ready!
+                    9th-purchase {formatCurrencyInr(creditAmount)} credit ready!
                   </strong>
                 ) : (
                   <>
@@ -648,8 +647,7 @@ export function LoyaltyStampCard({
                       {card.remainingStamps} more{" "}
                       {card.remainingStamps === 1 ? "badge" : "badges"}
                     </strong>{" "}
-                    for 9th-purchase ₹{creditAmount.toLocaleString("en-IN")}{" "}
-                    credit
+                    for 9th-purchase {formatCurrencyInr(creditAmount)} credit
                   </>
                 )}
               </span>

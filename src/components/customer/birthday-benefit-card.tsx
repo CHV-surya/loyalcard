@@ -6,6 +6,7 @@ import { Cake, CheckCircle2, ChevronRight, Sparkles } from "lucide-react"
 import { SurfaceCard } from "@/components/shared/surface-card"
 import { StatusBadge } from "@/components/shared/status-badge"
 import { ROUTES } from "@/constants/routes"
+import { formatCurrencyInr } from "@/lib/customer-utils"
 import type { BirthdayBenefitEligibility } from "@/lib/manhar-benefits"
 
 interface BirthdayBenefitCardProps {
@@ -86,7 +87,8 @@ export function BirthdayBenefitCard({
                   : "font-serif text-sm font-semibold text-[#1C2321]"
               }
             >
-              {benefit.tierLabel} Birthday Benefit · ₹{benefit.benefitCapInr}
+              {benefit.tierLabel} Birthday Benefit ·{" "}
+              {formatCurrencyInr(benefit.benefitCapInr)}
             </p>
             <StatusBadge
               tone={
@@ -129,7 +131,7 @@ export function BirthdayBenefitCard({
           {benefit.isEligibleNow && (
             <p className="pt-0.5 text-[11px] font-medium text-[#D9AD52]">
               Show your MANHAR QR pass at billing before {benefit.windowEndIso}{" "}
-              to apply your ₹{benefit.benefitCapInr}{" "}
+              to apply your {formatCurrencyInr(benefit.benefitCapInr)}{" "}
               {benefit.benefitMode === "discount" ? "discount" : "bill credit"}.
             </p>
           )}

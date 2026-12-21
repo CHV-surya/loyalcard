@@ -14,7 +14,9 @@ export default function CustomerAppLayout({
       <CustomerNotificationsProvider>
         <div className="flex flex-1 flex-col bg-[#F8F5EC]">
           <CustomerTopBar />
-          <main className="flex-1 overflow-y-auto px-4 pt-4 pb-6">{children}</main>
+          <main className="flex-1 px-4 pt-4 pb-[calc(5.75rem+env(safe-area-inset-bottom))] md:overflow-y-auto md:pb-6">
+            {children}
+          </main>
           <CustomerBottomNav />
         </div>
       </CustomerNotificationsProvider>
