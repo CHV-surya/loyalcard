@@ -31,7 +31,6 @@ import { VASTRA_STAMP_RULES } from "@/constants/loyalty-rules"
 import { ROUTES } from "@/constants/routes"
 import {
   formatCurrencyInr,
-  formatIsoDate,
   getCustomerInitials,
 } from "@/lib/customer-utils"
 import {
@@ -49,10 +48,7 @@ import {
   isQualifyingPurchase,
   normalizeTierCode,
 } from "@/lib/membership-rules"
-import type {
-  ConfirmBillResult,
-  EligibleVoucherSummary,
-} from "@/types/billing"
+import type { ConfirmBillResult } from "@/types/billing"
 import type { Customer } from "@/types/customer"
 import { cn } from "@/lib/utils"
 
@@ -60,7 +56,6 @@ type ConfirmedBillSuccess = Extract<ConfirmBillResult, { ok: true }>
 
 interface CustomerVerificationPanelProps {
   customer: Customer | null
-  eligibleVouchers: EligibleVoucherSummary[]
   birthdayBenefit?: BirthdayBenefitEligibility
   verificationSource: "qr" | "manual" | null
   staffName: string
@@ -88,16 +83,6 @@ function createIdempotencyKey(customerId: string): string {
   return `bill-${customerId}-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`
 }
 
-function formatVoucherBenefit(v: EligibleVoucherSummary): string {
-  if (v.rewardType === "percentage_discount" && v.rewardPercent) {
-    return `${v.rewardPercent}% discount on this bill`
-  }
-  if (v.rewardType === "free_purchase_cap" && v.rewardMaxValueInr) {
-    return `Free purchase up to ${formatCurrencyInr(v.rewardMaxValueInr)}`
-  }
-  return "Complimentary reward benefit"
-}
-
 function parseNonNegativeInput(raw: string): { valid: boolean; value: number } {
   const trimmed = raw.trim()
   if (trimmed === "") return { valid: true, value: 0 }
@@ -108,7 +93,6 @@ function parseNonNegativeInput(raw: string): { valid: boolean; value: number } {
 
 export function CustomerVerificationPanel({
   customer,
-  eligibleVouchers,
   birthdayBenefit,
   verificationSource,
   staffName,
@@ -126,9 +110,6 @@ export function CustomerVerificationPanel({
     React.useState("")
   const [offerItemDiscountInput, setOfferItemDiscountInput] =
     React.useState("")
-  const [selectedVoucherCode, setSelectedVoucherCode] = React.useState<
-    string | null
-  >(null)
   const [applyNinthPurchaseReward, setApplyNinthPurchaseReward] =
     React.useState(false)
   const [applyBirthdayBenefit, setApplyBirthdayBenefit] = React.useState(false)
@@ -197,18 +178,10 @@ export function CustomerVerificationPanel({
   const hasValidBillTotal =
     regularParsed.valid && offerParsed.valid && totalBillInr > 0
 
-  const selectedVoucher =
-    isMembershipActive && selectedVoucherCode !== null
-      ? eligibleVouchers.find((v) => v.voucherCode === selectedVoucherCode) ??
-        null
-      : null
-
   const effectiveNinthRewardToggle =
-    isEligibleForNinthReward && applyNinthPurchaseReward && !selectedVoucher
+    isEligibleForNinthReward && applyNinthPurchaseReward
 
-  const anyCycleRewardSelected = Boolean(
-    selectedVoucher || effectiveNinthRewardToggle
-  )
+  const anyCycleRewardSelected = Boolean(effectiveNinthRewardToggle)
 
   const effectiveBirthdayToggle =
     isMembershipActive &&
@@ -269,29 +242,8 @@ export function CustomerVerificationPanel({
               finalPayableAmountInr: vCalc.finalPayableAmountInr,
             }
           })()
-        : selectedVoucher
-          ? (() => {
-              const vCalc = calculateRewardRedemption({
-                originalPurchaseAmountInr: totalBillInr,
-                rewardType: selectedVoucher.rewardType,
-                rewardPercent: selectedVoucher.rewardPercent ?? null,
-                rewardMaxValueInr: selectedVoucher.rewardMaxValueInr ?? null,
-              })
-              return {
-                regularItemsAmountInr: regularParsed.value,
-                offerItemsAmountInr: offerParsed.value,
-                totalBillInr: vCalc.originalPurchaseAmountInr,
-                manharOfferDiscountInr: 0,
-                offerItemDiscountInr: 0,
-                membershipDiscountInr: 0,
-                birthdayBenefitAmountInr: 0,
-                voucherDiscountAmountInr: vCalc.discountOrRewardValueInr,
-                totalSavedInr: vCalc.discountOrRewardValueInr,
-                finalPayableAmountInr: vCalc.finalPayableAmountInr,
-              }
-            })()
-          : (() => {
-              const cat = categoryPreview!
+        : (() => {
+            const cat = categoryPreview!
               const remainingAfterDiscounts = roundCurrencyInr(
                 Math.max(0, totalBillInr - cat.totalSavedInr)
               )
@@ -387,7 +339,6 @@ export function CustomerVerificationPanel({
         originalAmountInr: billPreview.totalBillInr,
         manharOfferDiscountInr: billPreview.manharOfferDiscountInr,
         offerItemDiscountInr: billPreview.offerItemDiscountInr,
-        applyVoucherCode: selectedVoucher?.voucherCode,
         applyNinthPurchaseReward: effectiveNinthRewardToggle || undefined,
         applyBirthdayBenefit: effectiveBirthdayToggle || undefined,
         isExchangePurchase: isExchangePurchase || undefined,
@@ -400,7 +351,6 @@ export function CustomerVerificationPanel({
         setOfferItemsInput("")
         setManharOfferDiscountInput("")
         setOfferItemDiscountInput("")
-        setSelectedVoucherCode(null)
         setApplyNinthPurchaseReward(false)
         setApplyBirthdayBenefit(false)
         setIsExchangePurchase(false)
@@ -425,7 +375,6 @@ export function CustomerVerificationPanel({
     setOfferItemsInput("")
     setManharOfferDiscountInput("")
     setOfferItemDiscountInput("")
-    setSelectedVoucherCode(null)
     setApplyNinthPurchaseReward(false)
     setApplyBirthdayBenefit(false)
     setIsExchangePurchase(false)
@@ -923,7 +872,6 @@ export function CustomerVerificationPanel({
                       const next = e.target.checked
                       setApplyNinthPurchaseReward(next)
                       if (next) {
-                        setSelectedVoucherCode(null)
                         setApplyBirthdayBenefit(false)
                         setManharOfferDiscountInput("")
                         setOfferItemDiscountInput("")
@@ -993,7 +941,6 @@ export function CustomerVerificationPanel({
                       idempotencyKeyRef.current = ""
                       const next = e.target.checked
                       setApplyBirthdayBenefit(next)
-                      if (next) setSelectedVoucherCode(null)
                     }}
                     className="mt-0.5 size-4 rounded border-[#063D2E] accent-[#063D2E]"
                   />
@@ -1019,89 +966,6 @@ export function CustomerVerificationPanel({
                   {effectiveBirthdayToggle ? "Applied" : "Apply"}
                 </span>
               </label>
-            </div>
-          )}
-
-          {/* 3b. Available 8-Badge Reward Selection */}
-          {eligibleVouchers.length > 0 && (
-            <div className="space-y-2.5 rounded-2xl border-2 border-[#D9AD52]/70 bg-[#F3E8CE]/35 p-4">
-              <div className="flex items-center justify-between gap-2">
-                <div className="flex items-center gap-2">
-                  <Gift className="size-4 text-[#8B6418]" />
-                  <p className="text-xs font-bold tracking-wide text-[#022B20] uppercase">
-                    8-Badge Completion Reward Available
-                  </p>
-                </div>
-                <StatusBadge tone="gold">Optional on this bill</StatusBadge>
-              </div>
-
-              <div className="space-y-2">
-                {eligibleVouchers.map((voucher) => {
-                  const isSelected = selectedVoucherCode === voucher.voucherCode
-                  return (
-                    <label
-                      key={voucher.voucherCode}
-                      className={cn(
-                        "flex cursor-pointer items-start justify-between gap-3 rounded-xl border p-3 transition-colors",
-                        isSelected
-                          ? "border-[#063D2E] bg-white shadow-xs"
-                          : "border-[#D9AD52]/40 bg-white/80 hover:border-[#063D2E]/50"
-                      )}
-                    >
-                      <div className="flex items-start gap-2.5">
-                        <input
-                          type="checkbox"
-                          checked={isSelected}
-                          onChange={() => {
-                            idempotencyKeyRef.current = ""
-                            const nextCode = isSelected
-                              ? null
-                              : voucher.voucherCode
-                            setSelectedVoucherCode(nextCode)
-                            if (nextCode) {
-                              setApplyBirthdayBenefit(false)
-                              setManharOfferDiscountInput("")
-                              setOfferItemDiscountInput("")
-                            }
-                          }}
-                          className="mt-0.5 size-4 rounded border-[#063D2E] accent-[#063D2E]"
-                        />
-                        <div className="space-y-0.5 text-xs">
-                          <p className="font-semibold text-[#1C2321]">
-                            {voucher.rewardName}
-                          </p>
-                          <p className="text-[11px] font-medium text-[#063D2E]">
-                            {formatVoucherBenefit(voucher)}
-                          </p>
-                          <p className="text-[10px] text-[#5B6662]">
-                            Voucher{" "}
-                            <span className="font-mono font-semibold text-[#1C2321]">
-                              {voucher.voucherCode}
-                            </span>{" "}
-                            · Valid until {formatIsoDate(voucher.expiryDate)}
-                          </p>
-                        </div>
-                      </div>
-                      <span
-                        className={cn(
-                          "shrink-0 rounded-full px-2 py-0.5 text-[10px] font-semibold",
-                          isSelected
-                            ? "bg-[#063D2E] text-[#F8F5EC]"
-                            : "bg-[#F8F5EC] text-[#5B6662]"
-                        )}
-                      >
-                        {isSelected ? "Applied" : "Apply"}
-                      </span>
-                    </label>
-                  )
-                })}
-              </div>
-
-              <p className="text-[11px] text-[#5B6662]">
-                {selectedVoucher
-                  ? `Applying voucher ${selectedVoucher.voucherCode} resets badge progress to 0/${threshold} and disables manual offer discount on this bill to prevent double discounting.`
-                  : "Leave unchecked if the customer wants to save this reward for a future visit."}
-              </p>
             </div>
           )}
 
@@ -1337,11 +1201,6 @@ export function CustomerVerificationPanel({
                   9th-purchase reward applied — cycle resets to 0/{threshold} on
                   confirmation.
                 </p>
-              ) : selectedVoucher ? (
-                <p className="text-[11px] font-semibold text-[#8B6418]">
-                  8-badge reward applied — cycle resets to 0/{threshold} on
-                  confirmation.
-                </p>
               ) : willEarnBadge ? (
                 <p className="text-[11px] font-semibold text-[#063D2E]">
                   Qualifies for Badge #{collected + 1} ({collected} →{" "}
@@ -1422,10 +1281,8 @@ export function CustomerVerificationPanel({
                     <p className="text-[10px] text-[#F8F5EC]/75">
                       {effectiveNinthRewardToggle
                         ? `9th-Purchase Reward (${tierConfig.rewardTitle})`
-                        : selectedVoucher
-                          ? `Loyalty Reward (${selectedVoucher.rewardName})`
-                          : [
-                              "MANHAR Discount + Membership",
+                        : [
+                            "MANHAR Discount + Membership",
                               billPreview.offerItemDiscountInr > 0
                                 ? "Offer Discount"
                                 : null,
@@ -1501,14 +1358,6 @@ export function CustomerVerificationPanel({
                       </span>
                     </div>
                   )}
-                {selectedVoucher && billPreview.voucherDiscountAmountInr > 0 && (
-                  <div className="flex items-center justify-between">
-                    <span>Loyalty Reward ({selectedVoucher.rewardName})</span>
-                    <span className="tabular-nums">
-                      -{formatCurrencyInr(billPreview.voucherDiscountAmountInr)}
-                    </span>
-                  </div>
-                )}
                 <div className="flex items-center justify-between border-t border-[#E5DFCF] pt-1.5 font-medium text-[#5B6662]">
                   <span>Final Payable Amount</span>
                   <span className="tabular-nums">
@@ -1553,11 +1402,7 @@ export function CustomerVerificationPanel({
       <VastraModal
         open={confirmOpen}
         onOpenChange={setConfirmOpen}
-        title={
-          selectedVoucher
-            ? "Confirm Bill & 8-Badge Reward"
-            : "Confirm Customer Bill"
-        }
+        title="Confirm Customer Bill"
         description="Verify the four primary totals and supporting breakdown before recording this bill permanently."
         footer={
           <>
@@ -1682,10 +1527,8 @@ export function CustomerVerificationPanel({
                       ? "Exchange purchase — no badge issued"
                       : effectiveNinthRewardToggle
                         ? `Redeem 9th-purchase reward & reset to 0/${threshold}`
-                        : selectedVoucher
-                          ? `Redeem voucher & reset to 0/${threshold}`
-                          : willEarnBadge
-                            ? `+1 badge (${collected} → ${collected + 1}/${threshold})`
+                        : willEarnBadge
+                          ? `+1 badge (${collected} → ${collected + 1}/${threshold})`
                             : qualifiesForBadge && isCardFull
                               ? "Card full (reward kept)"
                               : "No badge"}

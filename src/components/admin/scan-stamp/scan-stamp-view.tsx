@@ -21,10 +21,7 @@ import {
 import { ROUTES } from "@/constants/routes"
 import { vastraToast } from "@/lib/toast"
 import type { BirthdayBenefitEligibility } from "@/lib/manhar-benefits"
-import type {
-  ConfirmBillResult,
-  EligibleVoucherSummary,
-} from "@/types/billing"
+import type { ConfirmBillResult } from "@/types/billing"
 import { cn } from "@/lib/utils"
 
 type ConfirmedBillSuccess = Extract<ConfirmBillResult, { ok: true }>
@@ -41,9 +38,6 @@ export function ScanStampView() {
   const [verifiedCustomerId, setVerifiedCustomerId] = React.useState<
     string | null
   >(null)
-  const [eligibleVouchers, setEligibleVouchers] = React.useState<
-    EligibleVoucherSummary[]
-  >([])
   const [birthdayBenefit, setBirthdayBenefit] = React.useState<
     BirthdayBenefitEligibility | undefined
   >(undefined)
@@ -73,7 +67,6 @@ export function ScanStampView() {
         else setManualError(res.error)
         setVerifiedCustomerId(null)
         setVerifiedCustomerSnapshot(null)
-        setEligibleVouchers([])
         setVerificationSource(null)
         setLastBillResult(null)
         vastraToast.error("Unknown member", res.error)
@@ -86,7 +79,6 @@ export function ScanStampView() {
       setLastBillResult(null)
       setVerifiedCustomerId(res.customer.id)
       setVerifiedCustomerSnapshot(res.customer)
-      setEligibleVouchers(res.eligibleVouchers)
       setBirthdayBenefit(res.birthdayBenefit)
       setVerificationSource(source)
 
@@ -110,7 +102,6 @@ export function ScanStampView() {
         setScanError(parsed.error)
         setVerifiedCustomerId(null)
         setVerifiedCustomerSnapshot(null)
-        setEligibleVouchers([])
         setVerificationSource(null)
         vastraToast.error("Invalid QR code", parsed.error)
         return
@@ -181,7 +172,6 @@ export function ScanStampView() {
 
       setBillError(null)
       setLastBillResult(result)
-      setEligibleVouchers(result.eligibleVouchers)
       if (result.birthdayBenefit) {
         setBirthdayBenefit(result.birthdayBenefit)
       }
@@ -235,7 +225,6 @@ export function ScanStampView() {
   const handleClearCustomer = () => {
     setVerifiedCustomerId(null)
     setVerifiedCustomerSnapshot(null)
-    setEligibleVouchers([])
     setBirthdayBenefit(undefined)
     setVerificationSource(null)
     setBillError(null)
@@ -314,7 +303,6 @@ export function ScanStampView() {
           <CustomerVerificationPanel
             key={verifiedCustomer?.id ?? "standby"}
             customer={verifiedCustomer}
-            eligibleVouchers={eligibleVouchers}
             birthdayBenefit={birthdayBenefit}
             verificationSource={verificationSource}
             staffName={user.name}
