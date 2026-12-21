@@ -17,8 +17,6 @@ import {
 } from "@/lib/manhar-benefits"
 import { parseVastraQrPayload } from "@/lib/qr-utils"
 import { mapCustomerToDto, mapEligibleVoucherSummary } from "@/server/mappers"
-import { normalizeTierCode } from "@/lib/membership-rules"
-import { isFirstSilverPurchaseDiscountExcluded } from "@/server/services/billing.service"
 import { membershipService } from "@/server/services/membership.service"
 import { badgeExpiryService } from "@/server/services/badge-expiry.service"
 import { membershipInactivityService } from "@/server/services/membership-inactivity.service"
@@ -100,7 +98,6 @@ export async function POST(request: Request) {
       bills,
       settings,
       bdayRedemptions,
-      firstSilverPurchaseDiscountExcluded,
     ] = await Promise.all([
       membershipService.getTierConfig(membership.tier),
       db
@@ -129,11 +126,6 @@ export async function POST(request: Request) {
         .select({ birthdayYear: birthdayBenefitRedemptions.birthdayYear })
         .from(birthdayBenefitRedemptions)
         .where(eq(birthdayBenefitRedemptions.customerId, membership.customer.id)),
-      isFirstSilverPurchaseDiscountExcluded({
-        customerId: membership.customer.id,
-        tierCode: normalizeTierCode(membership.tier),
-        dbOrTx: db,
-      }),
     ])
 
     const manharDiscountPercent = settings.manharDiscountPercent
@@ -218,8 +210,6 @@ export async function POST(request: Request) {
           ? activitySync?.evaluation.reason ?? null
           : null,
         isEligibleForNinthReward,
-        isFirstSilverPurchaseDiscountExcluded:
-          isMembershipActive && firstSilverPurchaseDiscountExcluded,
         manharDiscountPercent,
         birthdayBenefit,
         eligibleVouchers,

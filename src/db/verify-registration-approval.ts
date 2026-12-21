@@ -671,8 +671,7 @@ async function main() {
       scanBillRes.status === 201 &&
         scanBillData.badgeEarned === true &&
         scanBillData.currentStamps === 2 &&
-        scanBillData.bill?.manharMemberDiscountInr === 50 &&
-        scanBillData.firstSilverPurchaseDiscountExcluded === false,
+        scanBillData.bill?.manharMemberDiscountInr === 50,
       `Next qualifying QR scan (2nd purchase) must award 2nd badge & apply 50% Silver membership discount: ${JSON.stringify(scanBillData)}`
     )
 
@@ -968,10 +967,10 @@ async function main() {
       .from(sessions)
       .where(eq(sessions.userId, signupAData.user.id))
     assert(
-      deletedProfileRow?.isArchived === true &&
-        deletedUserRow?.isActive === false &&
+      !deletedProfileRow &&
+        !deletedUserRow &&
         remainingSessionsA.length === 0,
-      "Deleting customer must archive profile, deactivate user, and purge all active sessions"
+      "Deleting customer must permanently remove profile, auth user, and all active sessions"
     )
 
     const deletedPollRes = await fetch(
@@ -993,11 +992,8 @@ async function main() {
     })
     const deletedReloginBody = await deletedReloginRes.json()
     assert(
-      deletedReloginRes.status === 403 &&
-        String(deletedReloginBody.error || "").includes(
-          "Your account is no longer active"
-        ),
-      `Deleted customer re-login must be blocked 403 with inactive message: ${JSON.stringify(deletedReloginBody)}`
+      deletedReloginRes.status === 401,
+      `Permanently deleted customer re-login must be rejected 401: ${JSON.stringify(deletedReloginBody)}`
     )
 
     // Legacy archived-profile edge case (profile archived while user still active & logged in):

@@ -66,6 +66,9 @@ export const customerProfiles = pgTable(
         length: 64,
       }
     ),
+    firstPurchaseExemptionConsumed: boolean("first_purchase_exemption_consumed")
+      .notNull()
+      .default(false),
     rejectedAt: timestamp("rejected_at", { withTimezone: true }),
     rejectedByUserId: uuid("rejected_by_user_id").references(() => users.id, {
       onDelete: "set null",

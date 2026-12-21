@@ -62,7 +62,6 @@ interface CustomerVerificationPanelProps {
   customer: Customer | null
   eligibleVouchers: EligibleVoucherSummary[]
   birthdayBenefit?: BirthdayBenefitEligibility
-  isFirstSilverPurchaseDiscountExcluded?: boolean
   verificationSource: "qr" | "manual" | null
   staffName: string
   staffRole: "admin" | "staff"
@@ -111,7 +110,6 @@ export function CustomerVerificationPanel({
   customer,
   eligibleVouchers,
   birthdayBenefit,
-  isFirstSilverPurchaseDiscountExcluded = false,
   verificationSource,
   staffName,
   staffRole,
@@ -167,12 +165,7 @@ export function CustomerVerificationPanel({
   const tierCode = tierConfig.tierCode
   const tierStyle = getTierBadgeStyle(tierCode)
   const isMembershipActive = customer.isMembershipActive !== false
-  const silverFirstPurchaseActive =
-    isMembershipActive &&
-    tierCode === "silver" &&
-    isFirstSilverPurchaseDiscountExcluded
-  const excludeMembershipDiscount =
-    !isMembershipActive || silverFirstPurchaseActive
+  const excludeMembershipDiscount = !isMembershipActive
   const membershipSharePct = excludeMembershipDiscount
     ? 0
     : MEMBERSHIP_DISCOUNT_SHARE_PERCENT[tierCode]
@@ -770,9 +763,7 @@ export function CustomerVerificationPanel({
                     </strong>{" "}
                     · Membership Discount:{" "}
                     <strong className="text-[#D9AD52]">
-                      {silverFirstPurchaseActive
-                        ? "0% on 1st purchase (50% from 2nd qualifying purchase)"
-                        : `${membershipSharePct}% of MANHAR Discount`}
+                      {`${membershipSharePct}% of MANHAR Discount`}
                     </strong>
                   </p>
                 </div>
@@ -804,28 +795,6 @@ export function CustomerVerificationPanel({
                   history are preserved, but active membership discounts (0%),
                   birthday benefits, badges, and 9th-purchase rewards are
                   disabled while inactive.
-                </p>
-              </div>
-            </div>
-          )}
-
-          {/* First Silver Purchase Rule Banner (Authoritative Server History) */}
-          {silverFirstPurchaseActive && (
-            <div
-              role="status"
-              data-first-silver-purchase="true"
-              className="flex items-start gap-2.5 rounded-xl border border-[#D9AD52]/65 bg-[#F3E8CE]/45 p-3.5 text-xs text-[#1C2321]"
-            >
-              <Sparkles className="mt-0.5 size-4 shrink-0 text-[#8B6418]" />
-              <div className="space-y-0.5">
-                <p className="font-semibold text-[#022B20]">
-                  First Silver Qualifying Purchase · Membership Discount Excluded
-                </p>
-                <p className="text-[11px] leading-relaxed text-[#5B6662]">
-                  The 50% Silver membership discount is excluded until the
-                  customer completes their first qualifying purchase (starts from
-                  the 2nd qualifying purchase). Manual MANHAR Discount, Offer
-                  Discount, and Badge #1 still apply normally.
                 </p>
               </div>
             </div>
@@ -1375,7 +1344,7 @@ export function CustomerVerificationPanel({
                 </p>
               ) : willEarnBadge ? (
                 <p className="text-[11px] font-semibold text-[#063D2E]">
-                  Qualifies for +1 {tierConfig.displayName} badge ({collected} →{" "}
+                  Qualifies for Badge #{collected + 1} ({collected} →{" "}
                   {collected + 1}/{threshold}
                   {willCompleteCard
                     ? ` · Unlocks 9th-purchase ${tierConfig.rewardTitle}!`
@@ -1435,9 +1404,7 @@ export function CustomerVerificationPanel({
                     <span className="text-sm font-semibold text-[#1C2321]">
                       3. Membership Discount{" "}
                       <span className="text-xs font-normal text-[#5B6662]">
-                        {silverFirstPurchaseActive
-                          ? "(Silver 0% · 1st purchase)"
-                          : `(${tierConfig.displayName} ${membershipSharePct}%)`}
+                        ({tierConfig.displayName} {membershipSharePct}%)
                       </span>
                     </span>
                     <span className="font-serif text-lg font-bold text-[#063D2E] tabular-nums">

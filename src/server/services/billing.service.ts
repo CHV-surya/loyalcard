@@ -1,7 +1,7 @@
 import "server-only"
 
 import crypto from "node:crypto"
-import { and, desc, eq, gte, inArray, ne, sql } from "drizzle-orm"
+import { and, desc, eq, gte, sql } from "drizzle-orm"
 import { getDb } from "@/db"
 import {
   birthdayBenefitRedemptions,
@@ -57,63 +57,7 @@ import {
   toTimeLabel,
 } from "@/server/mappers"
 import type { SearchBillResultDto } from "@/types/billing"
-import type {
-  MembershipRewardType,
-  MembershipTierCode,
-} from "@/types/membership"
-
-type DbInstance = ReturnType<typeof getDb>
-type DbOrTx =
-  | DbInstance
-  | Parameters<Parameters<DbInstance["transaction"]>[0]>[0]
-
-/**
- * Determines from authoritative server-side transaction history (never frontend
- * badge count) whether a Silver member has NOT yet completed a prior qualifying
- * purchase.
- *
- * Rules:
- * - Applies ONLY to Silver (`tierCode === "silver"`). Gold & Platinum are unaffected.
- * - Counts committed non-rejected qualifying regular purchases (`store_bills` with
- *   `badgeEarned = true` and `isExchangePurchase = false`, or `stamp_transactions`
- *   with `source IN ('qr_scan', 'manual_lookup')` and `status != 'rejected'`).
- * - Exchange purchases, below-threshold bills, and birthday bonus grants do NOT
- *   satisfy the first qualifying purchase requirement.
- */
-export async function isFirstSilverPurchaseDiscountExcluded(params: {
-  customerId: string
-  tierCode: MembershipTierCode
-  dbOrTx: DbOrTx
-}): Promise<boolean> {
-  if (params.tierCode !== "silver") return false
-
-  const [priorQualifyingBills, priorQualifyingStamps] = await Promise.all([
-    params.dbOrTx
-      .select({ id: storeBills.id })
-      .from(storeBills)
-      .where(
-        and(
-          eq(storeBills.customerId, params.customerId),
-          eq(storeBills.badgeEarned, true),
-          eq(storeBills.isExchangePurchase, false)
-        )
-      )
-      .limit(1),
-    params.dbOrTx
-      .select({ id: stampTransactions.id })
-      .from(stampTransactions)
-      .where(
-        and(
-          eq(stampTransactions.customerId, params.customerId),
-          ne(stampTransactions.status, "rejected"),
-          inArray(stampTransactions.source, ["qr_scan", "manual_lookup"])
-        )
-      )
-      .limit(1),
-  ])
-
-  return priorQualifyingBills.length === 0 && priorQualifyingStamps.length === 0
-}
+import type { MembershipRewardType } from "@/types/membership"
 
 function formatTodayIso(): string {
   return new Date().toISOString().slice(0, 10)
@@ -658,16 +602,7 @@ export const billingService = {
       const tierConfig = await membershipService.getTierConfig(tierCode, tx)
       const effectiveBadgesRequired = configuredStampsPerCard
 
-      // 6a. Authoritative first-Silver-qualifying-purchase check under row lock
-      // (prevents concurrent requests from both applying or bypassing the rule).
-      const firstSilverPurchaseDiscountExcluded =
-        await isFirstSilverPurchaseDiscountExcluded({
-          customerId: customer.id,
-          tierCode,
-          dbOrTx: tx,
-        })
-
-      // 6b. Enforce individual 1-calendar-year badge expiry under row lock
+      // 6a. Enforce individual 1-calendar-year badge expiry under row lock
       const badgeSync =
         await badgeExpiryService.computeAndSyncActiveStampsForCustomer({
           customerId: customer.id,
@@ -1187,13 +1122,12 @@ export const billingService = {
       }
 
       // =========================================================================
-      // BRANCH B: Category-Based Bill (Manual MANHAR Offer Discount + Membership Share + Optional Birthday Benefit)
-      // - Inactive memberships receive 0% active membership discount and no badges.
-      // - Newly registered Silver members receive 0% membership discount until they have
-      //   completed their first qualifying purchase (starting 50% from 2nd qualifying purchase).
+      // BRANCH B: Category-Based Bill (Manual MANHAR Discount + Membership Share + Optional Birthday Benefit)
+      // - Active memberships always apply their current tier share (Silver 50%, Gold 80%, Platinum 100%)
+      //   on the manually entered MANHAR Discount (Offer Discount excluded).
+      // - Inactive memberships (6+ months inactivity) receive 0% active membership discount and no badges.
       // =========================================================================
-      const excludeMembershipDiscount =
-        !isMembershipActive || firstSilverPurchaseDiscountExcluded
+      const excludeMembershipDiscount = !isMembershipActive
       const categoryCalc = calculateCategoryBill({
         regularItemsAmountInr: regularItems,
         offerItemsAmountInr: offerItems,
@@ -1406,9 +1340,7 @@ export const billingService = {
 
         statusMessage = cardCompleted
           ? `Bill confirmed & Badge ${newStamps}/${effectiveBadgesRequired} issued — customer is now eligible for the 9th-purchase ${tierConfig.rewardTitle}!`
-          : firstSilverPurchaseDiscountExcluded
-            ? `First qualifying Silver purchase confirmed — +1 Silver badge issued (${newStamps}/${effectiveBadgesRequired}). Silver 50% membership discount starts from the 2nd qualifying purchase.`
-            : `Bill confirmed & +1 ${tierConfig.displayName} badge issued (${newStamps}/${effectiveBadgesRequired}).`
+          : `Bill confirmed & +1 ${tierConfig.displayName} badge issued (${newStamps}/${effectiveBadgesRequired}).`
       } else if (isExchangePurchase) {
         statusMessage = `Exchange bill recorded (₹${originalAmount.toLocaleString("en-IN")}). Exchange purchases are not eligible for loyalty badges and do not count toward the next loyalty reward cycle.`
       } else if (!isMembershipActive) {
@@ -1569,9 +1501,6 @@ export const billingService = {
         isEligibleForNinthReward:
           isMembershipActive && newStamps >= effectiveBadgesRequired,
         isMembershipActive,
-        firstSilverPurchaseDiscountExcluded,
-        isFirstSilverPurchaseDiscountExcludedNext:
-          firstSilverPurchaseDiscountExcluded && !badgeEarned,
         eligibleVouchers: currentVouchers.map(mapEligibleVoucherSummary),
         birthdayBenefit: updatedBirthdayEligibility,
         idempotentReplay: false,

@@ -264,8 +264,36 @@ async function main() {
       null,
       "Must not invent a fake billSummary before billing transaction exists"
     )
+    const [deferredMembershipRow] = await db
+      .select()
+      .from(loyaltyMemberships)
+      .where(eq(loyaltyMemberships.customerId, custDeferred.profile.id))
+      .limit(1)
+    const validateAfterApprove = await apiRequest(
+      adminJar,
+      "/api/admin/stamps/validate",
+      {
+        method: "POST",
+        body: JSON.stringify({
+          payload: deferredMembershipRow.membershipCode,
+          mode: "manual",
+        }),
+      }
+    )
+    assert.equal(validateAfterApprove.status, 200)
+    const valAfterData = validateAfterApprove.json as {
+      isFirstSilverPurchaseDiscountExcluded?: boolean
+      customer: { currentStamps: number }
+    }
+    assert.equal(
+      valAfterData.isFirstSilverPurchaseDiscountExcluded,
+      undefined,
+      "Validate API must not return first-purchase 0% discount flag"
+    )
+    assert.equal(valAfterData.customer.currentStamps, 1)
+
     console.log(
-      "  ✓ 2. Scenario B: Approved with new bill number (no fake bill, 1st badge stores bill number)"
+      "  ✓ 2. Scenario B: Approved with new bill number (1/8 badge, no first-purchase 0% discount logic)"
     )
 
     // 3. Duplicate bill number rejected for another customer (both during approval and during billing)
@@ -372,7 +400,7 @@ async function main() {
     assert.equal(defSlot1After.stamps[0].billSummary?.totalBillInr, 3000)
     assert.equal(
       defSlot1After.stamps[0].billSummary?.finalPayableAmountInr,
-      2700
+      2600
     )
 
     // Trying to submit the same bill number again is blocked as duplicate
@@ -396,29 +424,100 @@ async function main() {
       "  ✓ 4. Scenario B later billing auto-linked to Badge #1 ONCE with real summary & zero duplicate badge"
     )
 
-    // Next eligible QR scan with a NEW bill number awards Badge #2 (1 -> 2/8)
+    // Next eligible QR scan with a NEW bill number (2nd purchase) awards Badge #2 (1 -> 2/8)
+    // AND applies normal Silver 50% membership discount (50% of ₹450 MANHAR Discount = ₹225; Offer Discount ₹200 excluded!)
     const secondPurchaseDef = await apiRequest(adminJar, "/api/admin/billing", {
       method: "POST",
       body: JSON.stringify({
         customerId: custDeferred.profile.id,
         manualBillNumber: `INV-DEF-2ND-${suffix}`,
-        regularItemsAmountInr: 1500,
-        offerItemsAmountInr: 0,
-        originalAmountInr: 1500,
-        manharOfferDiscountInr: 100,
-        offerItemDiscountInr: 0,
+        regularItemsAmountInr: 2000,
+        offerItemsAmountInr: 1000,
+        originalAmountInr: 3000,
+        manharOfferDiscountInr: 450,
+        offerItemDiscountInr: 200,
         source: "qr_scan",
         bypassDuplicateCooldown: true,
         idempotencyKey: `idem-def-2nd-${suffix}`,
       }),
     })
     assert.equal(secondPurchaseDef.status, 201)
+    const secondPurchaseData = secondPurchaseDef.json as {
+      currentStamps: number
+      bill: {
+        manharMemberDiscountInr: number
+        totalSavedInr: number
+        finalPayableAmountInr: number
+      }
+    }
+    assert.equal(secondPurchaseData.currentStamps, 2)
     assert.equal(
-      (secondPurchaseDef.json as { currentStamps: number }).currentStamps,
+      secondPurchaseData.bill.manharMemberDiscountInr,
+      225,
+      "2nd purchase must apply 50% Silver discount on ₹450 MANHAR Discount (= ₹225), excluding Offer Discount"
+    )
+    assert.equal(secondPurchaseData.bill.totalSavedInr, 875) // 450 + 200 + 225
+    assert.equal(secondPurchaseData.bill.finalPayableAmountInr, 2125)
+
+    // Exchange purchase must NOT advance badge progress (stays 2/8)
+    const exchangePurchase = await apiRequest(adminJar, "/api/admin/billing", {
+      method: "POST",
+      body: JSON.stringify({
+        customerId: custDeferred.profile.id,
+        manualBillNumber: `INV-DEF-EXCH-${suffix}`,
+        regularItemsAmountInr: 1500,
+        offerItemsAmountInr: 0,
+        originalAmountInr: 1500,
+        manharOfferDiscountInr: 100,
+        offerItemDiscountInr: 0,
+        isExchangePurchase: true,
+        source: "qr_scan",
+        bypassDuplicateCooldown: true,
+        idempotencyKey: `idem-def-exch-${suffix}`,
+      }),
+    })
+    assert.equal(exchangePurchase.status, 201)
+    assert.equal(
+      (exchangePurchase.json as { currentStamps: number; badgeEarned: boolean })
+        .currentStamps,
       2
     )
+    assert.equal(
+      (exchangePurchase.json as { badgeEarned: boolean }).badgeEarned,
+      false
+    )
+
+    // Purchases 3..8 award badges 3/8 -> 8/8 sequentially with 50% Silver discount
+    for (let nextBadge = 3; nextBadge <= 8; nextBadge += 1) {
+      const seqRes = await apiRequest(adminJar, "/api/admin/billing", {
+        method: "POST",
+        body: JSON.stringify({
+          customerId: custDeferred.profile.id,
+          manualBillNumber: `INV-DEF-${nextBadge}-${suffix}`,
+          regularItemsAmountInr: 1500,
+          offerItemsAmountInr: 0,
+          originalAmountInr: 1500,
+          manharOfferDiscountInr: 100,
+          offerItemDiscountInr: 0,
+          source: "qr_scan",
+          bypassDuplicateCooldown: true,
+          idempotencyKey: `idem-def-${nextBadge}-${suffix}`,
+        }),
+      })
+      assert.equal(seqRes.status, 201)
+      const seqData = seqRes.json as {
+        currentStamps: number
+        isEligibleForNinthReward: boolean
+        bill: { manharMemberDiscountInr: number }
+      }
+      assert.equal(seqData.currentStamps, nextBadge)
+      assert.equal(seqData.bill.manharMemberDiscountInr, 50)
+      if (nextBadge === 8) {
+        assert.equal(seqData.isEligibleForNinthReward, true)
+      }
+    }
     console.log(
-      "  ✓ 5. Next eligible QR scan awarded 2nd badge (1 -> 2/8) cleanly"
+      "  ✓ 5. 2nd purchase applied 50% Silver discount (₹225 on ₹450) & awarded Badge #2; exchange excluded; purchases 3..8 reached 8/8"
     )
 
     // 6. SCENARIO A: Approval with an EXISTING unassigned bill links that exact transaction

@@ -86,8 +86,6 @@ export type ConfirmBillResult =
       stampsPerCard: number
       isEligibleForNinthReward?: boolean
       isMembershipActive?: boolean
-      firstSilverPurchaseDiscountExcluded?: boolean
-      isFirstSilverPurchaseDiscountExcludedNext?: boolean
       eligibleVouchers: EligibleVoucherSummary[]
       birthdayBenefit?: BirthdayBenefitEligibility
       idempotentReplay: boolean
