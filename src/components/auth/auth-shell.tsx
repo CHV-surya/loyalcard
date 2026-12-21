@@ -1,9 +1,12 @@
+"use client"
+
 import * as React from "react"
 import Link from "next/link"
 import { ArrowLeft, ShieldCheck, Sparkles, Store } from "lucide-react"
 import { VastraLogo } from "@/components/shared/vastra-logo"
 import { BRAND } from "@/constants/brand"
 import { ROUTES } from "@/constants/routes"
+import { useStoreSettings } from "@/hooks/use-store-settings"
 
 interface AuthShellProps {
   title: string
@@ -13,6 +16,7 @@ interface AuthShellProps {
 }
 
 export function AuthShell({ title, subtitle, children, footer }: AuthShellProps) {
+  const { storeInfo } = useStoreSettings()
   return (
     <div className="grid min-h-screen grid-cols-1 bg-[#F8F5EC] lg:grid-cols-12">
       {/* Left Brand Panel — Desktop */}
@@ -34,7 +38,7 @@ export function AuthShell({ title, subtitle, children, footer }: AuthShellProps)
         <div className="relative z-10 my-auto max-w-md space-y-6 py-12">
           <div className="inline-flex items-center gap-2 rounded-full border border-[#F8F5EC]/15 bg-[#022B20]/70 px-3.5 py-1.5 text-xs text-[#F8F5EC]/90">
             <Sparkles className="size-3.5 text-[#D9AD52]" />
-            <span>Crafted exclusively for {BRAND.storeTitle}</span>
+            <span>Crafted exclusively for {storeInfo.storeTitle}</span>
           </div>
 
           <h2 className="font-serif text-3xl leading-tight font-semibold text-[#F8F5EC] xl:text-4xl">
@@ -66,7 +70,7 @@ export function AuthShell({ title, subtitle, children, footer }: AuthShellProps)
         </div>
 
         <div className="relative z-10 flex items-center justify-between border-t border-[#F8F5EC]/12 pt-6 text-xs text-[#F8F5EC]/65">
-          <span>{BRAND.storeLocation}</span>
+          <span>{storeInfo.location}</span>
           <span>© 2026 {BRAND.name}</span>
         </div>
       </aside>

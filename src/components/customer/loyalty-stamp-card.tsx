@@ -21,6 +21,7 @@ import {
   normalizeTierCode,
 } from "@/lib/membership-rules"
 import type { CustomerLoyaltyCard, LoyaltyStamp } from "@/types/loyalty"
+import { DEFAULT_LEGACY_COMPLETION_REWARD_TITLE } from "@/types/store-settings"
 import { cn } from "@/lib/utils"
 
 interface LoyaltyStampCardProps {
@@ -65,10 +66,18 @@ export function LoyaltyStampCard({
   const minNinthPurchaseInr =
     tierConfig.minNinthPurchaseInr ??
     getTierDefaultMinNinthPurchaseInr(tierCode)
+  const totalSlots = Math.max(2, card.stampsRequired || 8)
+  const rewardStepLabel = totalSlots === 8 ? "9th" : `#${totalSlots + 1}`
+  const customStoreRewardTitle =
+    card.storeCompletionRewardTitle &&
+    card.storeCompletionRewardTitle.trim().length > 0 &&
+    card.storeCompletionRewardTitle.trim().toLowerCase() !==
+      DEFAULT_LEGACY_COMPLETION_REWARD_TITLE.toLowerCase()
+      ? card.storeCompletionRewardTitle.trim()
+      : null
   const isNinthRewardReady =
     isMembershipActive &&
-    (card.isEligibleForNinthReward ||
-      card.stampsCollected >= card.stampsRequired)
+    (card.isEligibleForNinthReward || card.stampsCollected >= totalSlots)
 
   // =========================================================================
   // STANDARD NON-MEMBERSHIP CUSTOMER CARD (when membership is inactive > 6m)
@@ -411,7 +420,7 @@ export function LoyaltyStampCard({
           )}
         </div>
 
-        {/* 9th-Purchase Reward Headline Banner */}
+        {/* Reward Headline Banner */}
         <div
           className={cn(
             "space-y-1.5 rounded-xl border px-3 py-2.5",
@@ -424,7 +433,9 @@ export function LoyaltyStampCard({
               <span
                 className={cn("truncate text-xs font-medium", cardTheme.bannerTitle)}
               >
-                9th Purchase: {formatCurrencyInr(creditAmount)} Free Credit
+                {customStoreRewardTitle
+                  ? `${customStoreRewardTitle} · ${formatCurrencyInr(creditAmount)}`
+                  : `${rewardStepLabel} Purchase: ${formatCurrencyInr(creditAmount)} Free Credit`}
               </span>
             </div>
             <span
@@ -433,7 +444,7 @@ export function LoyaltyStampCard({
                 cardTheme.bannerAccent
               )}
             >
-              {card.stampsCollected}/8 + 9th
+              {card.stampsCollected}/{totalSlots} + {rewardStepLabel}
             </span>
           </div>
           <div
@@ -448,9 +459,18 @@ export function LoyaltyStampCard({
               <strong className={cardTheme.bannerAccent}>
                 {formatCurrencyInr(tierConfig.minQualifyingPurchaseInr)}
               </strong>
+              {(card.stampsPerPurchase ?? 1) > 1 && (
+                <>
+                  {" "}
+                  ·{" "}
+                  <strong className={cardTheme.bannerAccent}>
+                    +{card.stampsPerPurchase}/bill
+                  </strong>
+                </>
+              )}
             </span>
             <span>
-              Min 9th bill:{" "}
+              Min {rewardStepLabel} bill:{" "}
               <strong className={cardTheme.bannerAccent}>
                 {formatCurrencyInr(minNinthPurchaseInr)}
               </strong>
@@ -458,124 +478,223 @@ export function LoyaltyStampCard({
           </div>
         </div>
 
-        {/* FULL NINE-POSITION CIRCULAR BADGE RING (8 Outer + 1 Centre Reward) */}
+        {/* FULL CIRCULAR BADGE RING (8 Outer + 1 Centre Reward when 8; dynamic grid otherwise) */}
         {!compact ? (
           <div className="space-y-3 pt-0.5">
-            <div
-              className="mx-auto grid max-w-[300px] grid-cols-3 gap-3 sm:max-w-[320px] sm:gap-3.5"
-              aria-label="Nine-position loyalty card"
-            >
-              {NINE_POSITION_GRID_SLOTS.map((slot, idx) => {
-                if (slot === "center") {
-                  return (
-                    <div
-                      key="center-9th"
-                      aria-label={
-                        isNinthRewardReady
-                          ? `Position 9 centre reward ready: ₹${creditAmount} free purchase credit`
-                          : `Position 9 centre reward locked: ₹${creditAmount} free purchase credit after 8 purchases`
-                      }
-                      className={cn(
-                        "relative flex aspect-square flex-col items-center justify-center rounded-full border-2 p-1 text-center transition-all duration-300",
-                        isNinthRewardReady
-                          ? cardTheme.centerReady
-                          : cardTheme.centerLocked
-                      )}
-                    >
-                      <Gift
-                        className={cn(
-                          "size-5",
+            {totalSlots === 8 ? (
+              <div
+                className="mx-auto grid max-w-[300px] grid-cols-3 gap-3 sm:max-w-[320px] sm:gap-3.5"
+                aria-label="Nine-position loyalty card"
+              >
+                {NINE_POSITION_GRID_SLOTS.map((slot, idx) => {
+                  if (slot === "center") {
+                    return (
+                      <div
+                        key="center-9th"
+                        aria-label={
                           isNinthRewardReady
-                            ? cardTheme.centerReadyIcon
-                            : cardTheme.centerLockedIcon
-                        )}
-                      />
-                      <span
+                            ? `Position 9 centre reward ready: ₹${creditAmount} free purchase credit`
+                            : `Position 9 centre reward locked: ₹${creditAmount} free purchase credit after 8 purchases`
+                        }
                         className={cn(
-                          "mt-0.5 font-serif text-sm leading-tight font-bold tabular-nums",
+                          "relative flex aspect-square flex-col items-center justify-center rounded-full border-2 p-1 text-center transition-all duration-300",
                           isNinthRewardReady
-                            ? cardTheme.centerReadyAmount
-                            : cardTheme.centerLockedAmount
+                            ? cardTheme.centerReady
+                            : cardTheme.centerLocked
                         )}
                       >
-                        {formatCurrencyInr(creditAmount)}
-                      </span>
-                      <span
-                        className={cn(
-                          "text-[8px] font-bold tracking-wider uppercase",
-                          isNinthRewardReady
-                            ? cardTheme.centerReadySub
-                            : cardTheme.centerLockedSub
-                        )}
-                      >
-                        {isNinthRewardReady ? "9th Ready!" : "9th Reward"}
-                      </span>
-                    </div>
-                  )
-                }
-
-                const stamp = stampByPos.get(slot) ?? {
-                  position: slot,
-                  earned: false,
-                }
-                return (
-                  <button
-                    key={slot}
-                    type="button"
-                    onClick={() => onSelectStamp?.(stamp)}
-                    style={{ animationDelay: `${idx * 35}ms` }}
-                    className={cn(
-                      "group relative flex aspect-square cursor-pointer flex-col items-center justify-center rounded-full border-2 transition-all duration-200 active:scale-95",
-                      stamp.earned
-                        ? cardTheme.badgeEarned
-                        : cardTheme.badgeUnearned
-                    )}
-                    aria-label={
-                      stamp.earned
-                        ? `Badge ${slot} of 8 earned on ${stamp.date}`
-                        : `Badge ${slot} of 8 remaining`
-                    }
-                  >
-                    {stamp.earned ? (
-                      <>
+                        <Gift
+                          className={cn(
+                            "size-5",
+                            isNinthRewardReady
+                              ? cardTheme.centerReadyIcon
+                              : cardTheme.centerLockedIcon
+                          )}
+                        />
                         <span
                           className={cn(
-                            "flex size-8 items-center justify-center rounded-full border shadow-xs transition-transform group-hover:scale-105",
-                            cardTheme.badgeCheckCircle
+                            "mt-0.5 font-serif text-sm leading-tight font-bold tabular-nums",
+                            isNinthRewardReady
+                              ? cardTheme.centerReadyAmount
+                              : cardTheme.centerLockedAmount
                           )}
                         >
-                          <Check className="size-4" strokeWidth={2.8} />
+                          {formatCurrencyInr(creditAmount)}
                         </span>
                         <span
-                          className={cn("mt-1 text-[9px] font-medium", cardTheme.badgeDate)}
+                          className={cn(
+                            "text-[8px] font-bold tracking-wider uppercase",
+                            isNinthRewardReady
+                              ? cardTheme.centerReadySub
+                              : cardTheme.centerLockedSub
+                          )}
                         >
-                          {stamp.date}
+                          {isNinthRewardReady ? "9th Ready!" : "9th Reward"}
                         </span>
-                      </>
-                    ) : (
-                      <>
-                        <span className="font-serif text-base font-semibold">
-                          {slot}
-                        </span>
-                        <span className="text-[8px] tracking-wider uppercase">
-                          Badge
-                        </span>
-                      </>
+                      </div>
+                    )
+                  }
+
+                  const stamp = stampByPos.get(slot) ?? {
+                    position: slot,
+                    earned: false,
+                  }
+                  return (
+                    <button
+                      key={slot}
+                      type="button"
+                      onClick={() => onSelectStamp?.(stamp)}
+                      style={{ animationDelay: `${idx * 35}ms` }}
+                      className={cn(
+                        "group relative flex aspect-square cursor-pointer flex-col items-center justify-center rounded-full border-2 transition-all duration-200 active:scale-95",
+                        stamp.earned
+                          ? cardTheme.badgeEarned
+                          : cardTheme.badgeUnearned
+                      )}
+                      aria-label={
+                        stamp.earned
+                          ? `Badge ${slot} of ${totalSlots} earned on ${stamp.date}`
+                          : `Badge ${slot} of ${totalSlots} remaining`
+                      }
+                    >
+                      {stamp.earned ? (
+                        <>
+                          <span
+                            className={cn(
+                              "flex size-8 items-center justify-center rounded-full border shadow-xs transition-transform group-hover:scale-105",
+                              cardTheme.badgeCheckCircle
+                            )}
+                          >
+                            <Check className="size-4" strokeWidth={2.8} />
+                          </span>
+                          <span
+                            className={cn("mt-1 text-[9px] font-medium", cardTheme.badgeDate)}
+                          >
+                            {stamp.date}
+                          </span>
+                        </>
+                      ) : (
+                        <>
+                          <span className="font-serif text-base font-semibold">
+                            {slot}
+                          </span>
+                          <span className="text-[8px] tracking-wider uppercase">
+                            Badge
+                          </span>
+                        </>
+                      )}
+                    </button>
+                  )
+                })}
+              </div>
+            ) : (
+              <div
+                className="mx-auto grid max-w-[320px] grid-cols-4 gap-2.5 sm:gap-3"
+                aria-label={`${totalSlots}-badge loyalty card`}
+              >
+                {Array.from({ length: totalSlots }, (_, idx) => idx + 1).map(
+                  (slot, idx) => {
+                    const stamp = stampByPos.get(slot) ?? {
+                      position: slot,
+                      earned: false,
+                    }
+                    return (
+                      <button
+                        key={slot}
+                        type="button"
+                        onClick={() => onSelectStamp?.(stamp)}
+                        style={{ animationDelay: `${idx * 25}ms` }}
+                        className={cn(
+                          "group relative flex aspect-square cursor-pointer flex-col items-center justify-center rounded-full border-2 transition-all duration-200 active:scale-95",
+                          stamp.earned
+                            ? cardTheme.badgeEarned
+                            : cardTheme.badgeUnearned
+                        )}
+                        aria-label={
+                          stamp.earned
+                            ? `Badge ${slot} of ${totalSlots} earned on ${stamp.date}`
+                            : `Badge ${slot} of ${totalSlots} remaining`
+                        }
+                      >
+                        {stamp.earned ? (
+                          <>
+                            <span
+                              className={cn(
+                                "flex size-7 items-center justify-center rounded-full border shadow-xs transition-transform group-hover:scale-105",
+                                cardTheme.badgeCheckCircle
+                              )}
+                            >
+                              <Check className="size-3.5" strokeWidth={2.8} />
+                            </span>
+                            <span
+                              className={cn("mt-0.5 text-[8px] font-medium", cardTheme.badgeDate)}
+                            >
+                              {stamp.date}
+                            </span>
+                          </>
+                        ) : (
+                          <>
+                            <span className="font-serif text-sm font-semibold">
+                              {slot}
+                            </span>
+                            <span className="text-[7px] tracking-wider uppercase">
+                              Badge
+                            </span>
+                          </>
+                        )}
+                      </button>
+                    )
+                  }
+                )}
+                <div
+                  className={cn(
+                    "relative flex aspect-square flex-col items-center justify-center rounded-full border-2 p-1 text-center transition-all duration-300",
+                    isNinthRewardReady
+                      ? cardTheme.centerReady
+                      : cardTheme.centerLocked
+                  )}
+                >
+                  <Gift
+                    className={cn(
+                      "size-4",
+                      isNinthRewardReady
+                        ? cardTheme.centerReadyIcon
+                        : cardTheme.centerLockedIcon
                     )}
-                  </button>
-                )
-              })}
-            </div>
+                  />
+                  <span
+                    className={cn(
+                      "mt-0.5 font-serif text-xs leading-tight font-bold tabular-nums",
+                      isNinthRewardReady
+                        ? cardTheme.centerReadyAmount
+                        : cardTheme.centerLockedAmount
+                    )}
+                  >
+                    {formatCurrencyInr(creditAmount)}
+                  </span>
+                  <span
+                    className={cn(
+                      "text-[7px] font-bold tracking-wider uppercase",
+                      isNinthRewardReady
+                        ? cardTheme.centerReadySub
+                        : cardTheme.centerLockedSub
+                    )}
+                  >
+                    {isNinthRewardReady ? "Ready!" : "Reward"}
+                  </span>
+                </div>
+              </div>
+            )}
 
             {/* Smooth Progress Meter */}
             <div className="space-y-1.5 pt-1">
               <div className="flex items-center justify-between text-[11px]">
                 <span className={cardTheme.progressText}>
                   {isNinthRewardReady
-                    ? `All 8 outer badges complete! Redeem ${formatCurrencyInr(creditAmount)} on a 9th purchase of ${formatCurrencyInr(minNinthPurchaseInr)}+.`
+                    ? `All ${totalSlots} active badges complete! Redeem ${formatCurrencyInr(creditAmount)} on a purchase of ${formatCurrencyInr(minNinthPurchaseInr)}+.`
                     : `${card.remainingStamps} more qualifying ${
-                        card.remainingStamps === 1 ? "purchase" : "purchases"
-                      } to unlock your 9th-purchase ${formatCurrencyInr(creditAmount)} credit (min bill ${formatCurrencyInr(minNinthPurchaseInr)})`}
+                        card.remainingStamps === 1 ? "badge" : "badges"
+                      } to unlock ${formatCurrencyInr(creditAmount)} credit (min bill ${formatCurrencyInr(minNinthPurchaseInr)})`}
                 </span>
                 <span
                   className={cn("font-semibold tabular-nums", cardTheme.progressPct)}
@@ -600,26 +719,37 @@ export function LoyaltyStampCard({
             </div>
           </div>
         ) : (
-          /* Compact Home Preview: 8 Circular Dots + 9th Centre Reward Pill */
+          /* Compact Home Preview: Dynamic Circular Dots + Reward Pill */
           <div className="space-y-2.5">
             <div className="flex items-center gap-1.5">
-              <div className="grid flex-1 grid-cols-8 gap-1.5">
-                {Array.from({ length: 8 }, (_, idx) => idx + 1).map((pos) => {
-                  const earned = stampByPos.get(pos)?.earned ?? false
-                  return (
-                    <div
-                      key={pos}
-                      className={cn(
-                        "flex aspect-square items-center justify-center rounded-full border text-[9px] font-bold transition-all",
-                        earned
-                          ? cardTheme.compactDotEarned
-                          : cardTheme.compactDotUnearned
-                      )}
-                    >
-                      {earned ? <Check className="size-2.5" strokeWidth={3} /> : pos}
-                    </div>
-                  )
-                })}
+              <div
+                className="grid flex-1 gap-1.5"
+                style={{
+                  gridTemplateColumns: `repeat(${Math.min(totalSlots, 10)}, minmax(0, 1fr))`,
+                }}
+              >
+                {Array.from({ length: totalSlots }, (_, idx) => idx + 1).map(
+                  (pos) => {
+                    const earned = stampByPos.get(pos)?.earned ?? false
+                    return (
+                      <div
+                        key={pos}
+                        className={cn(
+                          "flex aspect-square items-center justify-center rounded-full border text-[9px] font-bold transition-all",
+                          earned
+                            ? cardTheme.compactDotEarned
+                            : cardTheme.compactDotUnearned
+                        )}
+                      >
+                        {earned ? (
+                          <Check className="size-2.5" strokeWidth={3} />
+                        ) : (
+                          pos
+                        )}
+                      </div>
+                    )
+                  }
+                )}
               </div>
 
               <div
@@ -639,7 +769,8 @@ export function LoyaltyStampCard({
               <span className={cardTheme.compactMetaText}>
                 {isNinthRewardReady ? (
                   <strong className={cn("font-semibold", cardTheme.compactStrong)}>
-                    9th-purchase {formatCurrencyInr(creditAmount)} credit ready!
+                    {rewardStepLabel}-purchase {formatCurrencyInr(creditAmount)}{" "}
+                    credit ready!
                   </strong>
                 ) : (
                   <>
@@ -647,7 +778,7 @@ export function LoyaltyStampCard({
                       {card.remainingStamps} more{" "}
                       {card.remainingStamps === 1 ? "badge" : "badges"}
                     </strong>{" "}
-                    for 9th-purchase {formatCurrencyInr(creditAmount)} credit
+                    for {formatCurrencyInr(creditAmount)} credit
                   </>
                 )}
               </span>

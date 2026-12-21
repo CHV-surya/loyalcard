@@ -6,7 +6,7 @@ import { useRouter } from "next/navigation"
 import { Award, Bell, CreditCard, Sparkles } from "lucide-react"
 import { VastraLogo } from "@/components/shared/vastra-logo"
 import { buttonVariants } from "@/components/ui/button"
-import { BRAND } from "@/constants/brand"
+import { useStoreSettings } from "@/hooks/use-store-settings"
 import { ROUTES } from "@/constants/routes"
 import { cn } from "@/lib/utils"
 
@@ -30,6 +30,7 @@ const HIGHLIGHTS = [
 
 export function WelcomeSplash() {
   const router = useRouter()
+  const { storeInfo } = useStoreSettings()
 
   return (
     <div className="relative flex flex-1 flex-col justify-between bg-[#063D2E] px-6 py-8 text-[#F8F5EC]">
@@ -62,7 +63,7 @@ export function WelcomeSplash() {
             Your digital key to timeless Indian fashion rewards.
           </h1>
           <p className="text-sm leading-relaxed text-[#F8F5EC]/75">
-            Collect stamps with every visit to {BRAND.storeTitle} and enjoy
+            Collect stamps with every visit to {storeInfo.storeTitle} and enjoy
             curated privileges designed around your wardrobe.
           </p>
         </div>
@@ -116,7 +117,7 @@ export function WelcomeSplash() {
         </Link>
 
         <p className="pt-1 text-center text-[11px] text-[#F8F5EC]/55">
-          {BRAND.storeLocation}
+          {storeInfo.location} · {storeInfo.hours}
         </p>
       </div>
     </div>

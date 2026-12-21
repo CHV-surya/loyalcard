@@ -31,12 +31,12 @@ export const storeBills = pgTable(
     manualBillNumberNormalized: varchar("manual_bill_number_normalized", {
       length: 64,
     }),
-    customerId: uuid("customer_id")
-      .notNull()
-      .references(() => customerProfiles.id, { onDelete: "restrict" }),
-    membershipId: uuid("membership_id")
-      .notNull()
-      .references(() => loyaltyMemberships.id, { onDelete: "restrict" }),
+    customerId: uuid("customer_id").references(() => customerProfiles.id, {
+      onDelete: "restrict",
+    }),
+    membershipId: uuid("membership_id").references(() => loyaltyMemberships.id, {
+      onDelete: "restrict",
+    }),
     membershipCodeSnapshot: varchar("membership_code_snapshot", {
       length: 32,
     }).notNull(),

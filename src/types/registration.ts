@@ -3,6 +3,26 @@ export type RegistrationApprovalStatus =
   | "APPROVED"
   | "REJECTED"
 
+export interface FirstPurchaseBillPreviewDto {
+  billId: string
+  billCode: string
+  manualBillNumber: string | null
+  displayBillNumber: string
+  purchaseDate: string
+  purchaseTime: string
+  billedAtIso: string
+  regularItemsAmountInr: number
+  offerItemsAmountInr: number
+  manharOfferDiscountInr: number
+  offerItemDiscountInr: number
+  membershipDiscountInr: number
+  totalBillInr: number
+  totalSavedInr: number
+  finalPayableAmountInr: number
+  itemDescription: string | null
+  staffName: string
+}
+
 export interface CustomerRegistrationRequestDto {
   id: string
   userId: string | null
@@ -19,6 +39,8 @@ export interface CustomerRegistrationRequestDto {
   rejectedAt: string | null
   rejectedByName: string | null
   rejectionReason: string | null
+  firstPurchaseBillId: string | null
+  firstPurchaseBillNumber: string | null
   membershipCode: string | null
   membershipTier: "silver" | "gold" | "platinum" | "royal" | null
   currentStamps: number

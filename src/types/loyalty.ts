@@ -51,6 +51,8 @@ export interface CustomerLoyaltyCard {
   progressPercent: number
   rewardGoalTitle: string
   rewardGoalSummary: string
+  storeCompletionRewardTitle?: string
+  stampsPerPurchase?: number
   rewardCreditAmountInr: number
   isCompleted: boolean
   isEligibleForNinthReward: boolean

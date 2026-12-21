@@ -11,9 +11,9 @@ import {
 } from "lucide-react"
 import { VastraLogo } from "@/components/shared/vastra-logo"
 import { ADMIN_NAV_ITEMS } from "@/constants/navigation"
-import { BRAND } from "@/constants/brand"
 import { ROUTES } from "@/constants/routes"
 import { useStoreAuth } from "@/hooks/use-auth"
+import { useStoreSettings } from "@/hooks/use-store-settings"
 import { useAdminUpgradeNotifications } from "@/hooks/use-admin-upgrade-notifications"
 import { useAdminRegistrationNotifications } from "@/hooks/use-admin-registration-notifications"
 import {
@@ -38,6 +38,7 @@ export function AdminSidebar({
 }: AdminSidebarProps) {
   const pathname = usePathname()
   const { user } = useStoreAuth()
+  const { storeInfo } = useStoreSettings()
   const { pendingCount: pendingUpgradeCount, unreadCount: upgradeUnreadCount } =
     useAdminUpgradeNotifications()
   const {
@@ -222,9 +223,9 @@ export function AdminSidebar({
             </Link>
             <div className="px-2 pt-1 text-[11px] text-[#F8F5EC]/50">
               <p className="truncate font-medium text-[#F8F5EC]/75">
-                {BRAND.storeTitle}
+                {storeInfo.storeTitle}
               </p>
-              <p className="truncate text-[10px]">Single-Store Edition</p>
+              <p className="truncate text-[10px]">{storeInfo.location}</p>
             </div>
           </>
         ) : (

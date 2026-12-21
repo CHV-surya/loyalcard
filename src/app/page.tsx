@@ -1,3 +1,5 @@
+"use client"
+
 import Link from "next/link"
 import {
   ArrowRight,
@@ -13,9 +15,11 @@ import { StatusBadge } from "@/components/shared/status-badge"
 import { buttonVariants } from "@/components/ui/button"
 import { BRAND } from "@/constants/brand"
 import { ROUTES } from "@/constants/routes"
+import { useStoreSettings } from "@/hooks/use-store-settings"
 import { cn } from "@/lib/utils"
 
 export default function VastraPortalPage() {
+  const { storeInfo } = useStoreSettings()
   return (
     <div className="flex min-h-screen flex-col bg-[#F8F5EC]">
       {/* Minimal Top Bar */}
@@ -42,7 +46,7 @@ export default function VastraPortalPage() {
         <div className="mx-auto max-w-2xl text-center">
           <div className="mb-4 inline-flex items-center gap-2 rounded-full border border-[#D9AD52]/40 bg-white px-3.5 py-1.5 text-xs font-medium text-[#063D2E] shadow-vastra-sm">
             <Sparkles className="size-3.5 text-[#D9AD52]" />
-            <span>{BRAND.storeTitle} · Digital Loyalty Platform</span>
+            <span>{storeInfo.storeTitle} · Digital Loyalty Platform</span>
           </div>
 
           <h1 className="font-serif text-4xl leading-tight font-semibold tracking-tight text-[#1C2321] sm:text-5xl">
@@ -228,7 +232,9 @@ export default function VastraPortalPage() {
         <div className="mx-auto flex max-w-6xl flex-col items-center justify-between gap-2 px-4 text-xs text-[#5B6662] sm:flex-row sm:px-6 lg:px-8">
           <span className="inline-flex items-center gap-1.5">
             <ShieldCheck className="size-3.5 text-[#063D2E]" />
-            <span>{BRAND.storeLocation}</span>
+            <span>
+              {storeInfo.location} · {storeInfo.hours}
+            </span>
           </span>
           <span>Single-Store Architecture · {BRAND.name} © 2026</span>
         </div>

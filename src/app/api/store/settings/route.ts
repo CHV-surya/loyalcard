@@ -1,6 +1,8 @@
+import { revalidatePath } from "next/cache"
 import { NextResponse } from "next/server"
 import { z } from "zod"
 import { storeRepository } from "@/server/repositories/store.repository"
+import { storeSettingsService } from "@/server/services/store-settings.service"
 import { requireApiRoles } from "@/lib/server-auth"
 import { checkApiRateLimit } from "@/lib/api-rate-limit"
 
@@ -44,43 +46,16 @@ export async function GET(request: Request) {
   if (!guard.ok) return guard.response
 
   try {
-    let settings = await storeRepository.getSettings()
-    if (!settings) {
-      settings = await storeRepository.upsertSettings({
-        storeKey: "vastra_flagship",
-      })
-    }
+    const settings = await storeSettingsService.getStoreSettings()
 
-    return NextResponse.json({
-      settings: {
-        storeName: settings.storeName,
-        tagline: settings.tagline,
-        storeTitle: settings.storeTitle,
-        location: settings.location,
-        hours: settings.hours,
-        supportPhone: settings.supportPhone,
-        supportEmail: settings.supportEmail,
-        stampsPerPurchase: settings.stampsPerPurchase,
-        stampsPerCard: settings.stampsPerCard,
-        completionRewardTitle: settings.completionRewardTitle,
-        duplicateStampCooldownSeconds: settings.duplicateStampCooldownSeconds,
-        birthdayCampaignEnabled: settings.birthdayCampaignEnabled,
-        birthdayTitle: settings.birthdayTitle,
-        birthdayMessage: settings.birthdayMessage,
-        birthdayRewardHighlight: settings.birthdayRewardHighlight,
-        birthdayGrantBonusStamp: settings.birthdayGrantBonusStamp,
-        birthdayLookaheadDays: settings.birthdayLookaheadDays,
-        manharDiscountPercent: Number(settings.manharDiscountPercent ?? 10),
-        storeTimezone: settings.storeTimezone || "Asia/Kolkata",
-        birthdayBenefitMode:
-          settings.birthdayBenefitMode === "discount"
-            ? "discount"
-            : "capped_credit",
-        phonepeQrImageUrl: settings.phonepeQrImageUrl ?? "",
-        adminWhatsappNumber:
-          settings.adminWhatsappNumber || settings.supportPhone,
-      },
-    })
+    return NextResponse.json(
+      { settings },
+      {
+        headers: {
+          "Cache-Control": "no-store, max-age=0",
+        },
+      }
+    )
   } catch (error) {
     console.error("[GET /api/store/settings] Failed:", error)
     return NextResponse.json(
@@ -132,30 +107,19 @@ export async function PATCH(request: Request) {
       updatedByUserId: guard.context.user.id,
     })
 
-    return NextResponse.json({
-      settings: {
-        storeName: updated.storeName,
-        tagline: updated.tagline,
-        storeTitle: updated.storeTitle,
-        location: updated.location,
-        hours: updated.hours,
-        supportPhone: updated.supportPhone,
-        supportEmail: updated.supportEmail,
-        stampsPerPurchase: updated.stampsPerPurchase,
-        stampsPerCard: updated.stampsPerCard,
-        completionRewardTitle: updated.completionRewardTitle,
-        duplicateStampCooldownSeconds: updated.duplicateStampCooldownSeconds,
-        manharDiscountPercent: Number(updated.manharDiscountPercent ?? 10),
-        storeTimezone: updated.storeTimezone || "Asia/Kolkata",
-        birthdayBenefitMode:
-          updated.birthdayBenefitMode === "discount"
-            ? "discount"
-            : "capped_credit",
-        phonepeQrImageUrl: updated.phonepeQrImageUrl ?? "",
-        adminWhatsappNumber:
-          updated.adminWhatsappNumber || updated.supportPhone,
+    // Invalidate Next.js server caches across admin & customer layouts
+    revalidatePath("/", "layout")
+
+    return NextResponse.json(
+      {
+        settings: storeSettingsService.mapRowToDto(updated),
       },
-    })
+      {
+        headers: {
+          "Cache-Control": "no-store, max-age=0",
+        },
+      }
+    )
   } catch (error) {
     console.error("[PATCH /api/store/settings] Failed:", error)
     return NextResponse.json(

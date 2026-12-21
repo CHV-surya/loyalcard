@@ -167,20 +167,22 @@ export const badgeExpiryService = {
       timeZone: tz,
     })
 
+    const effectiveCardLimit = Math.max(1, params.membership.stampsPerCard || 8)
     const hasCycleStampRecords = cycleStamps.length > 0
     const activeStamps = hasCycleStampRecords
       ? evaluated.activeCount
-      : Math.min(
-          params.membership.stampsPerCard || 8,
-          Math.max(0, params.membership.currentStamps)
-        )
+      : Math.min(effectiveCardLimit, Math.max(0, params.membership.currentStamps))
 
     let syncedToDb = false
-    if (hasCycleStampRecords && params.membership.currentStamps !== activeStamps) {
+    if (
+      (hasCycleStampRecords && params.membership.currentStamps !== activeStamps) ||
+      params.membership.currentStamps > effectiveCardLimit
+    ) {
       await db
         .update(loyaltyMemberships)
         .set({
           currentStamps: activeStamps,
+          stampsPerCard: effectiveCardLimit,
           updatedAt: now,
         })
         .where(eq(loyaltyMemberships.id, params.membership.id))

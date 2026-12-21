@@ -82,7 +82,10 @@ export default function CustomerCardPage() {
               </div>
               <div className="rounded-xl border border-[#EFEADE] bg-[#FDFBF7] p-2.5">
                 <p className="text-[10px] text-[#7A847F] uppercase">
-                  Purchase for 1 Badge
+                  Purchase for{" "}
+                  {(loyaltyCard.stampsPerPurchase ?? 1) > 1
+                    ? `${loyaltyCard.stampsPerPurchase} Badges`
+                    : "1 Badge"}
                 </p>
                 <p className="mt-0.5 font-semibold text-[#063D2E]">
                   Min {formatCurrencyInr(tierConfig.minQualifyingPurchaseInr)}
@@ -90,13 +93,14 @@ export default function CustomerCardPage() {
               </div>
               <div className="col-span-2 rounded-xl border border-[#EFEADE] bg-[#FDFBF7] p-2.5">
                 <p className="text-[10px] text-[#7A847F] uppercase">
-                  9th-Purchase Reward (After 8 Qualifying Purchases)
+                  Card Completion Reward (After {loyaltyCard.stampsRequired}{" "}
+                  Qualifying Badges)
                 </p>
                 <p className="mt-0.5 font-semibold text-[#1C2321]">
-                  {tierConfig.rewardTitle}
+                  {loyaltyCard.rewardGoalTitle}
                 </p>
                 <p className="mt-0.5 text-[11px] font-medium text-[#063D2E]">
-                  Minimum 9th-purchase bill: {formatCurrencyInr(minNinthBillInr)}{" "}
+                  Minimum reward purchase bill: {formatCurrencyInr(minNinthBillInr)}{" "}
                   (pay balance above credit)
                 </p>
               </div>
@@ -122,12 +126,12 @@ export default function CustomerCardPage() {
                 </div>
                 <p className="text-xs leading-relaxed text-[#5B6662]">
                   {loyaltyCard.isEligibleForNinthReward
-                    ? `All 8 active outer badges complete! Present your QR pass on a 9th purchase of ${formatCurrencyInr(minNinthBillInr)}+ to redeem ${loyaltyCard.rewardGoalTitle}.`
+                    ? `All ${loyaltyCard.stampsRequired} active badges complete! Present your QR pass on a reward purchase of ${formatCurrencyInr(minNinthBillInr)}+ to redeem ${loyaltyCard.rewardGoalTitle}.`
                     : `${loyaltyCard.remainingStamps} more qualifying ${
                         loyaltyCard.remainingStamps === 1
-                          ? "purchase"
-                          : "purchases"
-                      } (min ${formatCurrencyInr(tierConfig.minQualifyingPurchaseInr)}) to unlock your 9th-purchase ${loyaltyCard.rewardGoalTitle} (min 9th bill ${formatCurrencyInr(minNinthBillInr)}). Each badge is valid for 1 calendar year — tap any badge to view its bill summary.`}
+                          ? "badge"
+                          : "badges"
+                      } (min ${formatCurrencyInr(tierConfig.minQualifyingPurchaseInr)}) to unlock ${loyaltyCard.rewardGoalTitle} (min reward bill ${formatCurrencyInr(minNinthBillInr)}). Each badge is valid for 1 calendar year — tap any badge to view its bill summary.`}
                 </p>
               </div>
             </div>
@@ -200,8 +204,8 @@ export default function CustomerCardPage() {
               </div>
               <p className="text-[11px] leading-relaxed text-[#5B6662]">
                 Badges expire individually after 1 calendar year and no longer
-                count toward your 8-badge progress. Tap any expired badge to
-                inspect its historical bill.
+                count toward your {loyaltyCard.stampsRequired}-badge progress.
+                Tap any expired badge to inspect its historical bill.
               </p>
               <div className="divide-y divide-[#EFEADE] rounded-xl border border-[#E5DFCF] bg-white">
                 {expiredBadges.map((badge, idx) => (

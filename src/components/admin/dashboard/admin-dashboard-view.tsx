@@ -12,7 +12,7 @@ import { TopRewardsCard } from "@/components/admin/dashboard/top-rewards-card"
 import { CustomerInsightsCard } from "@/components/admin/dashboard/customer-insights-card"
 import { RecentActivityCard } from "@/components/admin/dashboard/recent-activity-card"
 import { DashboardSkeleton } from "@/components/admin/dashboard/dashboard-skeleton"
-import { BRAND } from "@/constants/brand"
+import { useStoreSettings } from "@/hooks/use-store-settings"
 import { vastraToast } from "@/lib/toast"
 import type {
   ChartGranularity,
@@ -27,6 +27,7 @@ const DEFAULT_CUSTOM_RANGE: CustomDateRange = {
 }
 
 export function AdminDashboardView() {
+  const { storeInfo } = useStoreSettings()
   const [preset, setPreset] = React.useState<DateRangePreset>("30d")
   const [customRange, setCustomRange] =
     React.useState<CustomDateRange>(DEFAULT_CUSTOM_RANGE)
@@ -126,9 +127,9 @@ export function AdminDashboardView() {
   return (
     <div className="space-y-6">
       <PageHeader
-        eyebrow={`${BRAND.name} Flagship · Live Loyalty Pulse`}
+        eyebrow={`${storeInfo.storeTitle} · Live Loyalty Pulse`}
         title="Store Overview"
-        description={`${dataset?.periodLabel ?? "Loading period…"} · ${BRAND.storeLocation}`}
+        description={`${dataset?.periodLabel ?? "Loading period…"} · ${storeInfo.location}`}
         actions={
           <DashboardFilters
             preset={preset}

@@ -41,6 +41,7 @@ import {
   getTierRewardSlug,
   membershipService,
 } from "@/server/services/membership.service"
+import { storeSettingsService } from "@/server/services/store-settings.service"
 import {
   computeBadgeExpiryDateIso,
   evaluateBadgeExpiry,
@@ -196,13 +197,15 @@ export const billingService = {
     if (!bill) return null
 
     const [customerRows, stampRows, settingsRows] = await Promise.all([
-      db
-        .select({
-          phone: customerProfiles.phone,
-        })
-        .from(customerProfiles)
-        .where(eq(customerProfiles.id, bill.customerId))
-        .limit(1),
+      bill.customerId
+        ? db
+            .select({
+              phone: customerProfiles.phone,
+            })
+            .from(customerProfiles)
+            .where(eq(customerProfiles.id, bill.customerId))
+            .limit(1)
+        : Promise.resolve([]),
       bill.stampTransactionId
         ? db
             .select()
@@ -240,7 +243,7 @@ export const billingService = {
       manualBillNumber: bill.manualBillNumber ?? null,
       displayBillNumber: bill.manualBillNumber || bill.billCode,
       isHistoricalWithoutManualNumber: !bill.manualBillNumber,
-      customerId: bill.customerId,
+      customerId: bill.customerId ?? "",
       membershipId: bill.membershipCodeSnapshot,
       customerName: bill.customerNameSnapshot,
       customerPhone: customerRows[0]?.phone ?? "—",
@@ -453,21 +456,25 @@ export const billingService = {
           .limit(1)
 
         if (existingBill) {
-          const [mem] = await tx
-            .select()
-            .from(loyaltyMemberships)
-            .where(eq(loyaltyMemberships.id, existingBill.membershipId))
-            .limit(1)
-          const activeVouchers = await tx
-            .select()
-            .from(rewardVouchers)
-            .where(
-              and(
-                eq(rewardVouchers.customerId, existingBill.customerId),
-                eq(rewardVouchers.status, "eligible"),
-                gte(rewardVouchers.expiryDate, todayIso)
-              )
-            )
+          const [mem] = existingBill.membershipId
+            ? await tx
+                .select()
+                .from(loyaltyMemberships)
+                .where(eq(loyaltyMemberships.id, existingBill.membershipId))
+                .limit(1)
+            : []
+          const activeVouchers = existingBill.customerId
+            ? await tx
+                .select()
+                .from(rewardVouchers)
+                .where(
+                  and(
+                    eq(rewardVouchers.customerId, existingBill.customerId),
+                    eq(rewardVouchers.status, "eligible"),
+                    gte(rewardVouchers.expiryDate, todayIso)
+                  )
+                )
+            : []
           return {
             bill: mapStoreBillToDto(existingBill),
             badgeEarned: existingBill.badgeEarned,
@@ -504,18 +511,14 @@ export const billingService = {
         )
       }
 
-      // 2. Load store cooldown, timezone, & birthday mode settings
-      const [settings] = await tx
-        .select()
-        .from(storeSettings)
-        .where(eq(storeSettings.storeKey, "vastra_flagship"))
-        .limit(1)
-      const cooldownSeconds = settings?.duplicateStampCooldownSeconds ?? 45
-      const storeTimezone = settings?.storeTimezone || DEFAULT_STORE_TIMEZONE
+      // 2. Load authoritative store configuration (cooldown, stamp rules, timezone, birthday mode)
+      const settings = await storeSettingsService.getStoreSettings(tx)
+      const cooldownSeconds = settings.duplicateStampCooldownSeconds
+      const configuredStampsPerCard = settings.stampsPerCard
+      const configuredStampsPerPurchase = settings.stampsPerPurchase
+      const storeTimezone = settings.storeTimezone || DEFAULT_STORE_TIMEZONE
       const birthdayBenefitMode: BirthdayBenefitMode =
-        settings?.birthdayBenefitMode === "discount"
-          ? "discount"
-          : "capped_credit"
+        settings.birthdayBenefitMode
 
       // 3. Locate & row-lock membership + customer profile
       const trimmedId = params.customerOrMembershipId.trim()
@@ -607,8 +610,7 @@ export const billingService = {
       // 6. Load customer's assigned membership tier config (never auto-upgrades)
       const tierCode = normalizeTierCode(membership.tier)
       const tierConfig = await membershipService.getTierConfig(tierCode, tx)
-      const effectiveBadgesRequired =
-        membership.stampsPerCard || tierConfig.badgesRequired
+      const effectiveBadgesRequired = configuredStampsPerCard
 
       // 6a. Authoritative first-Silver-qualifying-purchase check under row lock
       // (prevents concurrent requests from both applying or bypassing the rule).
@@ -789,7 +791,7 @@ export const billingService = {
           })
           .returning()
 
-        const nextStampsPerCard = tierConfig.badgesRequired
+        const nextStampsPerCard = effectiveBadgesRequired
         await tx
           .update(loyaltyMemberships)
           .set({
@@ -1233,7 +1235,10 @@ export const billingService = {
 
       if (qualifiesForBadge && hasCardRoom) {
         const previousStamps = activeCurrentStamps
-        const stampsDelta = 1
+        const stampsDelta = Math.min(
+          configuredStampsPerPurchase,
+          Math.max(0, effectiveBadgesRequired - previousStamps)
+        )
         newStamps = previousStamps + stampsDelta
         cardCompleted = newStamps >= effectiveBadgesRequired
         const transactionCode = buildTransactionCode()
@@ -1282,7 +1287,8 @@ export const billingService = {
           .update(loyaltyMemberships)
           .set({
             currentStamps: newStamps,
-            lifetimeStampsEarned: sql`${loyaltyMemberships.lifetimeStampsEarned} + 1`,
+            stampsPerCard: effectiveBadgesRequired,
+            lifetimeStampsEarned: sql`${loyaltyMemberships.lifetimeStampsEarned} + ${stampsDelta}`,
             lastQualifyingActivityAt: now,
             updatedAt: now,
           })

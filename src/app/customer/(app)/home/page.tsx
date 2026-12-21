@@ -26,10 +26,12 @@ function getTimeGreeting(): string {
 export default function CustomerHomePage() {
   const mounted = useMounted()
   const { customer } = useCustomerAuth()
-  const { loyaltyCard, birthdayBenefit, memberPrivileges } = useCustomerWallet()
+  const { loyaltyCard, birthdayBenefit, memberPrivileges, storeInfo } =
+    useCustomerWallet()
 
   const greeting = mounted ? getTimeGreeting() : "Welcome Back"
   const firstName = customer.name.split(" ")[0] ?? customer.name
+  const storeTitle = storeInfo?.storeTitle ?? "MANHAR Shopping Mall"
 
   return (
     <div className="space-y-6">
@@ -37,7 +39,7 @@ export default function CustomerHomePage() {
       <section className="flex items-end justify-between gap-3">
         <div className="min-w-0">
           <p className="text-[11px] font-semibold tracking-[0.18em] text-[#063D2E] uppercase">
-            MANHAR Shopping Mall · {greeting}
+            {storeTitle} · {greeting}
           </p>
           <h1 className="mt-0.5 truncate font-serif text-2xl font-semibold text-[#1C2321]">
             {firstName}

@@ -9,27 +9,44 @@ import {
   membershipTierAssignments,
   notificationPreferences,
   stampTransactions,
-  storeSettings,
+  storeBills,
 } from "@/db/schema"
-import { computeBadgeExpiryDateIso } from "@/lib/badge-expiry"
-import { DEFAULT_STORE_TIMEZONE } from "@/lib/manhar-benefits"
+import {
+  computeBadgeExpiryDateIso,
+  evaluateBadgeExpiry,
+  toStoreCalendarDateIso,
+} from "@/lib/badge-expiry"
 import { DEFAULT_MEMBERSHIP_TIER_CONFIGS } from "@/lib/membership-rules"
 import { generateNextMembershipCode } from "@/lib/server-auth-helpers"
+import { toTimeLabel } from "@/server/mappers"
 import { buildTransactionCode } from "@/server/services/loyalty-transaction.service"
 import { ensureMembershipTierDefaults } from "@/server/services/membership.service"
 import { pushNotificationService } from "@/server/services/push-notification.service"
+import { storeSettingsService } from "@/server/services/store-settings.service"
 import type {
   AdminRegistrationsPayload,
   CustomerRegistrationRequestDto,
+  FirstPurchaseBillPreviewDto,
   RegistrationApprovalStatus,
 } from "@/types/registration"
 
+type DbInstance = ReturnType<typeof getDb>
+type DbOrTx =
+  | DbInstance
+  | Parameters<Parameters<DbInstance["transaction"]>[0]>[0]
+
+export type RegistrationApprovalErrorCode =
+  | "CUSTOMER_NOT_FOUND"
+  | "ALREADY_REVIEWED"
+  | "MISSING_MEMBERSHIP"
+  | "INVALID_BILL_NUMBER"
+  | "BILL_NOT_FOUND"
+  | "BILL_ALREADY_LINKED"
+  | "BILL_NOT_ELIGIBLE"
+
 export class RegistrationApprovalError extends Error {
   constructor(
-    public readonly code:
-      | "CUSTOMER_NOT_FOUND"
-      | "ALREADY_REVIEWED"
-      | "MISSING_MEMBERSHIP",
+    public readonly code: RegistrationApprovalErrorCode,
     message: string
   ) {
     super(message)
@@ -37,9 +54,43 @@ export class RegistrationApprovalError extends Error {
   }
 }
 
+function mapBillToFirstPurchasePreview(
+  bill: typeof storeBills.$inferSelect,
+  timeZone: string
+): FirstPurchaseBillPreviewDto {
+  const originalAmount = Number(bill.originalAmountInr)
+  const storedRegular = Number(bill.regularItemsAmountInr ?? 0)
+  const storedOffer = Number(bill.offerItemsAmountInr ?? 0)
+  const hasCategoryBreakdown = storedRegular > 0 || storedOffer > 0
+  const billedAt = new Date(bill.billedAt)
+
+  return {
+    billId: bill.id,
+    billCode: bill.billCode,
+    manualBillNumber: bill.manualBillNumber ?? null,
+    displayBillNumber: bill.manualBillNumber || bill.billCode,
+    purchaseDate: toStoreCalendarDateIso(billedAt, timeZone),
+    purchaseTime: toTimeLabel(billedAt),
+    billedAtIso: billedAt.toISOString(),
+    regularItemsAmountInr: hasCategoryBreakdown
+      ? storedRegular
+      : originalAmount,
+    offerItemsAmountInr: hasCategoryBreakdown ? storedOffer : 0,
+    manharOfferDiscountInr: Number(bill.manharOfferDiscountInr ?? 0),
+    offerItemDiscountInr: Number(bill.offerItemDiscountInr ?? 0),
+    membershipDiscountInr: Number(bill.manharMemberDiscountInr ?? 0),
+    totalBillInr: originalAmount,
+    totalSavedInr: Number(bill.discountAmountInr ?? 0),
+    finalPayableAmountInr: Number(bill.finalPayableAmountInr),
+    itemDescription: bill.itemDescription ?? null,
+    staffName: bill.staffNameSnapshot,
+  }
+}
+
 function mapProfileToDto(
   row: typeof customerProfiles.$inferSelect,
-  membership?: typeof loyaltyMemberships.$inferSelect | null
+  membership?: typeof loyaltyMemberships.$inferSelect | null,
+  linkedBill?: typeof storeBills.$inferSelect | null
 ): CustomerRegistrationRequestDto {
   return {
     id: row.id,
@@ -58,6 +109,10 @@ function mapProfileToDto(
     rejectedAt: row.rejectedAt ? row.rejectedAt.toISOString() : null,
     rejectedByName: row.rejectedByNameSnapshot ?? null,
     rejectionReason: row.rejectionReason ?? null,
+    firstPurchaseBillId: row.firstPurchaseBillId ?? null,
+    firstPurchaseBillNumber: linkedBill
+      ? linkedBill.manualBillNumber || linkedBill.billCode
+      : null,
     membershipCode: membership?.membershipCode ?? null,
     membershipTier: membership?.tier ?? null,
     currentStamps: membership?.currentStamps ?? 0,
@@ -87,11 +142,16 @@ export const registrationApprovalService = {
         .select({
           customer: customerProfiles,
           membership: loyaltyMemberships,
+          linkedBill: storeBills,
         })
         .from(customerProfiles)
         .leftJoin(
           loyaltyMemberships,
           eq(loyaltyMemberships.customerId, customerProfiles.id)
+        )
+        .leftJoin(
+          storeBills,
+          eq(storeBills.id, customerProfiles.firstPurchaseBillId)
         )
         .where(
           and(
@@ -104,11 +164,16 @@ export const registrationApprovalService = {
         .select({
           customer: customerProfiles,
           membership: loyaltyMemberships,
+          linkedBill: storeBills,
         })
         .from(customerProfiles)
         .leftJoin(
           loyaltyMemberships,
           eq(loyaltyMemberships.customerId, customerProfiles.id)
+        )
+        .leftJoin(
+          storeBills,
+          eq(storeBills.id, customerProfiles.firstPurchaseBillId)
         )
         .where(
           and(
@@ -146,7 +211,7 @@ export const registrationApprovalService = {
     }
 
     const requests = [...pendingRows, ...reviewedRows].map((row) =>
-      mapProfileToDto(row.customer, row.membership)
+      mapProfileToDto(row.customer, row.membership, row.linkedBill)
     )
 
     return {
@@ -157,186 +222,370 @@ export const registrationApprovalService = {
     }
   },
 
+  /**
+   * Validates an existing bill number in `store_bills` for first-purchase
+   * association during Admin registration approval.
+   *
+   * Reuses the existing `manual_bill_number_normalized` / `bill_code` lookup.
+   * Never accepts arbitrary bill numbers that do not exist in `store_bills`.
+   */
+  async validateFirstPurchaseBill(params: {
+    billNumber: string
+    customerId?: string
+    dbOrTx?: DbOrTx
+    lockRow?: boolean
+  }): Promise<{
+    billRow: typeof storeBills.$inferSelect
+    preview: FirstPurchaseBillPreviewDto
+  }> {
+    const trimmed = (params.billNumber || "").trim()
+    if (!trimmed || trimmed.length > 64) {
+      throw new RegistrationApprovalError(
+        "INVALID_BILL_NUMBER",
+        "Please enter a valid bill number."
+      )
+    }
+
+    const normalized = trimmed.toUpperCase()
+    const db = params.dbOrTx ?? getDb()
+
+    const queryByManual = db
+      .select()
+      .from(storeBills)
+      .where(eq(storeBills.manualBillNumberNormalized, normalized))
+      .limit(1)
+
+    let [bill] = params.lockRow
+      ? await queryByManual.for("update")
+      : await queryByManual
+
+    if (!bill) {
+      const queryByCode = db
+        .select()
+        .from(storeBills)
+        .where(eq(storeBills.billCode, normalized))
+        .limit(1)
+      ;[bill] = params.lockRow
+        ? await queryByCode.for("update")
+        : await queryByCode
+    }
+
+    if (!bill) {
+      throw new RegistrationApprovalError(
+        "BILL_NOT_FOUND",
+        "Bill number not found."
+      )
+    }
+
+    // Check if bill is already assigned to another customer
+    if (bill.customerId && bill.customerId !== params.customerId) {
+      throw new RegistrationApprovalError(
+        "BILL_ALREADY_LINKED",
+        "This bill is already linked to another customer."
+      )
+    }
+
+    // Check if another customer profile already references this bill as their first purchase
+    const [existingLinkedCustomer] = await db
+      .select({ id: customerProfiles.id })
+      .from(customerProfiles)
+      .where(eq(customerProfiles.firstPurchaseBillId, bill.id))
+      .limit(1)
+
+    if (
+      existingLinkedCustomer &&
+      existingLinkedCustomer.id !== params.customerId
+    ) {
+      throw new RegistrationApprovalError(
+        "BILL_ALREADY_LINKED",
+        "This bill is already linked to another customer."
+      )
+    }
+
+    // Check eligibility for first-purchase association
+    const [tierMap, settings] = await Promise.all([
+      ensureMembershipTierDefaults(db),
+      storeSettingsService.getStoreSettings(db),
+    ])
+    const silverConfig =
+      tierMap.get("silver") ?? DEFAULT_MEMBERSHIP_TIER_CONFIGS.silver
+    const billAmount = Number(bill.originalAmountInr)
+    const billedAtDate = bill.billedAt ? new Date(bill.billedAt) : null
+    const hasValidPurchaseDate =
+      billedAtDate !== null && !Number.isNaN(billedAtDate.getTime())
+
+    if (
+      bill.isExchangePurchase ||
+      bill.stampTransactionId !== null ||
+      bill.badgeEarned ||
+      bill.rewardRedemptionId !== null ||
+      !Number.isFinite(billAmount) ||
+      billAmount < silverConfig.minQualifyingPurchaseInr ||
+      !hasValidPurchaseDate
+    ) {
+      let reason = ""
+      if (bill.isExchangePurchase) {
+        reason = " Exchange purchases are not eligible for loyalty badges."
+      } else if (bill.stampTransactionId !== null || bill.badgeEarned) {
+        reason = " A loyalty badge has already been issued for this bill."
+      } else if (bill.rewardRedemptionId !== null) {
+        reason = " Reward redemption bills cannot be used as a first purchase."
+      } else if (billAmount < silverConfig.minQualifyingPurchaseInr) {
+        reason = ` Minimum qualifying purchase for Silver is ₹${silverConfig.minQualifyingPurchaseInr.toLocaleString("en-IN")}.`
+      }
+      throw new RegistrationApprovalError(
+        "BILL_NOT_ELIGIBLE",
+        `This bill is not eligible for first-purchase association.${reason}`
+      )
+    }
+
+    return {
+      billRow: bill,
+      preview: mapBillToFirstPurchasePreview(bill, settings.storeTimezone),
+    }
+  },
+
   async reviewRegistrationAtomic(params: {
     customerId: string
     decision: "approve" | "reject"
+    manualBillNumber?: string
     adminUserId: string
     adminName: string
     rejectionReason?: string
   }): Promise<CustomerRegistrationRequestDto> {
+    if (params.decision === "approve") {
+      const trimmedBill = (params.manualBillNumber || "").trim()
+      if (!trimmedBill) {
+        throw new RegistrationApprovalError(
+          "INVALID_BILL_NUMBER",
+          "Please enter a valid bill number."
+        )
+      }
+    }
+
     const db = getDb()
     const createdNotificationIds: string[] = []
 
-    const result = await db.transaction(async (tx) => {
-      const [profile] = await tx
-        .select()
-        .from(customerProfiles)
-        .where(eq(customerProfiles.id, params.customerId))
-        .for("update")
-
-      if (!profile) {
-        throw new RegistrationApprovalError(
-          "CUSTOMER_NOT_FOUND",
-          "Customer registration request was not found."
-        )
-      }
-
-      if (profile.approvalStatus !== "PENDING_APPROVAL") {
-        const reviewedBy =
-          profile.approvalStatus === "APPROVED"
-            ? profile.approvedByNameSnapshot || "Admin"
-            : profile.rejectedByNameSnapshot || "Admin"
-        throw new RegistrationApprovalError(
-          "ALREADY_REVIEWED",
-          `Registration for ${profile.fullName} was already ${profile.approvalStatus.toLowerCase()} by ${reviewedBy}.`
-        )
-      }
-
-      const now = new Date()
-
-      if (params.decision === "approve") {
-        const [tierMap, settingsRows] = await Promise.all([
-          ensureMembershipTierDefaults(tx),
-          tx
-            .select({ storeTimezone: storeSettings.storeTimezone })
-            .from(storeSettings)
-            .where(eq(storeSettings.storeKey, "vastra_flagship"))
-            .limit(1),
-        ])
-        const silverConfig =
-          tierMap.get("silver") ?? DEFAULT_MEMBERSHIP_TIER_CONFIGS.silver
-        const storeTimezone =
-          settingsRows[0]?.storeTimezone || DEFAULT_STORE_TIMEZONE
-        const badgeExpiryDateIso = computeBadgeExpiryDateIso(now, storeTimezone)
-
-        const [updatedProfile] = await tx
-          .update(customerProfiles)
-          .set({
-            approvalStatus: "APPROVED",
-            status: "active",
-            approvedAt: now,
-            approvedByUserId: params.adminUserId,
-            approvedByNameSnapshot: params.adminName,
-            rejectedAt: null,
-            rejectedByUserId: null,
-            rejectedByNameSnapshot: null,
-            rejectionReason: null,
-            updatedAt: now,
-          })
-          .where(eq(customerProfiles.id, profile.id))
-          .returning()
-
-        // Ensure notification preferences exist
-        await tx
-          .insert(notificationPreferences)
-          .values({ customerId: profile.id })
-          .onConflictDoNothing({ target: notificationPreferences.customerId })
-
-        // Activate or create default Silver membership card
-        const [existingMembership] = await tx
+    try {
+      const result = await db.transaction(async (tx) => {
+        const [profile] = await tx
           .select()
-          .from(loyaltyMemberships)
-          .where(eq(loyaltyMemberships.customerId, profile.id))
+          .from(customerProfiles)
+          .where(eq(customerProfiles.id, params.customerId))
           .for("update")
 
-        let activeMembership: typeof loyaltyMemberships.$inferSelect
-        if (existingMembership) {
-          const [updatedMembership] = await tx
-            .update(loyaltyMemberships)
-            .set({
-              tier: "silver",
-              status: "active",
-              stampsPerCard: silverConfig.badgesRequired,
-              membershipFeeInr: silverConfig.membershipFeeInr.toFixed(2),
-              tierAssignedAt: now,
-              tierAssignedByUserId: params.adminUserId,
-              lastQualifyingActivityAt: now,
-              inactivatedAt: null,
-              updatedAt: now,
-            })
-            .where(eq(loyaltyMemberships.id, existingMembership.id))
-            .returning()
-          activeMembership = updatedMembership
-        } else {
-          const membershipCode = await generateNextMembershipCode()
-          const [createdMembership] = await tx
-            .insert(loyaltyMemberships)
-            .values({
-              customerId: profile.id,
-              membershipCode,
-              qrPayload: `vastra:member:${membershipCode}`,
-              tier: "silver",
-              status: "active",
-              currentCycleNumber: 1,
-              currentStamps: 0,
-              stampsPerCard: silverConfig.badgesRequired,
-              lifetimeStampsEarned: 0,
-              lifetimeRewardsRedeemed: 0,
-              membershipFeeInr: silverConfig.membershipFeeInr.toFixed(2),
-              tierAssignedAt: now,
-              tierAssignedByUserId: params.adminUserId,
-              lastQualifyingActivityAt: now,
-            })
-            .returning()
-          activeMembership = createdMembership
+        if (!profile) {
+          throw new RegistrationApprovalError(
+            "CUSTOMER_NOT_FOUND",
+            "Customer registration request was not found."
+          )
         }
 
-        await tx.insert(membershipTierAssignments).values({
-          customerId: profile.id,
-          membershipId: activeMembership.id,
-          previousTier: null,
-          newTier: "silver",
-          membershipFeeSnapshotInr: silverConfig.membershipFeeInr.toFixed(2),
-          minQualifyingPurchaseSnapshotInr:
-            silverConfig.minQualifyingPurchaseInr.toFixed(2),
-          assignedByUserId: params.adminUserId,
-          assignedByNameSnapshot: params.adminName,
-          notes: "Registration approved by Admin — Silver membership activated",
-          assignedAt: now,
-        })
+        if (profile.approvalStatus !== "PENDING_APPROVAL") {
+          const reviewedBy =
+            profile.approvalStatus === "APPROVED"
+              ? profile.approvedByNameSnapshot || "Admin"
+              : profile.rejectedByNameSnapshot || "Admin"
+          throw new RegistrationApprovalError(
+            "ALREADY_REVIEWED",
+            `Registration for ${profile.fullName} was already ${profile.approvalStatus.toLowerCase()} by ${reviewedBy}.`
+          )
+        }
 
-        // Award the 1st loyalty badge automatically upon Admin approval
-        // (idempotent via unique idempotencyKey + DB partial unique index on source='REGISTRATION_APPROVAL').
-        // Does NOT create any fake bill, purchase transaction, or payment record.
-        const [insertedFirstBadge] = await tx
-          .insert(stampTransactions)
-          .values({
-            transactionCode: buildTransactionCode(),
+        const now = new Date()
+
+        if (params.decision === "approve") {
+          // Lock & validate the existing first-purchase bill inside the transaction
+          const { billRow } = await this.validateFirstPurchaseBill({
+            billNumber: params.manualBillNumber || "",
+            customerId: profile.id,
+            dbOrTx: tx,
+            lockRow: true,
+          })
+
+          const [tierMap, settings] = await Promise.all([
+            ensureMembershipTierDefaults(tx),
+            storeSettingsService.getStoreSettings(tx),
+          ])
+          const silverConfig =
+            tierMap.get("silver") ?? DEFAULT_MEMBERSHIP_TIER_CONFIGS.silver
+          const storeTimezone = settings.storeTimezone
+          const effectiveStampsPerCard = settings.stampsPerCard
+
+          // Use the actual bill's purchase date as the badge earning date
+          const purchaseDate = new Date(billRow.billedAt)
+          const purchaseDateIso = toStoreCalendarDateIso(
+            purchaseDate,
+            storeTimezone
+          )
+          const badgeExpiryDateIso = computeBadgeExpiryDateIso(
+            purchaseDate,
+            storeTimezone
+          )
+          const badgeExpiryEval = evaluateBadgeExpiry({
+            issuedAt: purchaseDate,
+            storedExpiryDateIso: badgeExpiryDateIso,
+            now,
+            timeZone: storeTimezone,
+          })
+          const displayBillNumber =
+            billRow.manualBillNumber || billRow.billCode
+
+          const [updatedProfile] = await tx
+            .update(customerProfiles)
+            .set({
+              approvalStatus: "APPROVED",
+              status: "active",
+              approvedAt: now,
+              approvedByUserId: params.adminUserId,
+              approvedByNameSnapshot: params.adminName,
+              firstPurchaseBillId: billRow.id,
+              lastVisitDate: purchaseDateIso,
+              totalVisits: Math.max(1, profile.totalVisits),
+              rejectedAt: null,
+              rejectedByUserId: null,
+              rejectedByNameSnapshot: null,
+              rejectionReason: null,
+              updatedAt: now,
+            })
+            .where(eq(customerProfiles.id, profile.id))
+            .returning()
+
+          // Ensure notification preferences exist
+          await tx
+            .insert(notificationPreferences)
+            .values({ customerId: profile.id })
+            .onConflictDoNothing({ target: notificationPreferences.customerId })
+
+          // Activate or create default Silver membership card
+          const [existingMembership] = await tx
+            .select()
+            .from(loyaltyMemberships)
+            .where(eq(loyaltyMemberships.customerId, profile.id))
+            .for("update")
+
+          let activeMembership: typeof loyaltyMemberships.$inferSelect
+          if (existingMembership) {
+            const [updatedMembership] = await tx
+              .update(loyaltyMemberships)
+              .set({
+                tier: "silver",
+                status: "active",
+                stampsPerCard: effectiveStampsPerCard,
+                membershipFeeInr: silverConfig.membershipFeeInr.toFixed(2),
+                tierAssignedAt: now,
+                tierAssignedByUserId: params.adminUserId,
+                lastQualifyingActivityAt: purchaseDate,
+                inactivatedAt: null,
+                updatedAt: now,
+              })
+              .where(eq(loyaltyMemberships.id, existingMembership.id))
+              .returning()
+            activeMembership = updatedMembership
+          } else {
+            const membershipCode = await generateNextMembershipCode()
+            const [createdMembership] = await tx
+              .insert(loyaltyMemberships)
+              .values({
+                customerId: profile.id,
+                membershipCode,
+                qrPayload: `vastra:member:${membershipCode}`,
+                tier: "silver",
+                status: "active",
+                currentCycleNumber: 1,
+                currentStamps: 0,
+                stampsPerCard: effectiveStampsPerCard,
+                lifetimeStampsEarned: 0,
+                lifetimeRewardsRedeemed: 0,
+                membershipFeeInr: silverConfig.membershipFeeInr.toFixed(2),
+                tierAssignedAt: now,
+                tierAssignedByUserId: params.adminUserId,
+                lastQualifyingActivityAt: purchaseDate,
+              })
+              .returning()
+            activeMembership = createdMembership
+          }
+
+          await tx.insert(membershipTierAssignments).values({
             customerId: profile.id,
             membershipId: activeMembership.id,
-            membershipCodeSnapshot: activeMembership.membershipCode,
-            customerNameSnapshot: updatedProfile.fullName,
-            cycleNumber: activeMembership.currentCycleNumber,
-            stampsIssued: 1,
-            previousStamps: 0,
-            newStamps: 1,
-            stampsThresholdSnapshot: silverConfig.badgesRequired,
-            membershipTierSnapshot: "silver",
-            qualifyingThresholdSnapshotInr:
+            previousTier: null,
+            newTier: "silver",
+            membershipFeeSnapshotInr: silverConfig.membershipFeeInr.toFixed(2),
+            minQualifyingPurchaseSnapshotInr:
               silverConfig.minQualifyingPurchaseInr.toFixed(2),
-            source: "REGISTRATION_APPROVAL",
-            status: "completed",
-            staffUserId: params.adminUserId,
-            staffNameSnapshot: params.adminName,
-            staffRoleSnapshot: "admin",
-            purchaseAmountInr: null,
-            purchaseNote: "Welcome 1st Badge · Registration Approved",
-            invoiceNumber: null,
-            rewardUnlockedTitleSnapshot: null,
-            idempotencyKey: `reg-approval-badge:${profile.id}`,
-            issuedAt: now,
-            expiryDate: badgeExpiryDateIso,
+            assignedByUserId: params.adminUserId,
+            assignedByNameSnapshot: params.adminName,
+            notes: `Registration approved by Admin with First Purchase Bill ${displayBillNumber} — Silver membership activated`,
+            assignedAt: now,
           })
-          .onConflictDoNothing()
-          .returning()
 
-        if (insertedFirstBadge) {
+          // Award the 1st loyalty badge linked directly to the actual existing purchase bill.
+          // Does NOT create any fake bill, duplicate bill, or extra payment record.
+          const [insertedFirstBadge] = await tx
+            .insert(stampTransactions)
+            .values({
+              transactionCode: buildTransactionCode(),
+              customerId: profile.id,
+              membershipId: activeMembership.id,
+              membershipCodeSnapshot: activeMembership.membershipCode,
+              customerNameSnapshot: updatedProfile.fullName,
+              cycleNumber: activeMembership.currentCycleNumber,
+              stampsIssued: 1,
+              previousStamps: 0,
+              newStamps: 1,
+              stampsThresholdSnapshot: effectiveStampsPerCard,
+              membershipTierSnapshot: "silver",
+              qualifyingThresholdSnapshotInr:
+                silverConfig.minQualifyingPurchaseInr.toFixed(2),
+              source: "REGISTRATION_APPROVAL",
+              status: "completed",
+              staffUserId: params.adminUserId,
+              staffNameSnapshot: params.adminName,
+              staffRoleSnapshot: "admin",
+              purchaseAmountInr: billRow.originalAmountInr,
+              purchaseNote:
+                billRow.itemDescription ||
+                `First Purchase · Bill ${displayBillNumber}`,
+              invoiceNumber: displayBillNumber,
+              rewardUnlockedTitleSnapshot: null,
+              idempotencyKey: `reg-approval-badge:${profile.id}`,
+              issuedAt: purchaseDate,
+              expiryDate: badgeExpiryDateIso,
+            })
+            .onConflictDoNothing()
+            .returning()
+
+          if (!insertedFirstBadge) {
+            throw new RegistrationApprovalError(
+              "ALREADY_REVIEWED",
+              `First purchase badge was already issued for ${profile.fullName}.`
+            )
+          }
+
+          // Associate the existing bill record with the newly approved customer & first badge
+          // WITHOUT modifying original bill amount, discounts, payment details, or billedAt.
+          const [linkedBillRow] = await tx
+            .update(storeBills)
+            .set({
+              customerId: profile.id,
+              membershipId: activeMembership.id,
+              membershipCodeSnapshot: activeMembership.membershipCode,
+              customerNameSnapshot: updatedProfile.fullName,
+              membershipTierSnapshot: "silver",
+              badgeEarned: true,
+              stampTransactionId: insertedFirstBadge.id,
+            })
+            .where(eq(storeBills.id, billRow.id))
+            .returning()
+
+          const activeFirstBadgeCount = badgeExpiryEval.isExpired ? 0 : 1
           const [refreshedMembership] = await tx
             .update(loyaltyMemberships)
             .set({
-              currentStamps: 1,
+              currentStamps: activeFirstBadgeCount,
               lifetimeStampsEarned: sql`${loyaltyMemberships.lifetimeStampsEarned} + 1`,
-              lastQualifyingActivityAt: now,
+              lastQualifyingActivityAt: purchaseDate,
               updatedAt: now,
             })
             .where(eq(loyaltyMemberships.id, activeMembership.id))
@@ -344,100 +593,118 @@ export const registrationApprovalService = {
           if (refreshedMembership) {
             activeMembership = refreshedMembership
           }
-        }
 
-        const [prefs] = await tx
-          .select()
-          .from(notificationPreferences)
-          .where(eq(notificationPreferences.customerId, profile.id))
-          .limit(1)
-        const allowNotif = prefs?.loyaltyUpdates !== false
+          const [prefs] = await tx
+            .select()
+            .from(notificationPreferences)
+            .where(eq(notificationPreferences.customerId, profile.id))
+            .limit(1)
+          const allowNotif = prefs?.loyaltyUpdates !== false
 
-        if (allowNotif) {
-          const inserted = await tx
-            .insert(customerNotifications)
-            .values({
-              customerId: profile.id,
-              category: "loyalty_updates",
-              categoryLabel: "Registration Approved",
-              title: "Welcome to MANHAR Shopping Mall!",
-              preview: `Your customer registration is approved, Silver Membership (${activeMembership.membershipCode}) is active, and your 1st loyalty badge (1/${silverConfig.badgesRequired}) has been credited!`,
-              details: `Your MANHAR Shopping Mall customer registration has been approved by our team. Your Silver Membership (${activeMembership.membershipCode}) is active and your 1st welcome loyalty badge (1/${silverConfig.badgesRequired}) is filled! Earn your remaining ${Math.max(0, silverConfig.badgesRequired - 1)} badges on qualifying purchases of ₹${silverConfig.minQualifyingPurchaseInr.toLocaleString("en-IN")} or more.`,
-              actionLabel: "Open Loyalty Card",
-              actionHref: "/customer/card",
-              isRead: false,
-              dedupeKey: `reg-approved:${profile.id}`,
-            })
-            .onConflictDoNothing({ target: customerNotifications.dedupeKey })
-            .returning({ id: customerNotifications.id })
-          if (inserted[0]?.id) {
-            createdNotificationIds.push(inserted[0].id)
+          if (allowNotif) {
+            const inserted = await tx
+              .insert(customerNotifications)
+              .values({
+                customerId: profile.id,
+                category: "loyalty_updates",
+                categoryLabel: "Registration Approved",
+                title: "Welcome to MANHAR Shopping Mall!",
+                preview: `Your registration is approved, Silver Membership (${activeMembership.membershipCode}) is active, and your 1st loyalty badge (Bill ${displayBillNumber}) has been credited!`,
+                details: `Your MANHAR Shopping Mall customer registration has been approved. Your Silver Membership (${activeMembership.membershipCode}) is active and your 1st loyalty badge (${activeFirstBadgeCount}/${effectiveStampsPerCard}) has been linked to your first purchase bill ${displayBillNumber}. Earn your remaining badges on qualifying purchases of ₹${silverConfig.minQualifyingPurchaseInr.toLocaleString("en-IN")} or more.`,
+                actionLabel: "Open Loyalty Card",
+                actionHref: "/customer/card",
+                isRead: false,
+                dedupeKey: `reg-approved:${profile.id}`,
+              })
+              .onConflictDoNothing({ target: customerNotifications.dedupeKey })
+              .returning({ id: customerNotifications.id })
+            if (inserted[0]?.id) {
+              createdNotificationIds.push(inserted[0].id)
+            }
           }
+
+          return mapProfileToDto(updatedProfile, activeMembership, linkedBillRow)
         }
 
-        return mapProfileToDto(updatedProfile, activeMembership)
+        // Reject registration — keep membership absent/inactive and access blocked
+        const reason = params.rejectionReason?.trim() || null
+        const [rejectedProfile] = await tx
+          .update(customerProfiles)
+          .set({
+            approvalStatus: "REJECTED",
+            status: "inactive",
+            rejectedAt: now,
+            rejectedByUserId: params.adminUserId,
+            rejectedByNameSnapshot: params.adminName,
+            rejectionReason: reason,
+            updatedAt: now,
+          })
+          .where(eq(customerProfiles.id, profile.id))
+          .returning()
+
+        // Ensure any stray membership row remains inactive
+        await tx
+          .update(loyaltyMemberships)
+          .set({
+            status: "inactive",
+            inactivatedAt: now,
+            updatedAt: now,
+          })
+          .where(eq(loyaltyMemberships.customerId, profile.id))
+
+        await tx
+          .insert(customerNotifications)
+          .values({
+            customerId: profile.id,
+            category: "store_announcements",
+            categoryLabel: "Registration Update",
+            title: "Registration Status Update",
+            preview: reason
+              ? `Your registration was not approved: ${reason}`
+              : "Your registration was not approved by MANHAR Shopping Mall Admin.",
+            details: reason
+              ? `Your MANHAR Shopping Mall registration was not approved. Note from store team: ${reason}`
+              : "Your MANHAR Shopping Mall registration was not approved. Please visit our store desk or contact support for assistance.",
+            actionLabel: null,
+            actionHref: null,
+            isRead: false,
+            dedupeKey: `reg-rejected:${profile.id}`,
+          })
+          .onConflictDoNothing({ target: customerNotifications.dedupeKey })
+
+        return mapProfileToDto(rejectedProfile, null, null)
+      })
+
+      if (createdNotificationIds.length > 0) {
+        await pushNotificationService
+          .dispatchForNotificationIds(createdNotificationIds)
+          .catch((err) => {
+            console.error(
+              "[registrationApprovalService] Failed dispatching approval push:",
+              err
+            )
+          })
       }
 
-      // Reject registration — keep membership absent/inactive and access blocked
-      const reason = params.rejectionReason?.trim() || null
-      const [rejectedProfile] = await tx
-        .update(customerProfiles)
-        .set({
-          approvalStatus: "REJECTED",
-          status: "inactive",
-          rejectedAt: now,
-          rejectedByUserId: params.adminUserId,
-          rejectedByNameSnapshot: params.adminName,
-          rejectionReason: reason,
-          updatedAt: now,
-        })
-        .where(eq(customerProfiles.id, profile.id))
-        .returning()
-
-      // Ensure any stray membership row remains inactive
-      await tx
-        .update(loyaltyMemberships)
-        .set({
-          status: "inactive",
-          inactivatedAt: now,
-          updatedAt: now,
-        })
-        .where(eq(loyaltyMemberships.customerId, profile.id))
-
-      await tx
-        .insert(customerNotifications)
-        .values({
-          customerId: profile.id,
-          category: "store_announcements",
-          categoryLabel: "Registration Update",
-          title: "Registration Status Update",
-          preview: reason
-            ? `Your registration was not approved: ${reason}`
-            : "Your registration was not approved by MANHAR Shopping Mall Admin.",
-          details: reason
-            ? `Your MANHAR Shopping Mall registration was not approved. Note from store team: ${reason}`
-            : "Your MANHAR Shopping Mall registration was not approved. Please visit our store desk or contact support for assistance.",
-          actionLabel: null,
-          actionHref: null,
-          isRead: false,
-          dedupeKey: `reg-rejected:${profile.id}`,
-        })
-        .onConflictDoNothing({ target: customerNotifications.dedupeKey })
-
-      return mapProfileToDto(rejectedProfile, null)
-    })
-
-    if (createdNotificationIds.length > 0) {
-      await pushNotificationService
-        .dispatchForNotificationIds(createdNotificationIds)
-        .catch((err) => {
-          console.error(
-            "[registrationApprovalService] Failed dispatching approval push:",
-            err
-          )
-        })
+      return result
+    } catch (error) {
+      if (error instanceof RegistrationApprovalError) {
+        throw error
+      }
+      // Handle PostgreSQL unique violation on customer_profiles_first_purchase_bill_uidx
+      const pgErr = error as { code?: string; constraint?: string; cause?: { code?: string; constraint?: string } }
+      const code = pgErr?.code || pgErr?.cause?.code
+      const constraint = pgErr?.constraint || pgErr?.cause?.constraint
+      if (
+        code === "23505" &&
+        constraint === "customer_profiles_first_purchase_bill_uidx"
+      ) {
+        throw new RegistrationApprovalError(
+          "BILL_ALREADY_LINKED",
+          "This bill is already linked to another customer."
+        )
+      }
+      throw error
     }
-
-    return result
   },
 }

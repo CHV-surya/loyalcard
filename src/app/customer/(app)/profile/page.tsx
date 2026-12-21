@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation"
 import {
   Award,
   Calendar,
+  Clock,
   LogOut,
   Mail,
   MapPin,
@@ -26,8 +27,8 @@ import {
   useCustomerPreferences,
   useCustomerWallet,
 } from "@/hooks/use-customer-wallet"
+import { useStoreSettings } from "@/hooks/use-store-settings"
 import { formatIsoDate } from "@/lib/customer-utils"
-import { BRAND } from "@/constants/brand"
 import { ROUTES } from "@/constants/routes"
 import { vastraToast } from "@/lib/toast"
 import type { NotificationPreferences } from "@/types/loyalty"
@@ -72,7 +73,10 @@ const PREFERENCE_ITEMS: {
 export default function CustomerProfilePage() {
   const router = useRouter()
   const { customer, customerRecord, updateProfile, logout } = useCustomerAuth()
-  const { visits, customerRedemptions } = useCustomerWallet()
+  const { visits, customerRedemptions, storeInfo: walletStoreInfo } =
+    useCustomerWallet()
+  const { storeInfo: publicStoreInfo } = useStoreSettings()
+  const activeStoreInfo = walletStoreInfo ?? publicStoreInfo
   const { preferences, updatePreference } = useCustomerPreferences()
 
   const [editOpen, setEditOpen] = React.useState(false)
@@ -292,17 +296,40 @@ export default function CustomerProfilePage() {
       </section>
 
       {/* Boutique Concierge */}
-      <SurfaceCard tone="ivory" padding="sm" className="space-y-1.5">
-        <p className="text-[10px] font-semibold tracking-[0.18em] text-[#063D2E] uppercase">
-          Boutique Concierge
+      <SurfaceCard tone="ivory" padding="sm" className="space-y-2">
+        <div className="flex items-center justify-between gap-2">
+          <p className="text-[10px] font-semibold tracking-[0.18em] text-[#063D2E] uppercase">
+            Boutique Concierge
+          </p>
+          <span className="text-[11px] font-medium text-[#5B6662]">
+            {activeStoreInfo.storeTitle}
+          </span>
+        </div>
+        <p className="flex items-start gap-2 text-xs text-[#5B6662]">
+          <MapPin className="mt-0.5 size-3.5 shrink-0 text-[#063D2E]" />
+          <span>{activeStoreInfo.location}</span>
         </p>
         <p className="flex items-center gap-2 text-xs text-[#5B6662]">
-          <MapPin className="size-3.5 shrink-0 text-[#063D2E]" />
-          <span>{BRAND.storeLocation}</span>
+          <Clock className="size-3.5 shrink-0 text-[#063D2E]" />
+          <span>{activeStoreInfo.hours}</span>
         </p>
-        <p className="text-xs font-medium text-[#1C2321]">
-          {BRAND.supportPhone} · {BRAND.supportEmail}
-        </p>
+        <div className="flex flex-wrap items-center gap-x-3 gap-y-1 pt-0.5 text-xs font-medium text-[#1C2321]">
+          <a
+            href={`tel:${activeStoreInfo.supportPhone.replace(/[^+\d]/g, "")}`}
+            className="inline-flex items-center gap-1.5 text-[#063D2E] underline-offset-2 hover:underline"
+          >
+            <Phone className="size-3.5 shrink-0" />
+            <span>{activeStoreInfo.supportPhone}</span>
+          </a>
+          <span className="text-[#D8D0BE]">·</span>
+          <a
+            href={`mailto:${activeStoreInfo.supportEmail}`}
+            className="inline-flex items-center gap-1.5 text-[#063D2E] underline-offset-2 hover:underline"
+          >
+            <Mail className="size-3.5 shrink-0" />
+            <span>{activeStoreInfo.supportEmail}</span>
+          </a>
+        </div>
       </SurfaceCard>
 
       {/* Logout Button */}

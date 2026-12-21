@@ -1,10 +1,13 @@
+"use client"
+
 import * as React from "react"
 import { MapPin, ShieldAlert } from "lucide-react"
 import { SurfaceCard } from "@/components/shared/surface-card"
 import { StatusBadge } from "@/components/shared/status-badge"
-import { BRAND } from "@/constants/brand"
+import { useStoreSettings } from "@/hooks/use-store-settings"
 
 export function ProximityReadinessCard() {
+  const { storeInfo } = useStoreSettings()
   return (
     <SurfaceCard tone="ivory" padding="md" className="border-dashed border-[#D8D0BE]">
       <div className="flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
@@ -21,8 +24,8 @@ export function ProximityReadinessCard() {
             </div>
             <p className="max-w-2xl text-xs leading-relaxed text-[#5B6662]">
               Prepared for future opt-in location-based reminders near{" "}
-              <strong>{BRAND.storeLocation}</strong> (e.g., welcoming patrons with
-              unused vouchers when passing Indiranagar). Customers already have an
+              <strong>{storeInfo.location}</strong> (e.g., welcoming patrons with
+              unused vouchers when visiting nearby). Customers already have an
               opt-in preference toggle in <code>/customer/profile</code>.
             </p>
             <div className="flex items-center gap-1.5 pt-1 text-[11px] font-medium text-[#8B6418]">

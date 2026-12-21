@@ -13,11 +13,11 @@ import { BillingHistoryTable } from "@/components/admin/scan-stamp/billing-histo
 import { useCustomers } from "@/hooks/use-customers"
 import { useBilling } from "@/hooks/use-billing"
 import { useStoreAuth } from "@/hooks/use-auth"
+import { useStoreSettings } from "@/hooks/use-store-settings"
 import {
   parseManualMembershipInput,
   parseVastraQrPayload,
 } from "@/lib/qr-utils"
-import { BRAND } from "@/constants/brand"
 import { ROUTES } from "@/constants/routes"
 import { vastraToast } from "@/lib/toast"
 import type { BirthdayBenefitEligibility } from "@/lib/manhar-benefits"
@@ -31,6 +31,7 @@ type ConfirmedBillSuccess = Extract<ConfirmBillResult, { ok: true }>
 
 export function ScanStampView() {
   const { user } = useStoreAuth()
+  const { storeInfo } = useStoreSettings()
   const { customers } = useCustomers()
   const { bills, isLoading: billsLoading, validateQrOrMemberId, confirmBill } =
     useBilling()
@@ -228,8 +229,9 @@ export function ScanStampView() {
           result.statusMessage
         )
       } else if (result.badgeEarned) {
+        const issuedCount = Math.max(1, storeInfo.stampsPerPurchase || 1)
         vastraToast.success(
-          `Bill confirmed & +1 badge issued (${result.bill.billCode})`,
+          `Bill confirmed & +${issuedCount} ${issuedCount === 1 ? "badge" : "badges"} issued (${result.bill.billCode})`,
           result.statusMessage
         )
       } else {
@@ -241,7 +243,7 @@ export function ScanStampView() {
 
       return result
     },
-    [verifiedCustomer, confirmBill, verificationSource]
+    [verifiedCustomer, confirmBill, verificationSource, storeInfo.stampsPerPurchase]
   )
 
   const handleClearCustomer = () => {
@@ -259,7 +261,7 @@ export function ScanStampView() {
     <div className="space-y-6">
       {/* Page Header */}
       <PageHeader
-        eyebrow={`${BRAND.name} Flagship Counter · Billing & Loyalty Terminal`}
+        eyebrow={`${storeInfo.storeTitle} · Billing & Loyalty Terminal`}
         title="Scan & Stamp"
         description="Scan a customer's MANHAR membership QR or enter their Membership ID to process a counter bill, automatically issue qualifying badges, and apply unlocked rewards."
         actions={
@@ -286,8 +288,15 @@ export function ScanStampView() {
           <span className="text-[#5B6662]">
             Silver <strong className="text-[#063D2E]">Min ₹1,000</strong> · Gold{" "}
             <strong className="text-[#063D2E]">Min ₹1,500</strong> · Platinum{" "}
-            <strong className="text-[#063D2E]">Min ₹2,000</strong> · 8 Badges =
-            Tier Reward
+            <strong className="text-[#063D2E]">Min ₹2,000</strong> ·{" "}
+            <strong className="text-[#063D2E]">
+              +{storeInfo.stampsPerPurchase}/bill
+            </strong>{" "}
+            ·{" "}
+            <strong className="text-[#063D2E]">
+              {storeInfo.stampsPerCard} Badges
+            </strong>{" "}
+            = Tier Reward · Cooldown {storeInfo.duplicateStampCooldownSeconds}s
           </span>
         </div>
 

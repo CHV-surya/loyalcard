@@ -26,6 +26,7 @@ import {
 import { mapCustomerToDto, uiGenderToDb } from "@/server/mappers"
 import { ensureMembershipTierDefaults } from "@/server/services/membership.service"
 import { membershipInactivityService } from "@/server/services/membership-inactivity.service"
+import { storeSettingsService } from "@/server/services/store-settings.service"
 
 const createCustomerBodySchema = z.object({
   fullName: z
@@ -66,28 +67,36 @@ export async function GET(request: Request) {
     const statusFilter = (url.searchParams.get("status") || "").trim().toLowerCase()
 
     const db = getDb()
-    const [tierMap, profiles, allStamps, allVouchers, allRedemptions, allBills] =
-      await Promise.all([
-        ensureMembershipTierDefaults(db),
-        db.query.customerProfiles.findMany({
-          where: and(
-            eq(customerProfiles.isArchived, false),
-            eq(customerProfiles.approvalStatus, "APPROVED")
-          ),
-          with: { loyaltyMembership: true },
-          orderBy: [desc(customerProfiles.createdAt)],
-        }),
-        db
-          .select()
-          .from(stampTransactions)
-          .orderBy(desc(stampTransactions.issuedAt)),
-        db.select().from(rewardVouchers),
-        db
-          .select()
-          .from(rewardRedemptions)
-          .orderBy(desc(rewardRedemptions.redeemedAt)),
-        db.select().from(storeBills).orderBy(desc(storeBills.billedAt)),
-      ])
+    const [
+      tierMap,
+      settings,
+      profiles,
+      allStamps,
+      allVouchers,
+      allRedemptions,
+      allBills,
+    ] = await Promise.all([
+      ensureMembershipTierDefaults(db),
+      storeSettingsService.getStoreSettings(db),
+      db.query.customerProfiles.findMany({
+        where: and(
+          eq(customerProfiles.isArchived, false),
+          eq(customerProfiles.approvalStatus, "APPROVED")
+        ),
+        with: { loyaltyMembership: true },
+        orderBy: [desc(customerProfiles.createdAt)],
+      }),
+      db
+        .select()
+        .from(stampTransactions)
+        .orderBy(desc(stampTransactions.issuedAt)),
+      db.select().from(rewardVouchers),
+      db
+        .select()
+        .from(rewardRedemptions)
+        .orderBy(desc(rewardRedemptions.redeemedAt)),
+      db.select().from(storeBills).orderBy(desc(storeBills.billedAt)),
+    ])
 
     const stampsByCust = new Map<string, (typeof allStamps)[number][]>()
     for (const s of allStamps) {
@@ -112,6 +121,7 @@ export async function GET(request: Request) {
 
     const billsByCust = new Map<string, (typeof allBills)[number][]>()
     for (const b of allBills) {
+      if (!b.customerId) continue
       const list = billsByCust.get(b.customerId) ?? []
       list.push(b)
       billsByCust.set(b.customerId, list)
@@ -119,9 +129,15 @@ export async function GET(request: Request) {
 
     let customers = profiles.map((profile) => {
       const code = normalizeTierCode(profile.loyaltyMembership?.tier)
+      const effectiveMembership = profile.loyaltyMembership
+        ? {
+            ...profile.loyaltyMembership,
+            stampsPerCard: settings.stampsPerCard,
+          }
+        : profile.loyaltyMembership
       return mapCustomerToDto({
         profile,
-        membership: profile.loyaltyMembership,
+        membership: effectiveMembership,
         stamps: stampsByCust.get(profile.id) ?? [],
         vouchers: vouchersByCust.get(profile.id) ?? [],
         redemptions: redemptionsByCust.get(profile.id) ?? [],
@@ -222,14 +238,17 @@ export async function POST(request: Request) {
       )
     }
 
-    const tierMap = await ensureMembershipTierDefaults(db)
+    const [tierMap, settings] = await Promise.all([
+      ensureMembershipTierDefaults(db),
+      storeSettingsService.getStoreSettings(db),
+    ])
     const tierConfig =
       tierMap.get(requestedTierCode) ??
       DEFAULT_MEMBERSHIP_TIER_CONFIGS[requestedTierCode]
 
     const membershipCode = await generateNextMembershipCode()
     const todayIso = input.registrationDate ?? new Date().toISOString().slice(0, 10)
-    const stampsPerCard = tierConfig.badgesRequired
+    const stampsPerCard = settings.stampsPerCard
     const now = new Date()
 
     const created = await db.transaction(async (tx) => {

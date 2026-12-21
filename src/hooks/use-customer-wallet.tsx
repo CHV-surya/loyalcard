@@ -19,7 +19,10 @@ import type { RewardRedemption } from "@/types/reward"
 
 const WALLET_SYNC_EVENT = "vastra:api-wallet-refresh"
 const NOTIF_SYNC_EVENT = "vastra:api-customer-notifs-refresh"
+const STORE_SETTINGS_SYNC_EVENT = "manhar:store-settings-refresh"
+const STORE_SETTINGS_BROADCAST_CHANNEL = "manhar-store-settings"
 const NOTIFICATION_POLL_INTERVAL_MS = 15_000
+const WALLET_POLL_INTERVAL_MS = 30_000
 const NOTIFICATION_MIN_GAP_MS = 1_500
 
 export function notifyCustomerWalletRefresh() {
@@ -353,12 +356,18 @@ export function useCustomerPreferences() {
   return { preferences, isLoading, error, updatePreference }
 }
 
-interface WalletStoreInfo {
+export interface WalletStoreInfo {
   storeTitle: string
   location: string
   hours: string
   supportPhone: string
   supportEmail: string
+  completionRewardTitle?: string
+  stampsPerPurchase?: number
+  stampsPerCard?: number
+  duplicateStampCooldownSeconds?: number
+  phonepeQrImageUrl?: string | null
+  adminWhatsappNumber?: string
 }
 
 export function useCustomerWallet() {
@@ -480,8 +489,23 @@ export function useCustomerWallet() {
 
     window.addEventListener(WALLET_SYNC_EVENT, onForceSync)
     window.addEventListener(NOTIF_SYNC_EVENT, onForceSync)
+    window.addEventListener(STORE_SETTINGS_SYNC_EVENT, onForceSync)
     document.addEventListener("visibilitychange", onVisibility)
     window.addEventListener("focus", onFocus)
+    const intervalId = window.setInterval(() => {
+      if (document.visibilityState === "visible") {
+        syncWallet(false)
+      }
+    }, WALLET_POLL_INTERVAL_MS)
+    let bc: BroadcastChannel | null = null
+    if (typeof BroadcastChannel !== "undefined") {
+      try {
+        bc = new BroadcastChannel(STORE_SETTINGS_BROADCAST_CHANNEL)
+        bc.onmessage = () => syncWallet(true)
+      } catch {
+        bc = null
+      }
+    }
     const swContainer =
       typeof navigator !== "undefined" && "serviceWorker" in navigator
         ? navigator.serviceWorker
@@ -490,10 +514,13 @@ export function useCustomerWallet() {
 
     return () => {
       cancelled = true
+      window.clearInterval(intervalId)
       window.removeEventListener(WALLET_SYNC_EVENT, onForceSync)
       window.removeEventListener(NOTIF_SYNC_EVENT, onForceSync)
+      window.removeEventListener(STORE_SETTINGS_SYNC_EVENT, onForceSync)
       document.removeEventListener("visibilitychange", onVisibility)
       window.removeEventListener("focus", onFocus)
+      bc?.close()
       swContainer?.removeEventListener("message", onSwMessage)
     }
   }, [isAuthenticated, fetchWallet])

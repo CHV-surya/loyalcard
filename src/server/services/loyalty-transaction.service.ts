@@ -12,7 +12,6 @@ import {
   rewardRedemptions,
   rewardVouchers,
   stampTransactions,
-  storeSettings,
 } from "@/db/schema"
 import {
   calculateRewardRedemption,
@@ -27,6 +26,7 @@ import {
   ensureMembershipTierDefaults,
   membershipService,
 } from "@/server/services/membership.service"
+import { storeSettingsService } from "@/server/services/store-settings.service"
 import { pushNotificationService } from "@/server/services/push-notification.service"
 import type { MembershipRewardType } from "@/types/membership"
 
@@ -257,15 +257,12 @@ export const loyaltyTransactionService = {
         }
       }
 
-      // 2. Load store configuration
-      const [settings] = await tx
-        .select()
-        .from(storeSettings)
-        .where(eq(storeSettings.storeKey, "vastra_flagship"))
-        .limit(1)
-
-      const cooldownSeconds = settings?.duplicateStampCooldownSeconds ?? 45
-      const storeTimezone = settings?.storeTimezone || DEFAULT_STORE_TIMEZONE
+      // 2. Load authoritative store configuration
+      const settings = await storeSettingsService.getStoreSettings(tx)
+      const cooldownSeconds = settings.duplicateStampCooldownSeconds
+      const configuredStampsPerCard = settings.stampsPerCard
+      const configuredStampsPerPurchase = settings.stampsPerPurchase
+      const storeTimezone = settings.storeTimezone || DEFAULT_STORE_TIMEZONE
       const now = new Date()
 
       // 3. Locate & row-lock membership (accepts either customerProfile UUID or VST-XXXX code)
@@ -310,8 +307,7 @@ export const loyaltyTransactionService = {
       // 3b. Resolve customer's assigned membership tier configuration (never auto-upgrades)
       const tierCode = normalizeTierCode(membership.tier)
       const tierConfig = await membershipService.getTierConfig(tierCode, tx)
-      const effectiveBadgesRequired =
-        membership.stampsPerCard || tierConfig.badgesRequired
+      const effectiveBadgesRequired = configuredStampsPerCard
       const completionRewardTitle = `${tierConfig.displayName} · ${tierConfig.rewardTitle}`
 
       // 3c. Enforce strict qualifying purchase amount (> threshold) for counter purchases
@@ -393,8 +389,11 @@ export const loyaltyTransactionService = {
       }
 
       const previousStamps = activeCurrentStamps
-      // Exactly one badge per qualifying purchase
-      const stampsDelta = Math.min(1, effectiveBadgesRequired - previousStamps)
+      // Award configured stamps per qualifying purchase (capped at stampsPerCard)
+      const stampsDelta = Math.min(
+        configuredStampsPerPurchase,
+        Math.max(0, effectiveBadgesRequired - previousStamps)
+      )
       const newStamps = previousStamps + stampsDelta
       const cardCompleted = newStamps >= effectiveBadgesRequired
       const transactionCode = buildTransactionCode()
@@ -446,6 +445,7 @@ export const loyaltyTransactionService = {
         .update(loyaltyMemberships)
         .set({
           currentStamps: newStamps,
+          stampsPerCard: effectiveBadgesRequired,
           lifetimeStampsEarned: sql`${loyaltyMemberships.lifetimeStampsEarned} + ${stampsDelta}`,
           updatedAt: new Date(),
         })

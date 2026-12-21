@@ -5,10 +5,12 @@ import { checkApiRateLimit } from "@/lib/api-rate-limit"
 import {
   RegistrationApprovalError,
   registrationApprovalService,
+  type RegistrationApprovalErrorCode,
 } from "@/server/services/registration-approval.service"
 
 const reviewSchema = z.object({
   decision: z.enum(["approve", "reject"]),
+  manualBillNumber: z.string().trim().max(64).optional(),
   rejectionReason: z.string().trim().max(300).optional(),
 })
 
@@ -40,6 +42,7 @@ export async function PATCH(
     const updated = await registrationApprovalService.reviewRegistrationAtomic({
       customerId: id,
       decision: parsed.data.decision,
+      manualBillNumber: parsed.data.manualBillNumber,
       adminUserId: guard.context.user.id,
       adminName: guard.context.user.name || "MANHAR Admin",
       rejectionReason: parsed.data.rejectionReason,
@@ -48,10 +51,14 @@ export async function PATCH(
     return NextResponse.json({ ok: true, registration: updated })
   } catch (error) {
     if (error instanceof RegistrationApprovalError) {
-      const statusMap: Record<RegistrationApprovalError["code"], number> = {
+      const statusMap: Record<RegistrationApprovalErrorCode, number> = {
         CUSTOMER_NOT_FOUND: 404,
         ALREADY_REVIEWED: 409,
         MISSING_MEMBERSHIP: 400,
+        INVALID_BILL_NUMBER: 400,
+        BILL_NOT_FOUND: 404,
+        BILL_ALREADY_LINKED: 409,
+        BILL_NOT_ELIGIBLE: 400,
       }
       return NextResponse.json(
         { ok: false, code: error.code, error: error.message },

@@ -9,13 +9,10 @@ import {
   rewardVouchers,
   stampTransactions,
   storeBills,
-  storeSettings,
 } from "@/db/schema"
 import { requireApiRoles } from "@/lib/server-auth"
 import {
   buildMemberPrivilegesList,
-  DEFAULT_MANHAR_DISCOUNT_PERCENT,
-  DEFAULT_STORE_TIMEZONE,
   evaluateBirthdayBenefitWindow,
   evaluateUpgradeUnlockEligibility,
   type BirthdayBenefitMode,
@@ -42,6 +39,8 @@ import {
   createCustomerBillLookup,
 } from "@/server/services/badge-expiry.service"
 import { membershipInactivityService } from "@/server/services/membership-inactivity.service"
+import { storeSettingsService } from "@/server/services/store-settings.service"
+import { DEFAULT_LEGACY_COMPLETION_REWARD_TITLE } from "@/types/store-settings"
 import type {
   CustomerLoyaltyCard,
   CustomerReward,
@@ -84,7 +83,7 @@ export async function GET(request: Request) {
       activeDefs,
       vouchers,
       redemptions,
-      settingsRows,
+      settings,
       bdayRedemptions,
       tierMap,
     ] = await Promise.all([
@@ -117,11 +116,7 @@ export async function GET(request: Request) {
         .from(rewardRedemptions)
         .where(eq(rewardRedemptions.customerId, profile.id))
         .orderBy(desc(rewardRedemptions.redeemedAt)),
-      db
-        .select()
-        .from(storeSettings)
-        .where(eq(storeSettings.storeKey, "vastra_flagship"))
-        .limit(1),
+      storeSettingsService.getStoreSettings(db),
       db
         .select({ birthdayYear: birthdayBenefitRedemptions.birthdayYear })
         .from(birthdayBenefitRedemptions)
@@ -130,20 +125,17 @@ export async function GET(request: Request) {
     ])
 
     const membership = membershipRows[0]
-    const settings = settingsRows[0]
     const tierCode = normalizeTierCode(membership?.tier ?? profile.tier)
     const membershipStatus =
       activitySync?.membershipStatus ?? membership?.status ?? "active"
     const isMembershipActive = membershipStatus === "active"
     const tierConfig =
       tierMap.get(tierCode) ?? (await membershipService.getTierConfig(tierCode, db))
-    const storeTitle = settings?.storeTitle ?? "MANHAR Shopping Mall"
-    const manharDiscountPercent = settings
-      ? Number(settings.manharDiscountPercent ?? DEFAULT_MANHAR_DISCOUNT_PERCENT)
-      : DEFAULT_MANHAR_DISCOUNT_PERCENT
-    const storeTimezone = settings?.storeTimezone || DEFAULT_STORE_TIMEZONE
+    const storeTitle = settings.storeTitle
+    const manharDiscountPercent = settings.manharDiscountPercent
+    const storeTimezone = settings.storeTimezone
     const birthdayBenefitMode: BirthdayBenefitMode =
-      settings?.birthdayBenefitMode === "discount"
+      settings.birthdayBenefitMode === "discount"
         ? "discount"
         : "capped_credit"
 
@@ -167,15 +159,21 @@ export async function GET(request: Request) {
       Array.from(tierMap.values()),
       manharDiscountPercent
     )
-    const completionRewardTitle = tierConfig.rewardTitle
+    const configuredCompletionTitle = settings.completionRewardTitle.trim()
+    const hasCustomStoreCompletionTitle =
+      configuredCompletionTitle.length > 0 &&
+      configuredCompletionTitle.toLowerCase() !==
+        DEFAULT_LEGACY_COMPLETION_REWARD_TITLE.toLowerCase()
+    const completionRewardTitle = hasCustomStoreCompletionTitle
+      ? `${configuredCompletionTitle} (${tierConfig.rewardTitle})`
+      : tierConfig.rewardTitle
     const rewardCreditAmountInr =
       tierConfig.rewardMaxValueInr ?? getTierDefaultRewardCreditInr(tierCode)
     const minNinthPurchaseInr =
       tierConfig.minNinthPurchaseInr ??
       getTierDefaultMinNinthPurchaseInr(tierCode)
 
-    const stampsRequired =
-      membership?.stampsPerCard ?? tierConfig.badgesRequired ?? 8
+    const stampsRequired = settings.stampsPerCard
     const currentCycle = membership?.currentCycleNumber ?? 1
     const now = new Date()
 
@@ -190,8 +188,9 @@ export async function GET(request: Request) {
 
     if (
       membership &&
-      evaluatedCycle.totalCycleCount > 0 &&
-      membership.currentStamps !== evaluatedCycle.activeCount
+      (membership.stampsPerCard !== stampsRequired ||
+        (evaluatedCycle.totalCycleCount > 0 &&
+          membership.currentStamps !== evaluatedCycle.activeCount))
     ) {
       await badgeExpiryService.computeAndSyncActiveStampsForCustomer({
         customerId: profile.id,
@@ -326,10 +325,16 @@ export async function GET(request: Request) {
       membershipTier: tierConfig,
       stampsCollected,
       stampsRequired,
+      stampsPerPurchase: settings.stampsPerPurchase,
       remainingStamps,
       progressPercent,
       rewardGoalTitle: completionRewardTitle,
-      rewardGoalSummary: `Complete ${stampsRequired} qualifying purchases (min ₹${tierConfig.minQualifyingPurchaseInr.toLocaleString("en-IN")}) to unlock ${completionRewardTitle} on a 9th purchase of ₹${minNinthPurchaseInr.toLocaleString("en-IN")}+.`,
+      storeCompletionRewardTitle: settings.completionRewardTitle,
+      rewardGoalSummary: `Complete ${stampsRequired} qualifying badges (min ₹${tierConfig.minQualifyingPurchaseInr.toLocaleString("en-IN")}${
+        settings.stampsPerPurchase > 1
+          ? ` · ${settings.stampsPerPurchase} badges/purchase`
+          : ""
+      }) to unlock ${completionRewardTitle} on your next reward purchase of ₹${minNinthPurchaseInr.toLocaleString("en-IN")}+.`,
       rewardCreditAmountInr,
       isCompleted: remainingStamps === 0,
       isEligibleForNinthReward,
@@ -449,7 +454,7 @@ export async function GET(request: Request) {
     })
 
     const purchaseOrVisitStamps = stamps.filter(
-      (s) => s.source !== "REGISTRATION_APPROVAL"
+      (s) => s.source !== "REGISTRATION_APPROVAL" || Boolean(s.invoiceNumber)
     )
     const visits: CustomerVisit[] =
       purchaseOrVisitStamps.length > 0
@@ -480,29 +485,37 @@ export async function GET(request: Request) {
             },
           ]
 
-    return NextResponse.json({
-      loyaltyCard,
-      rewards: [...availableRewards, ...lockedRewards, ...redeemedRewards],
-      visits,
-      customerRedemptions: redemptions.map(mapRedemptionToDto),
-      manharDiscountPercent,
-      birthdayBenefit,
-      memberPrivileges,
-      upgradeEligibility,
-      storeInfo: {
-        storeTitle,
-        location:
-          settings?.location ?? "Flagship Boutique, Indiranagar, Bengaluru",
-        hours: settings?.hours ?? "10:30 AM – 8:30 PM · Open All Days",
-        supportPhone: settings?.supportPhone ?? "+91 80 4128 9400",
-        supportEmail: settings?.supportEmail ?? "concierge@manharatelier.in",
-        phonepeQrImageUrl: settings?.phonepeQrImageUrl ?? null,
-        adminWhatsappNumber:
-          settings?.adminWhatsappNumber ||
-          settings?.supportPhone ||
-          "+918041289400",
+    return NextResponse.json(
+      {
+        loyaltyCard,
+        rewards: [...availableRewards, ...lockedRewards, ...redeemedRewards],
+        visits,
+        customerRedemptions: redemptions.map(mapRedemptionToDto),
+        manharDiscountPercent,
+        birthdayBenefit,
+        memberPrivileges,
+        upgradeEligibility,
+        storeInfo: {
+          storeTitle: settings.storeTitle,
+          location: settings.location,
+          hours: settings.hours,
+          supportPhone: settings.supportPhone,
+          supportEmail: settings.supportEmail,
+          completionRewardTitle: settings.completionRewardTitle,
+          stampsPerPurchase: settings.stampsPerPurchase,
+          stampsPerCard: settings.stampsPerCard,
+          duplicateStampCooldownSeconds: settings.duplicateStampCooldownSeconds,
+          phonepeQrImageUrl: settings.phonepeQrImageUrl,
+          adminWhatsappNumber:
+            settings.adminWhatsappNumber || settings.supportPhone,
+        },
       },
-    })
+      {
+        headers: {
+          "Cache-Control": "no-store, max-age=0",
+        },
+      }
+    )
   } catch (error) {
     console.error("[GET /api/customer/wallet] Failed:", error)
     return NextResponse.json(

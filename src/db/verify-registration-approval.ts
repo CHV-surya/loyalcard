@@ -411,13 +411,53 @@ async function main() {
     )
     console.log("4. [PASS] Admin pending registrations list, RBAC enforcement, and directory isolation verified")
 
-    // 5. Admin Approves Customer A -> Silver membership active + 1st REGISTRATION_APPROVAL badge + auto access
+    // 5. Admin Approves Customer A with existing first-purchase bill -> Silver membership active + 1st badge linked to bill
+    const custAFirstBillNum = `REG-FIRST-${suffix}`
+    const custAFirstBillDate = new Date(Date.now() - 120_000)
+    const [seededFirstBill] = await db
+      .insert(storeBills)
+      .values({
+        billCode: `BILL-REG-${suffix}`,
+        manualBillNumber: custAFirstBillNum,
+        manualBillNumberNormalized: custAFirstBillNum.toUpperCase(),
+        customerId: null,
+        membershipId: null,
+        membershipCodeSnapshot: "WALKIN",
+        customerNameSnapshot: "Pending Approve Patron",
+        membershipTierSnapshot: "silver",
+        qualifyingThresholdSnapshotInr: "1000.00",
+        originalAmountInr: "1800.00",
+        regularItemsAmountInr: "1800.00",
+        offerItemsAmountInr: "0.00",
+        manharOfferDiscountInr: "150.00",
+        offerItemDiscountInr: "0.00",
+        itemDescription: "First Purchase Festive Kurta",
+        manharDiscountPercentSnapshot: "0.00",
+        membershipBenefitSharePercentSnapshot: "0.00",
+        manharBaseDiscountInr: "150.00",
+        manharMemberDiscountInr: "0.00",
+        birthdayBenefitApplied: false,
+        birthdayBenefitAmountInr: "0.00",
+        voucherDiscountAmountInr: "0.00",
+        discountAmountInr: "150.00",
+        finalPayableAmountInr: "1650.00",
+        isExchangePurchase: false,
+        badgeEarned: false,
+        staffNameSnapshot: "Reg Test Admin",
+        staffRoleSnapshot: "admin",
+        billedAt: custAFirstBillDate,
+      })
+      .returning()
+
     const approveRes = await fetch(
       `${BASE_URL}/api/admin/registrations/${custAId}`,
       {
         method: "PATCH",
         headers: adminUser.headers,
-        body: JSON.stringify({ decision: "approve" }),
+        body: JSON.stringify({
+          decision: "approve",
+          manualBillNumber: custAFirstBillNum,
+        }),
       }
     )
     assert(
@@ -429,11 +469,12 @@ async function main() {
       approveData.registration.approvalStatus === "APPROVED" &&
         approveData.registration.membershipTier === "silver" &&
         approveData.registration.membershipCode?.startsWith("VST-") &&
-        approveData.registration.currentStamps === 1,
-      `Approved payload unexpected (expected Silver + 1st badge): ${JSON.stringify(approveData)}`
+        approveData.registration.currentStamps === 1 &&
+        approveData.registration.firstPurchaseBillNumber === custAFirstBillNum,
+      `Approved payload unexpected (expected Silver + 1st badge + linked bill): ${JSON.stringify(approveData)}`
     )
 
-    // Assert exact DB records: 1 REGISTRATION_APPROVAL badge, 1-yr expiry, NO fake bill/payment/redemption
+    // Assert exact DB records: 1 REGISTRATION_APPROVAL badge linked to the EXISTING bill (no duplicate bill!)
     const [custAApprovalStamps, custABills, custAMembership, custAProfileRow] =
       await Promise.all([
         db
@@ -460,21 +501,24 @@ async function main() {
         custAApprovalStamps[0].stampsIssued === 1 &&
         custAApprovalStamps[0].previousStamps === 0 &&
         custAApprovalStamps[0].newStamps === 1 &&
-        custAApprovalStamps[0].purchaseAmountInr === null &&
-        custAApprovalStamps[0].invoiceNumber === null &&
+        Number(custAApprovalStamps[0].purchaseAmountInr) === 1800 &&
+        custAApprovalStamps[0].invoiceNumber === custAFirstBillNum &&
         custAApprovalStamps[0].expiryDate ===
           addCalendarYearsIso(
-            toStoreCalendarDateIso(custAProfileRow[0].approvedAt!, DEFAULT_STORE_TIMEZONE)
+            toStoreCalendarDateIso(custAFirstBillDate, DEFAULT_STORE_TIMEZONE)
           ) &&
         Math.abs(
           new Date(custAApprovalStamps[0].issuedAt).getTime() -
-            new Date(custAProfileRow[0].approvedAt!).getTime()
+            custAFirstBillDate.getTime()
         ) <= 1000,
       `Approval badge DB fields mismatch: ${JSON.stringify(custAApprovalStamps[0])}`
     )
     assert(
-      custABills.length === 0,
-      `Approval badge must NOT create any fake store_bills row (found ${custABills.length})`
+      custABills.length === 1 &&
+        custABills[0].id === seededFirstBill.id &&
+        custABills[0].stampTransactionId === custAApprovalStamps[0].id &&
+        custAProfileRow[0]?.firstPurchaseBillId === seededFirstBill.id,
+      `Approval must link the exact existing bill without creating duplicates (found ${custABills.length})`
     )
     assert(
       custAMembership[0]?.currentStamps === 1 &&
@@ -488,7 +532,10 @@ async function main() {
       {
         method: "PATCH",
         headers: adminUser.headers,
-        body: JSON.stringify({ decision: "approve" }),
+        body: JSON.stringify({
+          decision: "approve",
+          manualBillNumber: custAFirstBillNum,
+        }),
       }
     )
     assert(
@@ -593,7 +640,8 @@ async function main() {
         walletData.loyaltyCard?.remainingStamps === 7 &&
         walletData.loyaltyCard?.stamps?.[0]?.earned === true &&
         walletData.loyaltyCard?.stamps?.[0]?.source === "REGISTRATION_APPROVAL" &&
-        !walletData.loyaltyCard?.stamps?.[0]?.billSummary &&
+        walletData.loyaltyCard?.stamps?.[0]?.billSummary?.billCode === custAFirstBillNum &&
+        walletData.loyaltyCard?.stamps?.[0]?.billSummary?.totalBillInr === 1800 &&
         walletData.loyaltyCard?.stamps?.[1]?.earned === false &&
         walletData.birthdayBenefit?.tier === "silver" &&
         walletData.birthdayBenefit?.isEligibleNow === true &&
@@ -623,9 +671,9 @@ async function main() {
       scanBillRes.status === 201 &&
         scanBillData.badgeEarned === true &&
         scanBillData.currentStamps === 2 &&
-        scanBillData.bill?.manharMemberDiscountInr === 0 &&
-        scanBillData.isFirstSilverPurchaseDiscountExcludedNext === false,
-      `Next qualifying QR scan must award 2nd badge & keep 1st-purchase Silver rule: ${JSON.stringify(scanBillData)}`
+        scanBillData.bill?.manharMemberDiscountInr === 50 &&
+        scanBillData.firstSilverPurchaseDiscountExcluded === false,
+      `Next qualifying QR scan (2nd purchase) must award 2nd badge & apply 50% Silver membership discount: ${JSON.stringify(scanBillData)}`
     )
 
     // Purchases 2..4 earn badges 3..5 (total 5 active = 1 approval + 4 purchases -> unlocks Gold at 5!)

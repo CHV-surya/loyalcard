@@ -5,6 +5,8 @@ import { AlertCircle, Loader2, Save, Settings } from "lucide-react"
 import { SurfaceCard } from "@/components/shared/surface-card"
 import { FormInput } from "@/components/shared/form-input"
 import { Button } from "@/components/ui/button"
+import { notifyStoreSettingsRefresh } from "@/hooks/use-store-settings"
+import { notifyCustomerWalletRefresh } from "@/hooks/use-customer-wallet"
 import { vastraToast } from "@/lib/toast"
 
 interface StoreSettingsFormState {
@@ -93,6 +95,7 @@ export function StoreSettingsPanel() {
         body: JSON.stringify(form),
       })
       const data = (await res.json().catch(() => null)) as {
+        settings?: Partial<StoreSettingsFormState>
         error?: string
       } | null
       if (!res.ok) {
@@ -101,9 +104,29 @@ export function StoreSettingsPanel() {
         vastraToast.error("Save failed", msg)
         return
       }
+      if (data?.settings) {
+        const saved = data.settings
+        setForm((prev) => ({
+          ...prev,
+          storeTitle: saved.storeTitle ?? prev.storeTitle,
+          location: saved.location ?? prev.location,
+          hours: saved.hours ?? prev.hours,
+          supportPhone: saved.supportPhone ?? prev.supportPhone,
+          supportEmail: saved.supportEmail ?? prev.supportEmail,
+          stampsPerPurchase: saved.stampsPerPurchase ?? prev.stampsPerPurchase,
+          stampsPerCard: saved.stampsPerCard ?? prev.stampsPerCard,
+          completionRewardTitle:
+            saved.completionRewardTitle ?? prev.completionRewardTitle,
+          duplicateStampCooldownSeconds:
+            saved.duplicateStampCooldownSeconds ??
+            prev.duplicateStampCooldownSeconds,
+        }))
+      }
+      notifyStoreSettingsRefresh()
+      notifyCustomerWalletRefresh()
       vastraToast.success(
         "Store settings saved",
-        "Updated in Neon PostgreSQL without altering historical transaction snapshots."
+        "Updated in Neon PostgreSQL and synchronized across Admin & Customer screens."
       )
     } catch {
       setError("Network error while saving settings.")

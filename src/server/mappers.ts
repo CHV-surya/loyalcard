@@ -249,7 +249,7 @@ export function mapStoreBillToDto(
     id: row.id,
     billCode: row.billCode,
     manualBillNumber: row.manualBillNumber ?? undefined,
-    customerId: row.customerId,
+    customerId: row.customerId ?? "",
     membershipId: row.membershipCodeSnapshot,
     customerName: row.customerNameSnapshot,
     membershipTier: dbTierToUi(row.membershipTierSnapshot),

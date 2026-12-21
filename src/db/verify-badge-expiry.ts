@@ -402,12 +402,39 @@ async function main() {
       const custId = signupJson.customerProfile.id as string
       createdUserIds.push(signupJson.user.id as string)
       createdCustomerIds.push(custId)
+      const firstBillNum = `BEXP-FIRST-${suffix}-${phone.slice(0, 4)}`
+      await db.insert(storeBills).values({
+        billCode: `BILL-BE-${suffix}-${phone.slice(0, 4)}`,
+        manualBillNumber: firstBillNum,
+        manualBillNumberNormalized: firstBillNum.toUpperCase(),
+        customerId: null,
+        membershipId: null,
+        membershipCodeSnapshot: "WALKIN",
+        customerNameSnapshot: name,
+        membershipTierSnapshot: "silver",
+        qualifyingThresholdSnapshotInr: "1000.00",
+        originalAmountInr: "1500.00",
+        regularItemsAmountInr: "1500.00",
+        offerItemsAmountInr: "0.00",
+        manharOfferDiscountInr: "0.00",
+        offerItemDiscountInr: "0.00",
+        discountAmountInr: "0.00",
+        finalPayableAmountInr: "1500.00",
+        isExchangePurchase: false,
+        badgeEarned: false,
+        staffNameSnapshot: "Badge Expiry Admin",
+        staffRoleSnapshot: "admin",
+        billedAt: new Date(Date.now() - 120_000),
+      })
       const approveRes = await fetch(
         `${BASE_URL}/api/admin/registrations/${custId}`,
         {
           method: "PATCH",
           headers: adminHeaders,
-          body: JSON.stringify({ decision: "approve" }),
+          body: JSON.stringify({
+            decision: "approve",
+            manualBillNumber: firstBillNum,
+          }),
         }
       )
       assert(approveRes.status === 200, `Approve failed for ${name}`)
@@ -507,7 +534,7 @@ async function main() {
         walletA7.loyaltyCard.expiredStampsCount === 0 &&
         slot1.earned === true &&
         slot1.source === "REGISTRATION_APPROVAL" &&
-        !slot1.billSummary &&
+        slot1.billSummary?.totalBillInr === 1500 &&
         slot2.earned === true &&
         slot2.isExpired === false &&
         slot2.earnedDateIso &&
@@ -517,10 +544,10 @@ async function main() {
         slot2.billSummary?.manharOfferDiscountInr === 650 &&
         slot2.billSummary?.offerItemsAmountInr === 3000 &&
         slot2.billSummary?.offerItemDiscountInr === 900 &&
-        slot2.billSummary?.membershipDiscountInr === 0 &&
+        slot2.billSummary?.membershipDiscountInr === 325 &&
         slot2.billSummary?.totalBillInr === 9000 &&
-        slot2.billSummary?.totalSavedInr === 1550 &&
-        slot2.billSummary?.finalPayableAmountInr === 7450 &&
+        slot2.billSummary?.totalSavedInr === 1875 &&
+        slot2.billSummary?.finalPayableAmountInr === 7125 &&
         slot3.billSummary?.manharOfferDiscountInr === 100 &&
         slot3.billSummary?.membershipDiscountInr === 50 &&
         slot3.billSummary?.totalSavedInr === 150,
@@ -725,7 +752,7 @@ async function main() {
     assert(
       finalStamps.length === 11 &&
         finalRedemptions.length === 1 &&
-        finalBills.length === 11,
+        finalBills.length === 12,
       `Historical audit trail preservation mismatch: stamps=${finalStamps.length}, redemptions=${finalRedemptions.length}, bills=${finalBills.length}`
     )
     console.log(

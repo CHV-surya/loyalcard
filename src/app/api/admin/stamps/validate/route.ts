@@ -9,12 +9,9 @@ import {
   rewardVouchers,
   stampTransactions,
   storeBills,
-  storeSettings,
 } from "@/db/schema"
 import { requireApiRoles } from "@/lib/server-auth"
 import {
-  DEFAULT_MANHAR_DISCOUNT_PERCENT,
-  DEFAULT_STORE_TIMEZONE,
   evaluateBirthdayBenefitWindow,
   type BirthdayBenefitMode,
 } from "@/lib/manhar-benefits"
@@ -25,6 +22,7 @@ import { isFirstSilverPurchaseDiscountExcluded } from "@/server/services/billing
 import { membershipService } from "@/server/services/membership.service"
 import { badgeExpiryService } from "@/server/services/badge-expiry.service"
 import { membershipInactivityService } from "@/server/services/membership-inactivity.service"
+import { storeSettingsService } from "@/server/services/store-settings.service"
 
 const validateQrSchema = z.object({
   payload: z.string().trim().min(1, "Enter or scan a MANHAR membership ID"),
@@ -100,7 +98,7 @@ export async function POST(request: Request) {
       vouchers,
       redemptions,
       bills,
-      settingsRows,
+      settings,
       bdayRedemptions,
       firstSilverPurchaseDiscountExcluded,
     ] = await Promise.all([
@@ -126,11 +124,7 @@ export async function POST(request: Request) {
         .where(eq(storeBills.customerId, membership.customer.id))
         .orderBy(desc(storeBills.billedAt))
         .limit(50),
-      db
-        .select()
-        .from(storeSettings)
-        .where(eq(storeSettings.storeKey, "vastra_flagship"))
-        .limit(1),
+      storeSettingsService.getStoreSettings(db),
       db
         .select({ birthdayYear: birthdayBenefitRedemptions.birthdayYear })
         .from(birthdayBenefitRedemptions)
@@ -142,13 +136,10 @@ export async function POST(request: Request) {
       }),
     ])
 
-    const settings = settingsRows[0]
-    const manharDiscountPercent = settings
-      ? Number(settings.manharDiscountPercent ?? DEFAULT_MANHAR_DISCOUNT_PERCENT)
-      : DEFAULT_MANHAR_DISCOUNT_PERCENT
-    const storeTimezone = settings?.storeTimezone || DEFAULT_STORE_TIMEZONE
+    const manharDiscountPercent = settings.manharDiscountPercent
+    const storeTimezone = settings.storeTimezone
     const birthdayBenefitMode: BirthdayBenefitMode =
-      settings?.birthdayBenefitMode === "discount"
+      settings.birthdayBenefitMode === "discount"
         ? "discount"
         : "capped_credit"
 
@@ -175,8 +166,8 @@ export async function POST(request: Request) {
           .map(mapEligibleVoucherSummary)
       : []
 
-    const stampsPerCard =
-      syncedMembership.stampsPerCard || tierConfig.badgesRequired || 8
+    const stampsPerCard = settings.stampsPerCard
+    syncedMembership.stampsPerCard = stampsPerCard
     const badgeSync =
       await badgeExpiryService.computeAndSyncActiveStampsForCustomer({
         customerId: membership.customer.id,
@@ -202,30 +193,44 @@ export async function POST(request: Request) {
         )
       : null
 
-    return NextResponse.json({
-      customer: mapCustomerToDto({
-        profile: syncedProfile,
-        membership: syncedMembership,
-        stamps,
-        vouchers,
-        redemptions,
-        bills,
+    return NextResponse.json(
+      {
+        customer: mapCustomerToDto({
+          profile: syncedProfile,
+          membership: syncedMembership,
+          stamps,
+          vouchers,
+          redemptions,
+          bills,
+          tierConfig,
+        }),
         tierConfig,
-      }),
-      tierConfig,
-      isMembershipActive,
-      membershipStatus,
-      inactivityReason: !isMembershipActive
-        ? activitySync?.evaluation.reason ?? null
-        : null,
-      isEligibleForNinthReward,
-      isFirstSilverPurchaseDiscountExcluded:
-        isMembershipActive && firstSilverPurchaseDiscountExcluded,
-      manharDiscountPercent,
-      birthdayBenefit,
-      eligibleVouchers,
-      secondsSinceLastStamp,
-    })
+        storeSettings: {
+          storeTitle: settings.storeTitle,
+          stampsPerPurchase: settings.stampsPerPurchase,
+          stampsPerCard: settings.stampsPerCard,
+          completionRewardTitle: settings.completionRewardTitle,
+          duplicateStampCooldownSeconds: settings.duplicateStampCooldownSeconds,
+        },
+        isMembershipActive,
+        membershipStatus,
+        inactivityReason: !isMembershipActive
+          ? activitySync?.evaluation.reason ?? null
+          : null,
+        isEligibleForNinthReward,
+        isFirstSilverPurchaseDiscountExcluded:
+          isMembershipActive && firstSilverPurchaseDiscountExcluded,
+        manharDiscountPercent,
+        birthdayBenefit,
+        eligibleVouchers,
+        secondsSinceLastStamp,
+      },
+      {
+        headers: {
+          "Cache-Control": "no-store, max-age=0",
+        },
+      }
+    )
   } catch (error) {
     console.error("[POST /api/admin/stamps/validate] Failed:", error)
     return NextResponse.json(
