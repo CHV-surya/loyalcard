@@ -34,6 +34,17 @@ export async function POST(request: Request) {
         { status: 503 }
       )
     }
+    if (report.skippedByPreference > 0) {
+      return NextResponse.json(
+        {
+          ok: false,
+          error:
+            "Notifications are currently turned off in your profile preferences. Turn on Allow Notifications to send a test alert.",
+          report,
+        },
+        { status: 400 }
+      )
+    }
     if (report.attempted === 0) {
       return NextResponse.json(
         {

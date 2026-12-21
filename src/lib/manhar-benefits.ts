@@ -25,8 +25,9 @@ export const MEMBERSHIP_DISCOUNT_SHARE_PERCENT: Record<
 }
 
 /**
- * Annual birthday benefit cap (INR) for each membership category:
- * - Silver:   ₹300 (birthday + previous 2 calendar days)
+ * Default annual birthday benefit cap (INR) for each membership category
+ * (overridden at runtime by persisted `store_settings` in Neon PostgreSQL):
+ * - Silver:   ₹500 (birthday + previous 2 calendar days)
  * - Gold:     ₹500 (birthday + previous 6 calendar days)
  * - Platinum: ₹700 (1 calendar month before birthday through birthday)
  */
@@ -34,10 +35,14 @@ export const MEMBERSHIP_BIRTHDAY_BENEFIT_INR: Record<
   MembershipTierCode,
   number
 > = {
-  silver: 300,
+  silver: 500,
   gold: 500,
   platinum: 700,
 }
+
+export type BirthdayBenefitAmountsByTier = Partial<
+  Record<MembershipTierCode, number>
+>
 
 export type BirthdayBenefitMode = "capped_credit" | "discount"
 
@@ -316,12 +321,17 @@ export function evaluateBirthdayBenefitWindow(params: {
   tier: MembershipTierCode | MembershipTierLabel | string | null | undefined
   timeZone?: string
   benefitMode?: BirthdayBenefitMode
+  birthdayBenefitAmounts?: BirthdayBenefitAmountsByTier
   now?: Date
   redeemedYears?: number[]
 }): BirthdayBenefitEligibility {
   const tierCode = normalizeTierCode(params.tier)
   const tierLabel = tierCodeToLabel(tierCode)
-  const cap = MEMBERSHIP_BIRTHDAY_BENEFIT_INR[tierCode]
+  const configuredCap = params.birthdayBenefitAmounts?.[tierCode]
+  const cap =
+    configuredCap !== undefined && Number.isFinite(configuredCap)
+      ? Math.max(0, Math.round(configuredCap))
+      : MEMBERSHIP_BIRTHDAY_BENEFIT_INR[tierCode]
   const hasTierBenefit = cap > 0
   const mode: BirthdayBenefitMode =
     params.benefitMode === "discount" ? "discount" : "capped_credit"
@@ -704,7 +714,8 @@ export interface MemberPrivilegeCardData {
 
 export function buildMemberPrivilegesList(
   tierConfigs: MembershipTierConfig[] | undefined,
-  manharDiscountPercent: number = DEFAULT_MANHAR_DISCOUNT_PERCENT
+  manharDiscountPercent: number = DEFAULT_MANHAR_DISCOUNT_PERCENT,
+  birthdayBenefitAmounts?: BirthdayBenefitAmountsByTier
 ): MemberPrivilegeCardData[] {
   const byCode = new Map<MembershipTierCode, MembershipTierConfig>()
   for (const code of ["silver", "gold", "platinum"] as const) {
@@ -720,6 +731,11 @@ export function buildMemberPrivilegesList(
     const effectivePct = roundCurrencyInr(
       (manharDiscountPercent * sharePct) / 100
     )
+    const configuredBday = birthdayBenefitAmounts?.[code]
+    const birthdayBenefitInr =
+      configuredBday !== undefined && Number.isFinite(configuredBday)
+        ? Math.max(0, Math.round(configuredBday))
+        : MEMBERSHIP_BIRTHDAY_BENEFIT_INR[code]
     return {
       tierCode: code,
       displayName: cfg.displayName,
@@ -731,7 +747,7 @@ export function buildMemberPrivilegesList(
       badgesRequired: cfg.badgesRequired,
       discountSharePercent: sharePct,
       effectiveDiscountAtCurrentBase: effectivePct,
-      birthdayBenefitInr: MEMBERSHIP_BIRTHDAY_BENEFIT_INR[code],
+      birthdayBenefitInr,
       eightBadgeRewardTitle: cfg.rewardTitle,
     }
   })

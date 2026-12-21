@@ -30,7 +30,9 @@ import {
 } from "@/lib/membership-rules"
 import { badgeExpiryService } from "@/server/services/badge-expiry.service"
 import { ensureMembershipTierDefaults } from "@/server/services/membership.service"
+import { getBirthdayBenefitAmountsMap } from "@/server/services/store-settings.service"
 import { membershipInactivityService } from "@/server/services/membership-inactivity.service"
+import { isCustomerNotificationsEnabled } from "@/server/services/notification-preferences.service"
 import { pushNotificationService } from "@/server/services/push-notification.service"
 import type { MembershipTierCode } from "@/types/membership"
 import type { MembershipUpgradeRequestDto } from "@/types/upgrade"
@@ -203,7 +205,8 @@ export const upgradeRequestsService = {
 
     const allPrivileges = buildMemberPrivilegesList(
       tierConfigs,
-      manharDiscountPercent
+      manharDiscountPercent,
+      getBirthdayBenefitAmountsMap(settings ?? {})
     )
     const upgradeEligibility = evaluateUpgradeUnlockEligibility({
       currentTier,
@@ -513,7 +516,7 @@ export const upgradeRequestsService = {
         .from(notificationPreferences)
         .where(eq(notificationPreferences.customerId, reqRow.customerId))
         .limit(1)
-      const allowNotif = prefs?.loyaltyUpdates !== false
+      const allowNotif = isCustomerNotificationsEnabled(prefs)
 
       if (params.decision === "approve") {
         const [membership] = await tx

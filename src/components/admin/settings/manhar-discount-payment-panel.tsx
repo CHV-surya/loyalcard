@@ -14,6 +14,7 @@ import {
 import { SurfaceCard } from "@/components/shared/surface-card"
 import { FormInput } from "@/components/shared/form-input"
 import { Button } from "@/components/ui/button"
+import { useStoreSettings } from "@/hooks/use-store-settings"
 import {
   calculateCategoryBill,
   type BirthdayBenefitMode,
@@ -21,6 +22,7 @@ import {
 import { vastraToast } from "@/lib/toast"
 
 export function ManharDiscountPaymentPanel() {
+  const { storeInfo } = useStoreSettings()
   const [storeTimezone, setStoreTimezone] = React.useState("Asia/Kolkata")
   const [birthdayBenefitMode, setBirthdayBenefitMode] =
     React.useState<BirthdayBenefitMode>("capped_credit")
@@ -220,10 +222,16 @@ export function ManharDiscountPaymentPanel() {
                 className="h-10 w-full rounded-xl border border-[#E5DFCF] bg-white px-3 text-sm text-[#1C2321] focus:border-[#063D2E] focus:outline-none"
               >
                 <option value="capped_credit">
-                  Capped Bill Credit (Default · Silver ₹300 / Gold ₹500 / Platinum ₹700)
+                  Capped Bill Credit (Default · Silver ₹
+                  {storeInfo.silverBirthdayBenefitInr} / Gold ₹
+                  {storeInfo.goldBirthdayBenefitInr} / Platinum ₹
+                  {storeInfo.platinumBirthdayBenefitInr})
                 </option>
                 <option value="discount">
-                  Direct Birthday Discount (Silver ₹300 / Gold ₹500 / Platinum ₹700)
+                  Direct Birthday Discount (Silver ₹
+                  {storeInfo.silverBirthdayBenefitInr} / Gold ₹
+                  {storeInfo.goldBirthdayBenefitInr} / Platinum ₹
+                  {storeInfo.platinumBirthdayBenefitInr})
                 </option>
               </select>
             </div>
@@ -260,7 +268,8 @@ export function ManharDiscountPaymentPanel() {
                   {silverSample.finalPayableInr.toLocaleString("en-IN")}
                 </p>
                 <p className="mt-0.5 text-[10px] text-[#063D2E]">
-                  + ₹300 birthday benefit (birthday &amp; prev 2 days)
+                  + ₹{storeInfo.silverBirthdayBenefitInr.toLocaleString("en-IN")}{" "}
+                  birthday benefit (birthday &amp; prev 2 days)
                 </p>
               </div>
               <div className="rounded-xl border border-[#D9AD52]/50 bg-white p-3">
@@ -273,7 +282,8 @@ export function ManharDiscountPaymentPanel() {
                   {goldSample.finalPayableInr.toLocaleString("en-IN")}
                 </p>
                 <p className="mt-0.5 text-[10px] text-[#8B6418]">
-                  + ₹500 birthday benefit (birthday &amp; prev 6 days)
+                  + ₹{storeInfo.goldBirthdayBenefitInr.toLocaleString("en-IN")}{" "}
+                  birthday benefit (birthday &amp; prev 6 days)
                 </p>
               </div>
               <div className="rounded-xl border border-[#063D2E]/40 bg-white p-3">
@@ -286,7 +296,9 @@ export function ManharDiscountPaymentPanel() {
                   {platSample.finalPayableInr.toLocaleString("en-IN")}
                 </p>
                 <p className="mt-0.5 text-[10px] text-[#063D2E]">
-                  + ₹700 birthday benefit (1 month before through birthday)
+                  + ₹
+                  {storeInfo.platinumBirthdayBenefitInr.toLocaleString("en-IN")}{" "}
+                  birthday benefit (1 month before through birthday)
                 </p>
               </div>
             </div>

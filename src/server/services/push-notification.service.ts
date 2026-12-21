@@ -10,6 +10,10 @@ import {
   pushDeliveryLogs,
   pushSubscriptions,
 } from "@/db/schema"
+import {
+  isCustomerNotificationsEnabled,
+  setCustomerNotificationsEnabled,
+} from "@/server/services/notification-preferences.service"
 import type {
   PushDispatchSummary,
   PushPayload,
@@ -146,26 +150,11 @@ const defaultWebPushTransport: PushTransportFn = async (
 }
 
 function isCategoryAllowedForPush(
-  prefs: typeof notificationPreferences.$inferSelect | undefined,
-  category: (typeof customerNotifications.$inferSelect)["category"]
+  prefs: typeof notificationPreferences.$inferSelect | undefined
 ): boolean {
-  if (!prefs) return true
-  if (prefs.pushEnabled === false) return false
-
-  switch (category) {
-    case "new_collections":
-      return prefs.newCollections
-    case "store_announcements":
-      return prefs.storeAnnouncements
-    case "birthday_gifts":
-      return prefs.birthdayGifts
-    case "loyalty_updates":
-      return prefs.loyaltyUpdates
-    case "special_invitations":
-      return prefs.specialInvitations
-    default:
-      return true
-  }
+  if (!isCustomerNotificationsEnabled(prefs)) return false
+  if (prefs?.pushEnabled === false) return false
+  return true
 }
 
 function isValidHttpsImageUrl(url?: string | null): string | undefined {
@@ -305,7 +294,9 @@ export const pushNotificationService = {
       configured,
       configError,
       vapidPublicKey,
-      pushEnabled: prefsRows[0]?.pushEnabled !== false,
+      pushEnabled:
+        isCustomerNotificationsEnabled(prefsRows[0]) &&
+        prefsRows[0]?.pushEnabled !== false,
       activeDeviceCount: devices.length,
       endpointHashes,
       devices,
@@ -366,20 +357,8 @@ export const pushNotificationService = {
       })
       .returning()
 
-    // Ensure global push preference is enabled when the customer actively subscribes
-    await db
-      .insert(notificationPreferences)
-      .values({
-        customerId: params.customerId,
-        pushEnabled: true,
-      })
-      .onConflictDoUpdate({
-        target: notificationPreferences.customerId,
-        set: {
-          pushEnabled: true,
-          updatedAt: now,
-        },
-      })
+    // Ensure global notification preference is enabled when the customer actively subscribes this device
+    await setCustomerNotificationsEnabled(params.customerId, true)
 
     return mapSubscriptionDto(saved)
   },
@@ -429,21 +408,7 @@ export const pushNotificationService = {
   },
 
   async setGlobalPushEnabled(customerId: string, enabled: boolean) {
-    const db = getDb()
-    const now = new Date()
-    await db
-      .insert(notificationPreferences)
-      .values({
-        customerId,
-        pushEnabled: enabled,
-      })
-      .onConflictDoUpdate({
-        target: notificationPreferences.customerId,
-        set: {
-          pushEnabled: enabled,
-          updatedAt: now,
-        },
-      })
+    await setCustomerNotificationsEnabled(customerId, enabled)
   },
 
   /**
@@ -540,7 +505,7 @@ export const pushNotificationService = {
         if (!notif.customerId) continue
 
         const prefs = prefMap.get(notif.customerId)
-        if (!isCategoryAllowedForPush(prefs, notif.category)) {
+        if (!isCategoryAllowedForPush(prefs)) {
           summary.skippedByPreference += 1
           continue
         }
@@ -705,6 +670,17 @@ export const pushNotificationService = {
     if (!isReady) return summary
 
     const db = getDb()
+    const [prefsRow] = await db
+      .select()
+      .from(notificationPreferences)
+      .where(eq(notificationPreferences.customerId, customerId))
+      .limit(1)
+
+    if (!isCategoryAllowedForPush(prefsRow)) {
+      summary.skippedByPreference += 1
+      return summary
+    }
+
     const subs = await db
       .select()
       .from(pushSubscriptions)

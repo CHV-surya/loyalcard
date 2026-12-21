@@ -135,11 +135,14 @@ export interface CollectionHighlight {
 }
 
 export interface NotificationPreferences {
-  new_collections: boolean
-  store_announcements: boolean
-  birthday_gifts: boolean
-  loyalty_updates: boolean
-  special_invitations: boolean
+  /** Single authoritative global customer notification preference */
+  notifications_enabled: boolean
+  /** Legacy fields kept synchronized with notifications_enabled for backwards compatibility */
+  new_collections?: boolean
+  store_announcements?: boolean
+  birthday_gifts?: boolean
+  loyalty_updates?: boolean
+  special_invitations?: boolean
   proximity_offers?: boolean
 }
 

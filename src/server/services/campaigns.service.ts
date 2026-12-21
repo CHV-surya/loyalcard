@@ -24,9 +24,9 @@ import {
   buildTransactionCode,
   mintEligibleVouchersInTx,
 } from "@/server/services/loyalty-transaction.service"
+import { isCustomerNotificationsEnabled } from "@/server/services/notification-preferences.service"
 import { pushNotificationService } from "@/server/services/push-notification.service"
 import type { CampaignAudience } from "@/types/campaign"
-import type { CustomerNotificationCategory } from "@/types/loyalty"
 
 function daysUntilNextBirthday(birthdayIso: string): number {
   const [, monthStr, dayStr] = birthdayIso.split("-")
@@ -46,24 +46,9 @@ function daysUntilNextBirthday(birthdayIso: string): number {
 }
 
 function isPreferenceAllowed(
-  prefRow: typeof notificationPreferences.$inferSelect | undefined,
-  category: CustomerNotificationCategory
+  prefRow: typeof notificationPreferences.$inferSelect | undefined
 ): boolean {
-  if (!prefRow) return true
-  switch (category) {
-    case "new_collections":
-      return prefRow.newCollections
-    case "store_announcements":
-      return prefRow.storeAnnouncements
-    case "birthday_gifts":
-      return prefRow.birthdayGifts
-    case "loyalty_updates":
-      return prefRow.loyaltyUpdates
-    case "special_invitations":
-      return prefRow.specialInvitations
-    default:
-      return true
-  }
+  return isCustomerNotificationsEnabled(prefRow)
 }
 
 export async function resolveAudienceCustomerIds(
@@ -255,10 +240,7 @@ export const campaignsService = {
       for (const row of audienceRows) {
         if (row.notified) continue
 
-        const allowed = isPreferenceAllowed(
-          prefMap.get(row.customerId),
-          notifCategory
-        )
+        const allowed = isPreferenceAllowed(prefMap.get(row.customerId))
 
         if (!allowed) {
           skippedByPreferences += 1
@@ -484,7 +466,7 @@ export const campaignsService = {
       let notificationId: string | null = null
       let skippedNotificationByPref = false
 
-      if (prefs?.birthdayGifts !== false) {
+      if (isCustomerNotificationsEnabled(prefs)) {
         const [notif] = await tx
           .insert(customerNotifications)
           .values({

@@ -6,7 +6,9 @@ import {
   customerNotifications,
   customerProfiles,
   instagramUpdates,
+  notificationPreferences,
 } from "@/db/schema"
+import { isCustomerNotificationsEnabled } from "@/server/services/notification-preferences.service"
 import { pushNotificationService } from "@/server/services/push-notification.service"
 import type {
   InstagramContentType,
@@ -209,30 +211,42 @@ export const instagramService = {
 
       let createdNotificationIds: string[] = []
       if (activeCustomers.length > 0) {
-        const preview = buildNotificationPreview(created.caption)
-        const categoryLabel = getContentTypeLabel(created.contentType)
-        const inserted = await tx
-          .insert(customerNotifications)
-          .values(
-            activeCustomers.map((customer) => ({
-              customerId: customer.id,
-              instagramUpdateId: created.id,
-              category: "store_announcements" as const,
-              categoryLabel,
-              title: created.title,
-              preview,
-              details: created.caption,
-              bannerUrl: created.thumbnailUrl,
-              actionLabel: "View on Instagram",
-              actionHref: created.instagramUrl,
-              isRead: false,
-              dedupeKey: `ig:${created.id}:${customer.id}`,
-            }))
-          )
-          .onConflictDoNothing({ target: customerNotifications.dedupeKey })
-          .returning({ id: customerNotifications.id })
+        const customerIds = activeCustomers.map((c) => c.id)
+        const prefRows = await tx
+          .select()
+          .from(notificationPreferences)
+          .where(inArray(notificationPreferences.customerId, customerIds))
+        const prefMap = new Map(prefRows.map((p) => [p.customerId, p]))
+        const eligibleCustomers = activeCustomers.filter((customer) =>
+          isCustomerNotificationsEnabled(prefMap.get(customer.id))
+        )
 
-        createdNotificationIds = inserted.map((r) => r.id)
+        if (eligibleCustomers.length > 0) {
+          const preview = buildNotificationPreview(created.caption)
+          const categoryLabel = getContentTypeLabel(created.contentType)
+          const inserted = await tx
+            .insert(customerNotifications)
+            .values(
+              eligibleCustomers.map((customer) => ({
+                customerId: customer.id,
+                instagramUpdateId: created.id,
+                category: "store_announcements" as const,
+                categoryLabel,
+                title: created.title,
+                preview,
+                details: created.caption,
+                bannerUrl: created.thumbnailUrl,
+                actionLabel: "View on Instagram",
+                actionHref: created.instagramUrl,
+                isRead: false,
+                dedupeKey: `ig:${created.id}:${customer.id}`,
+              }))
+            )
+            .onConflictDoNothing({ target: customerNotifications.dedupeKey })
+            .returning({ id: customerNotifications.id })
+
+          createdNotificationIds = inserted.map((r) => r.id)
+        }
       }
 
       const notificationsCreated = createdNotificationIds.length
@@ -337,30 +351,42 @@ export const instagramService = {
 
       let createdNotificationIds: string[] = []
       if (activeCustomers.length > 0) {
-        const preview = buildNotificationPreview(target.caption)
-        const categoryLabel = getContentTypeLabel(target.contentType)
-        const inserted = await tx
-          .insert(customerNotifications)
-          .values(
-            activeCustomers.map((customer) => ({
-              customerId: customer.id,
-              instagramUpdateId: target.id,
-              category: "store_announcements" as const,
-              categoryLabel,
-              title: target.title,
-              preview,
-              details: target.caption,
-              bannerUrl: target.thumbnailUrl,
-              actionLabel: "View on Instagram",
-              actionHref: target.instagramUrl,
-              isRead: false,
-              dedupeKey: `ig:${target.id}:${customer.id}`,
-            }))
-          )
-          .onConflictDoNothing({ target: customerNotifications.dedupeKey })
-          .returning({ id: customerNotifications.id })
+        const customerIds = activeCustomers.map((c) => c.id)
+        const prefRows = await tx
+          .select()
+          .from(notificationPreferences)
+          .where(inArray(notificationPreferences.customerId, customerIds))
+        const prefMap = new Map(prefRows.map((p) => [p.customerId, p]))
+        const eligibleCustomers = activeCustomers.filter((customer) =>
+          isCustomerNotificationsEnabled(prefMap.get(customer.id))
+        )
 
-        createdNotificationIds = inserted.map((r) => r.id)
+        if (eligibleCustomers.length > 0) {
+          const preview = buildNotificationPreview(target.caption)
+          const categoryLabel = getContentTypeLabel(target.contentType)
+          const inserted = await tx
+            .insert(customerNotifications)
+            .values(
+              eligibleCustomers.map((customer) => ({
+                customerId: customer.id,
+                instagramUpdateId: target.id,
+                category: "store_announcements" as const,
+                categoryLabel,
+                title: target.title,
+                preview,
+                details: target.caption,
+                bannerUrl: target.thumbnailUrl,
+                actionLabel: "View on Instagram",
+                actionHref: target.instagramUrl,
+                isRead: false,
+                dedupeKey: `ig:${target.id}:${customer.id}`,
+              }))
+            )
+            .onConflictDoNothing({ target: customerNotifications.dedupeKey })
+            .returning({ id: customerNotifications.id })
+
+          createdNotificationIds = inserted.map((r) => r.id)
+        }
       }
 
       const notificationsCreated = createdNotificationIds.length

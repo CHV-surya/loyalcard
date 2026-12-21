@@ -31,44 +31,6 @@ import { useStoreSettings } from "@/hooks/use-store-settings"
 import { formatIsoDate } from "@/lib/customer-utils"
 import { ROUTES } from "@/constants/routes"
 import { vastraToast } from "@/lib/toast"
-import type { NotificationPreferences } from "@/types/loyalty"
-
-const PREFERENCE_ITEMS: {
-  key: keyof NotificationPreferences
-  title: string
-  description: string
-}[] = [
-  {
-    key: "loyalty_updates",
-    title: "Loyalty Updates",
-    description: "Stamp credits and reward unlock milestones",
-  },
-  {
-    key: "new_collections",
-    title: "New Collections",
-    description: "Seasonal handloom and festive weave drops",
-  },
-  {
-    key: "special_invitations",
-    title: "Special Invitations",
-    description: "Private boutique previews and styling events",
-  },
-  {
-    key: "birthday_gifts",
-    title: "Birthday Gifts",
-    description: "Annual birthday month privileges and surprises",
-  },
-  {
-    key: "store_announcements",
-    title: "Store Announcements",
-    description: "Boutique hours and flagship updates",
-  },
-  {
-    key: "proximity_offers",
-    title: "Nearby Boutique Alerts (Future)",
-    description: "Opt-in preference for future geofencing · GPS not active",
-  },
-]
 
 export default function CustomerProfilePage() {
   const router = useRouter()
@@ -77,7 +39,13 @@ export default function CustomerProfilePage() {
     useCustomerWallet()
   const { storeInfo: publicStoreInfo } = useStoreSettings()
   const activeStoreInfo = walletStoreInfo ?? publicStoreInfo
-  const { preferences, updatePreference } = useCustomerPreferences()
+  const {
+    notificationsEnabled,
+    isLoading: isPrefsLoading,
+    isSaving: isPrefsSaving,
+    refresh: refreshPreferences,
+    setNotificationsEnabled,
+  } = useCustomerPreferences()
 
   const [editOpen, setEditOpen] = React.useState(false)
   const [confirmSignOut, setConfirmSignOut] = React.useState(false)
@@ -252,48 +220,54 @@ export default function CustomerProfilePage() {
         )}
       </section>
 
-      {/* Device Web Push Controls & iOS Setup Guide */}
-      <PushSettingsCard />
-
-      {/* Notification Preferences */}
+      {/* Notification Preferences (Single Global Toggle) */}
       <section className="space-y-2.5">
         <h2 className="font-serif text-base font-semibold text-[#1C2321]">
           Notification Preferences
         </h2>
-        <SurfaceCard padding="none" className="divide-y divide-[#EFEADE]">
-          {PREFERENCE_ITEMS.map((item) => (
-            <div
-              key={item.key}
-              className="flex items-center justify-between gap-3 px-4 py-3.5"
-            >
-              <div className="min-w-0">
-                <p className="text-xs font-semibold text-[#1C2321]">
-                  {item.title}
-                </p>
-                <p className="text-[11px] text-[#5B6662]">{item.description}</p>
-              </div>
-              <Switch
-                checked={Boolean(preferences[item.key])}
-                onCheckedChange={(checked) => {
-                  void updatePreference(item.key, checked).then((res) => {
-                    if (res.ok) {
-                      vastraToast.info(
-                        `${item.title} ${checked ? "enabled" : "paused"}`
-                      )
-                    } else {
-                      vastraToast.error(
-                        "Unable to save preference",
-                        res.error || "Please try again."
-                      )
-                    }
-                  })
-                }}
-                aria-label={`Toggle ${item.title}`}
-              />
+        <SurfaceCard padding="none">
+          <div className="flex items-center justify-between gap-3 px-4 py-3.5">
+            <div className="min-w-0">
+              <p className="text-xs font-semibold text-[#1C2321]">
+                Notifications
+              </p>
+              <p className="text-[11px] text-[#5B6662]">
+                Receive updates and important announcements from MANHAR Shopping
+                Mall.
+              </p>
             </div>
-          ))}
+            <Switch
+              disabled={isPrefsLoading || isPrefsSaving}
+              checked={notificationsEnabled}
+              onCheckedChange={(checked) => {
+                void setNotificationsEnabled(checked).then((res) => {
+                  if (res.ok) {
+                    vastraToast.info(
+                      checked
+                        ? "Notifications enabled"
+                        : "Notifications turned off"
+                    )
+                  } else {
+                    vastraToast.error(
+                      "Unable to save preference",
+                      res.error || "Please try again."
+                    )
+                  }
+                })
+              }}
+              aria-label="Allow Notifications"
+            />
+          </div>
         </SurfaceCard>
       </section>
+
+      {/* Device Web Push Controls & iOS Setup Guide */}
+      <PushSettingsCard
+        notificationsEnabled={notificationsEnabled}
+        onDeviceEnabled={() => {
+          void refreshPreferences()
+        }}
+      />
 
       {/* Boutique Concierge */}
       <SurfaceCard tone="ivory" padding="sm" className="space-y-2">

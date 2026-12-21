@@ -182,53 +182,53 @@ export function LoyaltyStampCard({
   const cardTheme =
     tierCode === "silver"
       ? {
-          logoVariant: "dark" as const,
-          frameBorder: "border-[#38434D]/25",
-          cornerBorder: "border-[#5D6A75]/70",
-          programText: "text-[#2E3840]",
-          qrBorder: "border-[#8E99A4]",
-          qrFg: "#1A2024",
-          qrLabel: "text-[#1A2024]",
+          logoVariant: "light" as const,
+          frameBorder: "border-white/22",
+          cornerBorder: "border-[#DCE3EA]/65",
+          programText: "text-white/90",
+          qrBorder: "border-white/45",
+          qrFg: "#1E242B",
+          qrLabel: "text-[#1E242B]",
           bannerBg:
-            "border-[#99A4B0]/65 bg-gradient-to-r from-[#F7F9FB]/88 via-[#E7ECEF]/88 to-[#DCE2E8]/88",
-          bannerTitle: "text-[#1A2024]",
-          bannerAccent: "text-[#253038]",
-          bannerMuted: "text-[#434E57]",
-          crownIcon: "text-[#525E69]",
+            "border-white/25 bg-[#1E242B]/65",
+          bannerTitle: "text-white",
+          bannerAccent: "text-white",
+          bannerMuted: "text-white/80",
+          crownIcon: "text-[#E2E8F0]",
           centerReady:
-            "border-[#2B353D] bg-gradient-to-br from-[#F8FAFC] via-[#CFD6DE] to-[#98A4B0] text-[#1A2024] shadow-[0_0_20px_rgba(148,163,184,0.55)] ring-4 ring-white/45",
+            "border-white bg-gradient-to-br from-[#F1F5F9] via-[#CBD5E1] to-[#94A3B8] text-[#141A20] shadow-[0_0_22px_rgba(226,232,240,0.45)] ring-4 ring-white/30",
           centerLocked:
-            "border-dashed border-[#6D7985] bg-gradient-to-br from-[#F3F6F8] to-[#D9E0E6] text-[#253038] shadow-inner",
-          centerReadyIcon: "text-[#1A2024]",
-          centerLockedIcon: "text-[#434E57]",
-          centerReadyAmount: "text-[#1A2024]",
-          centerLockedAmount: "text-[#1A2024]",
-          centerReadySub: "text-[#1A2024]",
-          centerLockedSub: "text-[#434E57]",
+            "border-dashed border-white/60 bg-[#1E242B]/85 text-white shadow-inner",
+          centerReadyIcon: "text-[#141A20]",
+          centerLockedIcon: "text-white",
+          centerReadyAmount: "text-[#141A20]",
+          centerLockedAmount: "text-white",
+          centerReadySub: "text-[#141A20]",
+          centerLockedSub: "text-white/85",
           badgeEarned:
-            "border-[#2F3A42] bg-gradient-to-br from-[#3A4650] to-[#1D242A] text-[#E6ECF2] shadow-sm animate-in fade-in zoom-in-95",
+            "border-white/80 bg-[#1E242B] text-white shadow-sm animate-in fade-in zoom-in-95",
           badgeUnearned:
-            "border-dashed border-[#828E99] bg-white/65 text-[#434E57] hover:border-[#2F3A42]",
+            "border-dashed border-white/35 bg-[#1E242B]/40 text-white/75 hover:border-white/70",
           badgeCheckCircle:
-            "border-white/50 bg-gradient-to-br from-[#F5F7FA] to-[#BCC6D0] text-[#1A2024]",
-          badgeDate: "text-[#E6ECF2]/90",
-          progressText: "text-[#2E3840]",
-          progressPct: "text-[#1A2024]",
-          progressTrack: "bg-[#B5BFC9]/60",
-          progressFill: "bg-[#2C363F]",
-          compactDotEarned: "border-[#2B353D] bg-[#253038] text-[#EDF2F7]",
+            "border-white/60 bg-gradient-to-br from-white to-[#CBD5E1] text-[#141A20]",
+          badgeDate: "text-white/90",
+          progressText: "text-white/85",
+          progressPct: "text-white",
+          progressTrack: "bg-[#1E242B]/80",
+          progressFill: "bg-white",
+          compactDotEarned: "border-white bg-white text-[#1E242B]",
           compactDotUnearned:
-            "border-[#94A0AC] bg-white/75 text-[#4C5760]",
+            "border-white/35 bg-[#1E242B]/55 text-white/70",
           compactGiftReady:
-            "border-[#2B353D] bg-gradient-to-r from-[#F5F7FA] to-[#BFC8D1] text-[#1A2024]",
+            "border-white bg-gradient-to-r from-white to-[#CBD5E1] text-[#141A20]",
           compactGiftLocked:
-            "border-dashed border-[#6D7985] bg-[#EEF2F5] text-[#253038]",
-          compactMetaText: "text-[#2E3840]",
-          compactStrong: "text-[#1A2024]",
-          footerBorder: "border-[#5D6A75]/25",
-          footerLabel: "text-[#47535D]",
-          footerName: "text-[#1A2024]",
-          footerId: "text-[#253038]",
+            "border-dashed border-white/60 bg-[#1E242B]/80 text-white",
+          compactMetaText: "text-white/85",
+          compactStrong: "text-white",
+          footerBorder: "border-white/20",
+          footerLabel: "text-white/65",
+          footerName: "text-white",
+          footerId: "text-white",
         }
       : tierCode === "platinum"
         ? {
@@ -338,7 +338,7 @@ export function LoyaltyStampCard({
       {/* Subtle metallic highlight sheen for Silver cards */}
       {tierCode === "silver" && (
         <div
-          className="pointer-events-none absolute inset-0 bg-gradient-to-tr from-white/0 via-white/35 to-white/10"
+          className="pointer-events-none absolute inset-0 bg-gradient-to-tr from-white/0 via-white/14 to-white/5"
           aria-hidden="true"
         />
       )}
@@ -691,10 +691,10 @@ export function LoyaltyStampCard({
               <div className="flex items-center justify-between text-[11px]">
                 <span className={cardTheme.progressText}>
                   {isNinthRewardReady
-                    ? `All ${totalSlots} active badges complete! Redeem ${formatCurrencyInr(creditAmount)} on a purchase of ${formatCurrencyInr(minNinthPurchaseInr)}+.`
-                    : `${card.remainingStamps} more qualifying ${
+                    ? `All ${totalSlots} active badges complete! Redeem ${formatCurrencyInr(creditAmount)} free shopping on a purchase of ${formatCurrencyInr(minNinthPurchaseInr)}+.`
+                    : `Complete ${card.remainingStamps} more ${
                         card.remainingStamps === 1 ? "badge" : "badges"
-                      } to unlock ${formatCurrencyInr(creditAmount)} credit (min bill ${formatCurrencyInr(minNinthPurchaseInr)})`}
+                      } for ${formatCurrencyInr(creditAmount)} free shopping (min bill ${formatCurrencyInr(minNinthPurchaseInr)})`}
                 </span>
                 <span
                   className={cn("font-semibold tabular-nums", cardTheme.progressPct)}
@@ -770,15 +770,16 @@ export function LoyaltyStampCard({
                 {isNinthRewardReady ? (
                   <strong className={cn("font-semibold", cardTheme.compactStrong)}>
                     {rewardStepLabel}-purchase {formatCurrencyInr(creditAmount)}{" "}
-                    credit ready!
+                    free shopping ready!
                   </strong>
                 ) : (
                   <>
+                    Complete{" "}
                     <strong className={cn("font-semibold", cardTheme.compactStrong)}>
                       {card.remainingStamps} more{" "}
                       {card.remainingStamps === 1 ? "badge" : "badges"}
                     </strong>{" "}
-                    for {formatCurrencyInr(creditAmount)} credit
+                    for {formatCurrencyInr(creditAmount)} free shopping
                   </>
                 )}
               </span>

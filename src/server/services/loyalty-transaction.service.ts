@@ -27,6 +27,7 @@ import {
   membershipService,
 } from "@/server/services/membership.service"
 import { storeSettingsService } from "@/server/services/store-settings.service"
+import { isCustomerNotificationsEnabled } from "@/server/services/notification-preferences.service"
 import { pushNotificationService } from "@/server/services/push-notification.service"
 import type { MembershipRewardType } from "@/types/membership"
 
@@ -122,7 +123,7 @@ export async function mintEligibleVouchersInTx(
     .where(eq(notificationPreferences.customerId, params.customer.id))
     .limit(1)
 
-  const allowLoyaltyNotifs = prefs?.loyaltyUpdates !== false
+  const allowLoyaltyNotifs = isCustomerNotificationsEnabled(prefs)
   const todayIso = formatTodayIso()
   const newlyMinted: (typeof rewardVouchers.$inferSelect)[] = []
 
@@ -482,7 +483,7 @@ export const loyaltyTransactionService = {
         .where(eq(notificationPreferences.customerId, customer.id))
         .limit(1)
 
-      if (prefs?.loyaltyUpdates !== false) {
+      if (isCustomerNotificationsEnabled(prefs)) {
         const remaining = Math.max(0, effectiveBadgesRequired - newStamps)
         const insertedStampNotif = await tx
           .insert(customerNotifications)
@@ -734,7 +735,7 @@ export const loyaltyTransactionService = {
         .where(eq(notificationPreferences.customerId, customer.id))
         .limit(1)
 
-      if (prefs?.loyaltyUpdates !== false) {
+      if (isCustomerNotificationsEnabled(prefs)) {
         const calcSummary = calc
           ? ` Bill ₹${calc.originalPurchaseAmountInr.toLocaleString("en-IN")} · Reward applied ₹${calc.discountOrRewardValueInr.toLocaleString("en-IN")} · Final paid ₹${calc.finalPayableAmountInr.toLocaleString("en-IN")}.`
           : ""

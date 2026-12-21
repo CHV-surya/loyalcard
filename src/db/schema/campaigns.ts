@@ -165,6 +165,8 @@ export const notificationPreferences = pgTable(
     customerId: uuid("customer_id")
       .notNull()
       .references(() => customerProfiles.id, { onDelete: "restrict" }),
+    /** Single authoritative global customer notification toggle (ON = all optional categories allowed, OFF = opt-out) */
+    notificationsEnabled: boolean("notifications_enabled").notNull().default(true),
     newCollections: boolean("new_collections").notNull().default(true),
     storeAnnouncements: boolean("store_announcements").notNull().default(true),
     birthdayGifts: boolean("birthday_gifts").notNull().default(true),

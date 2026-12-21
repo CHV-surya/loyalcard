@@ -87,6 +87,15 @@ export const storeSettings = pgTable(
     birthdayBenefitMode: varchar("birthday_benefit_mode", { length: 32 })
       .notNull()
       .default("capped_credit"), // "capped_credit" | "discount"
+    silverBirthdayBenefitInr: integer("silver_birthday_benefit_inr")
+      .notNull()
+      .default(500),
+    goldBirthdayBenefitInr: integer("gold_birthday_benefit_inr")
+      .notNull()
+      .default(500),
+    platinumBirthdayBenefitInr: integer("platinum_birthday_benefit_inr")
+      .notNull()
+      .default(700),
     phonepeQrImageUrl: text("phonepe_qr_image_url"),
     adminWhatsappNumber: varchar("admin_whatsapp_number", { length: 32 })
       .notNull()
@@ -118,6 +127,18 @@ export const storeSettings = pgTable(
     check(
       "store_settings_manhar_discount_range",
       sql`${table.manharDiscountPercent} >= 0 AND ${table.manharDiscountPercent} <= 100`
+    ),
+    check(
+      "store_settings_silver_bday_non_negative",
+      sql`${table.silverBirthdayBenefitInr} >= 0`
+    ),
+    check(
+      "store_settings_gold_bday_non_negative",
+      sql`${table.goldBirthdayBenefitInr} >= 0`
+    ),
+    check(
+      "store_settings_platinum_bday_non_negative",
+      sql`${table.platinumBirthdayBenefitInr} >= 0`
     ),
   ]
 )

@@ -33,6 +33,33 @@ export function mapStoreSettingsRowToDto(
     600,
     Math.max(0, Number(row.duplicateStampCooldownSeconds ?? 45))
   )
+  const silverBirthdayBenefitInr = Math.max(
+    0,
+    Math.round(
+      Number(
+        row.silverBirthdayBenefitInr ??
+          DEFAULT_PUBLIC_STORE_INFO.silverBirthdayBenefitInr
+      )
+    )
+  )
+  const goldBirthdayBenefitInr = Math.max(
+    0,
+    Math.round(
+      Number(
+        row.goldBirthdayBenefitInr ??
+          DEFAULT_PUBLIC_STORE_INFO.goldBirthdayBenefitInr
+      )
+    )
+  )
+  const platinumBirthdayBenefitInr = Math.max(
+    0,
+    Math.round(
+      Number(
+        row.platinumBirthdayBenefitInr ??
+          DEFAULT_PUBLIC_STORE_INFO.platinumBirthdayBenefitInr
+      )
+    )
+  )
 
   return {
     storeName: row.storeName || DEFAULT_PUBLIC_STORE_INFO.storeName,
@@ -48,6 +75,9 @@ export function mapStoreSettingsRowToDto(
       row.completionRewardTitle ||
       DEFAULT_PUBLIC_STORE_INFO.completionRewardTitle,
     duplicateStampCooldownSeconds,
+    silverBirthdayBenefitInr,
+    goldBirthdayBenefitInr,
+    platinumBirthdayBenefitInr,
     birthdayCampaignEnabled: row.birthdayCampaignEnabled,
     birthdayTitle: row.birthdayTitle,
     birthdayMessage: row.birthdayMessage,
@@ -81,7 +111,46 @@ export function toPublicStoreInfo(
     stampsPerCard: settings.stampsPerCard,
     completionRewardTitle: settings.completionRewardTitle,
     duplicateStampCooldownSeconds: settings.duplicateStampCooldownSeconds,
+    silverBirthdayBenefitInr: settings.silverBirthdayBenefitInr,
+    goldBirthdayBenefitInr: settings.goldBirthdayBenefitInr,
+    platinumBirthdayBenefitInr: settings.platinumBirthdayBenefitInr,
     updatedAt: settings.updatedAt,
+  }
+}
+
+export function getBirthdayBenefitAmountsMap(settings: {
+  silverBirthdayBenefitInr?: number | null
+  goldBirthdayBenefitInr?: number | null
+  platinumBirthdayBenefitInr?: number | null
+}) {
+  return {
+    silver: Math.max(
+      0,
+      Math.round(
+        Number(
+          settings.silverBirthdayBenefitInr ??
+            DEFAULT_PUBLIC_STORE_INFO.silverBirthdayBenefitInr
+        )
+      )
+    ),
+    gold: Math.max(
+      0,
+      Math.round(
+        Number(
+          settings.goldBirthdayBenefitInr ??
+            DEFAULT_PUBLIC_STORE_INFO.goldBirthdayBenefitInr
+        )
+      )
+    ),
+    platinum: Math.max(
+      0,
+      Math.round(
+        Number(
+          settings.platinumBirthdayBenefitInr ??
+            DEFAULT_PUBLIC_STORE_INFO.platinumBirthdayBenefitInr
+        )
+      )
+    ),
   }
 }
 

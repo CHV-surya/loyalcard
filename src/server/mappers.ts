@@ -750,13 +750,15 @@ export function mapNotificationToDto(
 export function mapPreferencesToDto(
   row: typeof notificationPreferences.$inferSelect | null | undefined
 ): NotificationPreferences {
+  const enabled = row?.notificationsEnabled !== false
   return {
-    new_collections: row?.newCollections ?? true,
-    store_announcements: row?.storeAnnouncements ?? true,
-    birthday_gifts: row?.birthdayGifts ?? true,
-    loyalty_updates: row?.loyaltyUpdates ?? true,
-    special_invitations: row?.specialInvitations ?? true,
-    proximity_offers: row?.proximityOffers ?? false,
+    notifications_enabled: enabled,
+    new_collections: enabled,
+    store_announcements: enabled,
+    birthday_gifts: enabled,
+    loyalty_updates: enabled,
+    special_invitations: enabled,
+    proximity_offers: false,
   }
 }
 

@@ -35,13 +35,13 @@ interface MemberPrivilegesSectionProps {
 const TIER_CARD_THEMES = {
   silver: {
     container:
-      "border-[#96A0AB] bg-gradient-to-br from-[#F4F6F8] via-[#DCE1E7] to-[#B7C0CA] text-[#1A2024]",
-    badge: "bg-[#253038] text-[#F1F5F8] border-[#64707B]",
-    accent: "text-[#1A2024]",
-    muted: "text-[#434E57]",
-    divider: "border-[#5D6A75]/25",
+      "border-[#B8C2CC]/55 bg-gradient-to-br from-[#5B6570] via-[#3F4852] to-[#262D35] text-white",
+    badge: "bg-white/15 text-white border-white/40",
+    accent: "text-white",
+    muted: "text-white/80",
+    divider: "border-white/20",
     iconBg:
-      "bg-gradient-to-br from-[#3A4650] to-[#1D242A] text-[#E6ECF2] border border-white/25",
+      "bg-[#1E242B]/85 text-white border border-white/30",
   },
   gold: {
     container:
@@ -101,7 +101,11 @@ export function MemberPrivilegesSection({
           <Crown className="size-4 shrink-0 text-[#B58A33]" />
           <span>
             You already enjoy our highest membership —{" "}
-            <strong>Platinum</strong> with 100% of the MANHAR discount and ₹700
+            <strong>Platinum</strong> with 100% of the MANHAR discount and{" "}
+            {formatCurrencyInr(
+              list.find((p) => p.tierCode === "platinum")?.birthdayBenefitInr ??
+                700
+            )}{" "}
             birthday benefit.
           </span>
         </div>

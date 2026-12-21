@@ -20,7 +20,10 @@ import { mapCustomerToDto, mapEligibleVoucherSummary } from "@/server/mappers"
 import { membershipService } from "@/server/services/membership.service"
 import { badgeExpiryService } from "@/server/services/badge-expiry.service"
 import { membershipInactivityService } from "@/server/services/membership-inactivity.service"
-import { storeSettingsService } from "@/server/services/store-settings.service"
+import {
+  getBirthdayBenefitAmountsMap,
+  storeSettingsService,
+} from "@/server/services/store-settings.service"
 
 const validateQrSchema = z.object({
   payload: z.string().trim().min(1, "Enter or scan a MANHAR membership ID"),
@@ -140,6 +143,7 @@ export async function POST(request: Request) {
       tier: membership.tier,
       timeZone: storeTimezone,
       benefitMode: birthdayBenefitMode,
+      birthdayBenefitAmounts: getBirthdayBenefitAmountsMap(settings),
       redeemedYears: bdayRedemptions.map((r) => r.birthdayYear),
     })
     const birthdayBenefit = isMembershipActive

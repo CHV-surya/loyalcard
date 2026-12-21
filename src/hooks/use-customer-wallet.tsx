@@ -33,12 +33,7 @@ export function notifyCustomerWalletRefresh() {
 }
 
 const DEFAULT_PREFS: NotificationPreferences = {
-  new_collections: true,
-  store_announcements: true,
-  birthday_gifts: true,
-  loyalty_updates: true,
-  special_invitations: true,
-  proximity_offers: false,
+  notifications_enabled: true,
 }
 
 interface CustomerNotificationsContextValue {
@@ -281,7 +276,31 @@ export function useCustomerPreferences() {
   const [preferences, setPreferences] =
     React.useState<NotificationPreferences>(DEFAULT_PREFS)
   const [isLoading, setIsLoading] = React.useState(true)
+  const [isSaving, setIsSaving] = React.useState(false)
   const [error, setError] = React.useState<string | null>(null)
+
+  const refresh = React.useCallback(async () => {
+    if (!isAuthenticated) return
+    try {
+      const res = await fetch("/api/customer/preferences", {
+        credentials: "include",
+        cache: "no-store",
+      })
+      const data = (await res.json().catch(() => null)) as {
+        preferences?: NotificationPreferences
+        error?: string
+      } | null
+      if (!res.ok) throw new Error(data?.error || "Unable to load preferences.")
+      setPreferences(data?.preferences ?? DEFAULT_PREFS)
+      setError(null)
+    } catch (err) {
+      setError(
+        err instanceof Error ? err.message : "Unable to load preferences."
+      )
+    } finally {
+      setIsLoading(false)
+    }
+  }, [isAuthenticated])
 
   React.useEffect(() => {
     if (!isAuthenticated) return
@@ -301,6 +320,7 @@ export function useCustomerPreferences() {
       .then((prefs) => {
         if (!cancelled) {
           setPreferences(prefs)
+          setError(null)
           setIsLoading(false)
         }
       })
@@ -318,19 +338,17 @@ export function useCustomerPreferences() {
     }
   }, [isAuthenticated])
 
-  const updatePreference = React.useCallback(
-    async (
-      key: keyof NotificationPreferences,
-      value: boolean
-    ): Promise<{ ok: boolean; error?: string }> => {
+  const setNotificationsEnabled = React.useCallback(
+    async (enabled: boolean): Promise<{ ok: boolean; error?: string }> => {
       const previous = preferences
-      setPreferences((prev) => ({ ...prev, [key]: value }))
+      setIsSaving(true)
+      setPreferences({ notifications_enabled: enabled })
       try {
         const res = await fetch("/api/customer/preferences", {
           method: "PATCH",
           headers: { "Content-Type": "application/json" },
           credentials: "include",
-          body: JSON.stringify({ [key]: value }),
+          body: JSON.stringify({ notifications_enabled: enabled }),
         })
         const data = (await res.json().catch(() => null)) as {
           preferences?: NotificationPreferences
@@ -348,12 +366,22 @@ export function useCustomerPreferences() {
       } catch {
         setPreferences(previous)
         return { ok: false, error: "Network error while saving preference." }
+      } finally {
+        setIsSaving(false)
       }
     },
     [preferences]
   )
 
-  return { preferences, isLoading, error, updatePreference }
+  return {
+    preferences,
+    notificationsEnabled: preferences.notifications_enabled,
+    isLoading,
+    isSaving,
+    error,
+    refresh,
+    setNotificationsEnabled,
+  }
 }
 
 export interface WalletStoreInfo {

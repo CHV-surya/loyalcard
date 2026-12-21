@@ -41,7 +41,10 @@ import {
   getTierRewardSlug,
   membershipService,
 } from "@/server/services/membership.service"
-import { storeSettingsService } from "@/server/services/store-settings.service"
+import {
+  getBirthdayBenefitAmountsMap,
+  storeSettingsService,
+} from "@/server/services/store-settings.service"
 import {
   computeBadgeExpiryDateIso,
   evaluateBadgeExpiry,
@@ -49,6 +52,7 @@ import {
 } from "@/lib/badge-expiry"
 import { badgeExpiryService } from "@/server/services/badge-expiry.service"
 import { membershipInactivityService } from "@/server/services/membership-inactivity.service"
+import { isCustomerNotificationsEnabled } from "@/server/services/notification-preferences.service"
 import { pushNotificationService } from "@/server/services/push-notification.service"
 import {
   dbTierToUi,
@@ -629,7 +633,7 @@ export const billingService = {
         .from(notificationPreferences)
         .where(eq(notificationPreferences.customerId, customer.id))
         .limit(1)
-      const allowLoyaltyNotifs = prefs?.loyaltyUpdates !== false
+      const allowLoyaltyNotifs = isCustomerNotificationsEnabled(prefs)
 
       // =========================================================================
       // BRANCH A0: 9th-Purchase Reward Redemption (9-Position Loyalty Card)
@@ -1153,11 +1157,13 @@ export const billingService = {
       const redeemedYears = existingBirthdayRedemptions.map(
         (r) => r.birthdayYear
       )
+      const birthdayBenefitAmounts = getBirthdayBenefitAmountsMap(settings)
       const birthdayEligibility = evaluateBirthdayBenefitWindow({
         birthdayIso: customer.birthday,
         tier: tierCode,
         timeZone: storeTimezone,
         benefitMode: birthdayBenefitMode,
+        birthdayBenefitAmounts,
         now,
         redeemedYears,
       })
@@ -1440,7 +1446,7 @@ export const billingService = {
           redeemedAt: now,
         })
 
-        if (prefs?.birthdayGifts !== false) {
+        if (isCustomerNotificationsEnabled(prefs)) {
           const insertedBdayNotif = await tx
             .insert(customerNotifications)
             .values({
@@ -1468,6 +1474,7 @@ export const billingService = {
         tier: tierCode,
         timeZone: storeTimezone,
         benefitMode: birthdayBenefitMode,
+        birthdayBenefitAmounts,
         now,
         redeemedYears: birthdayBenefitApplied
           ? [...redeemedYears, birthdayEligibility.birthdayYear]

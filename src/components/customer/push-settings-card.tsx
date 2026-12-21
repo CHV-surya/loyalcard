@@ -12,13 +12,20 @@ import {
   Trash2,
 } from "lucide-react"
 import { Button } from "@/components/ui/button"
-import { Switch } from "@/components/ui/switch"
 import { SurfaceCard } from "@/components/shared/surface-card"
 import { StatusBadge } from "@/components/shared/status-badge"
 import { usePushNotifications } from "@/hooks/use-push-notifications"
 import { vastraToast } from "@/lib/toast"
 
-export function PushSettingsCard() {
+interface PushSettingsCardProps {
+  notificationsEnabled?: boolean
+  onDeviceEnabled?: () => void
+}
+
+export function PushSettingsCard({
+  notificationsEnabled,
+  onDeviceEnabled,
+}: PushSettingsCardProps) {
   const {
     status,
     permission,
@@ -29,7 +36,6 @@ export function PushSettingsCard() {
     isBusy,
     enablePushNotifications,
     disableCurrentDevicePush,
-    toggleGlobalPush,
     removeDevice,
     sendTestPush,
   } = usePushNotifications()
@@ -37,6 +43,7 @@ export function PushSettingsCard() {
   const handleEnable = async () => {
     const res = await enablePushNotifications()
     if (res.ok) {
+      onDeviceEnabled?.()
       vastraToast.success("Device notifications enabled", res.message)
     } else {
       vastraToast.error("Unable to enable notifications", res.message)
@@ -60,14 +67,17 @@ export function PushSettingsCard() {
   }
 
   const isConfigured = status?.configured ?? false
-  const pushEnabled = status?.pushEnabled ?? true
+  const pushEnabled =
+    notificationsEnabled !== undefined
+      ? notificationsEnabled
+      : (status?.pushEnabled ?? true)
   const devices = status?.devices ?? []
 
   return (
     <section className="space-y-2.5">
       <div className="flex items-center justify-between gap-2">
         <h2 className="font-serif text-base font-semibold text-[#1C2321]">
-          Device Push Notifications
+          Device Push Alerts
         </h2>
         <StatusBadge
           tone={
@@ -80,50 +90,29 @@ export function PushSettingsCard() {
         >
           {isLoading
             ? "Checking..."
-            : isCurrentDeviceSubscribed && pushEnabled
-              ? "Active on this device"
-              : permission === "denied"
-                ? "Blocked in Browser"
-                : `${devices.length} Device${devices.length === 1 ? "" : "s"}`}
+            : !pushEnabled
+              ? "Paused"
+              : isCurrentDeviceSubscribed
+                ? "Active on this device"
+                : permission === "denied"
+                  ? "Blocked in Device Settings"
+                  : `${devices.length} Device${devices.length === 1 ? "" : "s"}`}
         </StatusBadge>
       </div>
 
       <SurfaceCard padding="none" className="divide-y divide-[#EFEADE]">
-        {/* Global Push Delivery Master Switch */}
-        <div className="flex items-center justify-between gap-3 px-4 py-3.5">
-          <div className="min-w-0">
-            <p className="text-xs font-semibold text-[#1C2321]">
-              External Device Alerts
-            </p>
-            <p className="text-[11px] text-[#5B6662]">
-              Receive lock-screen &amp; browser alerts even when MANHAR is closed
-            </p>
-          </div>
-          <Switch
-            disabled={isBusy || isLoading}
-            checked={pushEnabled}
-            onCheckedChange={(checked) => {
-              void toggleGlobalPush(checked).then((res) => {
-                if (res.ok) {
-                  vastraToast.info(
-                    checked
-                      ? "External push alerts resumed"
-                      : "External push alerts paused (in-app notifications still active)"
-                  )
-                } else {
-                  vastraToast.error(
-                    "Unable to update push setting",
-                    res.error || "Please try again."
-                  )
-                }
-              })
-            }}
-            aria-label="Toggle external device push notifications"
-          />
-        </div>
-
         {/* This Device Controls */}
         <div className="space-y-3 px-4 py-3.5">
+          {!pushEnabled && (
+            <div className="flex items-start gap-2 rounded-xl border border-[#E5DFCF] bg-[#FDFBF7] p-3 text-[11px] text-[#5B6662]">
+              <BellOff className="mt-0.5 size-3.5 shrink-0 text-[#7A847F]" />
+              <span>
+                Notifications are turned off in your preferences above. Turn on{" "}
+                <strong className="text-[#1C2321]">Notifications</strong> to
+                resume push alerts on your devices.
+              </span>
+            </div>
+          )}
           {!isLoading && !isConfigured ? (
             <div className="flex items-start gap-2 rounded-xl border border-[#E5DFCF] bg-[#FDFBF7] p-3 text-[11px] text-[#5B6662]">
               <AlertTriangle className="mt-0.5 size-3.5 shrink-0 text-[#B58A33]" />
@@ -169,9 +158,10 @@ export function PushSettingsCard() {
             <div className="flex items-start gap-2 rounded-xl border border-destructive/25 bg-destructive/5 p-3 text-[11px] text-destructive">
               <BellOff className="mt-0.5 size-3.5 shrink-0" />
               <span>
-                Browser notifications are currently blocked for this site. Open
-                your browser&apos;s site permissions for MANHAR, allow
-                Notifications, and reload this page.
+                Device/browser notification permission is currently denied for
+                MANHAR Shopping Mall. To receive lock-screen alerts, enable
+                Notifications in your device or browser settings and reload this
+                page.
               </span>
             </div>
           ) : (
@@ -182,7 +172,7 @@ export function PushSettingsCard() {
                     type="button"
                     variant="outline"
                     size="sm"
-                    disabled={isBusy}
+                    disabled={isBusy || !pushEnabled}
                     onClick={() => void handleSendTest()}
                     className="h-8 rounded-xl text-xs"
                   >

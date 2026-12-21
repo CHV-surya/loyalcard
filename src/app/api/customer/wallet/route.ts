@@ -39,7 +39,10 @@ import {
   createCustomerBillLookup,
 } from "@/server/services/badge-expiry.service"
 import { membershipInactivityService } from "@/server/services/membership-inactivity.service"
-import { storeSettingsService } from "@/server/services/store-settings.service"
+import {
+  getBirthdayBenefitAmountsMap,
+  storeSettingsService,
+} from "@/server/services/store-settings.service"
 import { DEFAULT_LEGACY_COMPLETION_REWARD_TITLE } from "@/types/store-settings"
 import type {
   CustomerLoyaltyCard,
@@ -139,11 +142,13 @@ export async function GET(request: Request) {
         ? "discount"
         : "capped_credit"
 
+    const birthdayBenefitAmounts = getBirthdayBenefitAmountsMap(settings)
     const rawBirthdayBenefit = evaluateBirthdayBenefitWindow({
       birthdayIso: profile.birthday,
       tier: tierCode,
       timeZone: storeTimezone,
       benefitMode: birthdayBenefitMode,
+      birthdayBenefitAmounts,
       redeemedYears: bdayRedemptions.map((r) => r.birthdayYear),
     })
     const birthdayBenefit = isMembershipActive
@@ -157,7 +162,8 @@ export async function GET(request: Request) {
 
     const memberPrivileges = buildMemberPrivilegesList(
       Array.from(tierMap.values()),
-      manharDiscountPercent
+      manharDiscountPercent,
+      birthdayBenefitAmounts
     )
     const configuredCompletionTitle = settings.completionRewardTitle.trim()
     const hasCustomStoreCompletionTitle =

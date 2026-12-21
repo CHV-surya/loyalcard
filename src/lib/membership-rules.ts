@@ -222,11 +222,11 @@ export function getTierBadgeStyle(tier: MembershipTierLabel | MembershipTierCode
   return {
     label: "Silver" as const,
     badgeClass:
-      "border-[#96A0AB] bg-gradient-to-r from-[#EEF1F5] via-[#E2E7ED] to-[#CFD6DF] text-[#1A2024]",
+      "border-[#9EA8B3]/70 bg-gradient-to-r from-[#4E5863] via-[#3A434D] to-[#262D35] text-white",
     cardBg:
-      "bg-gradient-to-br from-[#F4F6F8] via-[#DCE1E7] to-[#B7C0CA] border-[#96A0AB] text-[#1A2024]",
-    accentHex: "#253038",
-    accentText: "text-[#253038]",
-    pillBg: "bg-[#253038] border-[#7E8995] text-[#F1F5F8]",
+      "bg-gradient-to-br from-[#5B6570] via-[#3F4852] to-[#262D35] border-[#B8C2CC]/55 text-white",
+    accentHex: "#E2E8F0",
+    accentText: "text-white",
+    pillBg: "bg-[#1E242B]/90 border-[#CBD4DE]/45 text-white",
   }
 }

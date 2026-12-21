@@ -441,16 +441,30 @@ export const migrationService = {
             })
             .returning()
 
+          const globalEnabled =
+            prefs?.notifications_enabled ??
+            (prefs
+              ? Boolean(
+                  prefs.new_collections ||
+                    prefs.store_announcements ||
+                    prefs.birthday_gifts ||
+                    prefs.loyalty_updates ||
+                    prefs.special_invitations
+                )
+              : true)
+
           await tx
             .insert(notificationPreferences)
             .values({
               customerId: prof.id,
-              newCollections: prefs?.new_collections ?? true,
-              storeAnnouncements: prefs?.store_announcements ?? true,
-              birthdayGifts: prefs?.birthday_gifts ?? true,
-              loyaltyUpdates: prefs?.loyalty_updates ?? true,
-              specialInvitations: prefs?.special_invitations ?? true,
-              proximityOffers: prefs?.proximity_offers ?? false,
+              notificationsEnabled: globalEnabled,
+              newCollections: globalEnabled,
+              storeAnnouncements: globalEnabled,
+              birthdayGifts: globalEnabled,
+              loyaltyUpdates: globalEnabled,
+              specialInvitations: globalEnabled,
+              proximityOffers: false,
+              pushEnabled: globalEnabled,
             })
             .onConflictDoNothing({ target: notificationPreferences.customerId })
 

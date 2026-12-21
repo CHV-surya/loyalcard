@@ -20,6 +20,9 @@ const updateStoreSettingsSchema = z.object({
   manharDiscountPercent: z.number().min(0).max(100).optional(),
   storeTimezone: z.string().trim().min(3).max(64).optional(),
   birthdayBenefitMode: z.enum(["capped_credit", "discount"]).optional(),
+  silverBirthdayBenefitInr: z.number().int().min(0).max(100000).optional(),
+  goldBirthdayBenefitInr: z.number().int().min(0).max(100000).optional(),
+  platinumBirthdayBenefitInr: z.number().int().min(0).max(100000).optional(),
   phonepeQrImageUrl: z
     .string()
     .trim()

@@ -4,6 +4,7 @@ import { RequireAdminGuard } from "@/components/auth/server-route-guards"
 import { PageHeader } from "@/components/shared/page-header"
 import { StatusBadge } from "@/components/shared/status-badge"
 import { StoreSettingsPanel } from "@/components/admin/settings/store-settings-panel"
+import { BirthdayBenefitConfigPanel } from "@/components/admin/settings/birthday-benefit-config-panel"
 import { ManharDiscountPaymentPanel } from "@/components/admin/settings/manhar-discount-payment-panel"
 import { MembershipTiersPanel } from "@/components/admin/settings/membership-tiers-panel"
 import { StaffManagementPanel } from "@/components/admin/settings/staff-management-panel"
@@ -32,6 +33,9 @@ export default function AdminSettingsPage() {
 
         {/* MANHAR Base Discount, Birthday Benefit Mode, PhonePe QR & WhatsApp */}
         <ManharDiscountPaymentPanel />
+
+        {/* Configurable Silver, Gold & Platinum Birthday Benefit Amounts */}
+        <BirthdayBenefitConfigPanel />
 
         {/* Silver, Gold & Platinum Membership Configuration */}
         <MembershipTiersPanel />

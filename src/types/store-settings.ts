@@ -10,6 +10,9 @@ export interface PublicStoreInfoDto {
   stampsPerCard: number
   completionRewardTitle: string
   duplicateStampCooldownSeconds: number
+  silverBirthdayBenefitInr: number
+  goldBirthdayBenefitInr: number
+  platinumBirthdayBenefitInr: number
   updatedAt: string | null
 }
 
@@ -42,5 +45,8 @@ export const DEFAULT_PUBLIC_STORE_INFO: PublicStoreInfoDto = {
   stampsPerCard: 8,
   completionRewardTitle: DEFAULT_LEGACY_COMPLETION_REWARD_TITLE,
   duplicateStampCooldownSeconds: 45,
+  silverBirthdayBenefitInr: 500,
+  goldBirthdayBenefitInr: 500,
+  platinumBirthdayBenefitInr: 700,
   updatedAt: null,
 }
