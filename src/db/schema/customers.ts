@@ -57,6 +57,15 @@ export const customerProfiles = pgTable(
       length: 120,
     }),
     firstPurchaseBillId: uuid("first_purchase_bill_id"),
+    firstPurchaseBillNumber: varchar("first_purchase_bill_number", {
+      length: 64,
+    }),
+    firstPurchaseBillNumberNormalized: varchar(
+      "first_purchase_bill_number_normalized",
+      {
+        length: 64,
+      }
+    ),
     rejectedAt: timestamp("rejected_at", { withTimezone: true }),
     rejectedByUserId: uuid("rejected_by_user_id").references(() => users.id, {
       onDelete: "set null",
@@ -84,6 +93,9 @@ export const customerProfiles = pgTable(
     uniqueIndex("customer_profiles_user_id_uidx").on(table.userId),
     uniqueIndex("customer_profiles_first_purchase_bill_uidx").on(
       table.firstPurchaseBillId
+    ),
+    uniqueIndex("customer_profiles_first_purchase_bill_num_norm_uidx").on(
+      table.firstPurchaseBillNumberNormalized
     ),
     index("customer_profiles_email_idx").on(table.email),
     index("customer_profiles_status_idx").on(table.status),

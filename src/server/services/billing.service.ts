@@ -559,6 +559,52 @@ export const billingService = {
         )
       }
 
+      // 3b. Check if this manual bill number is reserved as a first-purchase bill reference
+      //     (Scenario B: customer approved before bill entered in billing ledger).
+      const [reservedFirstBillOwner] = await tx
+        .select({
+          id: customerProfiles.id,
+          firstPurchaseBillId: customerProfiles.firstPurchaseBillId,
+        })
+        .from(customerProfiles)
+        .where(
+          eq(
+            customerProfiles.firstPurchaseBillNumberNormalized,
+            manualBillNumberNormalized
+          )
+        )
+        .limit(1)
+
+      if (reservedFirstBillOwner && reservedFirstBillOwner.id !== customer.id) {
+        throw new BillingServiceError(
+          "DUPLICATE_BILL_NUMBER",
+          `Bill Number "${manualBillNumber}" is already assigned as the first-purchase bill for another customer.`
+        )
+      }
+
+      let pendingFirstPurchaseApprovalBadge:
+        | typeof stampTransactions.$inferSelect
+        | null = null
+      if (
+        reservedFirstBillOwner &&
+        reservedFirstBillOwner.id === customer.id &&
+        reservedFirstBillOwner.firstPurchaseBillId === null
+      ) {
+        const [approvalBadge] = await tx
+          .select()
+          .from(stampTransactions)
+          .where(
+            and(
+              eq(stampTransactions.customerId, customer.id),
+              eq(stampTransactions.source, "REGISTRATION_APPROVAL")
+            )
+          )
+          .limit(1)
+        if (approvalBadge) {
+          pendingFirstPurchaseApprovalBadge = approvalBadge
+        }
+      }
+
       // 4. Duplicate rapid submission guard under row lock
       if (!params.bypassDuplicateCooldown && cooldownSeconds > 0) {
         const [latestBill] = await tx
@@ -1233,7 +1279,24 @@ export const billingService = {
       let mintedVouchers: (typeof rewardVouchers.$inferSelect)[] = []
       let statusMessage = ""
 
-      if (qualifiesForBadge && hasCardRoom) {
+      if (pendingFirstPurchaseApprovalBadge) {
+        // Scenario B: First-purchase bill entered after Admin approval.
+        // Associate this bill with the customer's existing 1st approval badge ONCE
+        // without issuing a duplicate badge.
+        stampTransactionId = pendingFirstPurchaseApprovalBadge.id
+        badgeEarned = true
+        newStamps = activeCurrentStamps
+        if (pendingFirstPurchaseApprovalBadge.purchaseAmountInr === null) {
+          await tx
+            .update(stampTransactions)
+            .set({
+              purchaseAmountInr: originalAmount.toFixed(2),
+              purchaseNote: itemDesc,
+            })
+            .where(eq(stampTransactions.id, pendingFirstPurchaseApprovalBadge.id))
+        }
+        statusMessage = `First-purchase bill ${manualBillNumber} recorded and automatically linked to Badge #1 (${activeCurrentStamps}/${effectiveBadgesRequired}).`
+      } else if (qualifiesForBadge && hasCardRoom) {
         const previousStamps = activeCurrentStamps
         const stampsDelta = Math.min(
           configuredStampsPerPurchase,
@@ -1418,6 +1481,17 @@ export const billingService = {
           billedAt: now,
         })
         .returning()
+
+      // Complete Scenario B one-time association on customer_profiles
+      if (pendingFirstPurchaseApprovalBadge) {
+        await tx
+          .update(customerProfiles)
+          .set({
+            firstPurchaseBillId: billRow.id,
+            updatedAt: now,
+          })
+          .where(eq(customerProfiles.id, customer.id))
+      }
 
       if (birthdayBenefitApplied) {
         await tx.insert(birthdayBenefitRedemptions).values({

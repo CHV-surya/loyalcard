@@ -161,9 +161,9 @@ export default function CustomerCardPage() {
                     <div className="min-w-0">
                       <p className="font-semibold text-[#1C2321]">
                         Badge #{badge.position}
-                        {badge.billSummary?.billCode ? (
+                        {badge.billSummary?.billCode || badge.invoiceNumber ? (
                           <span className="ml-1.5 font-mono text-[11px] font-medium text-[#063D2E]">
-                            · {badge.billSummary.billCode}
+                            · {badge.billSummary?.billCode ?? badge.invoiceNumber}
                           </span>
                         ) : null}
                       </p>
@@ -386,10 +386,11 @@ export default function CustomerCardPage() {
               </div>
             )}
 
-            {/* Actual Persisted Bill Summary (All 10 Fields) */}
+            {/* Actual Persisted Bill Summary (All 10 Fields) or Recorded First Bill Reference */}
             <BadgeBillSummaryCard
               bill={selectedStamp.billSummary}
               badgeSource={selectedStamp.source}
+              invoiceNumber={selectedStamp.invoiceNumber}
             />
           </div>
         )}

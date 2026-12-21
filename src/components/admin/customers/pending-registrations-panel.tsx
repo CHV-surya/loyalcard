@@ -10,9 +10,7 @@ import {
   Eye,
   Loader2,
   Phone,
-  ReceiptText,
   RefreshCw,
-  Search,
   UserCheck,
   UserPlus,
   XCircle,
@@ -28,17 +26,12 @@ import {
   notifyAdminRegistrationsRefresh,
   useAdminRegistrationNotifications,
 } from "@/hooks/use-admin-registration-notifications"
-import {
-  formatCalendarDateLong,
-  formatCurrencyInr,
-  formatIsoDate,
-} from "@/lib/customer-utils"
+import { formatCalendarDateLong } from "@/lib/customer-utils"
 import { vastraToast } from "@/lib/toast"
 import { cn } from "@/lib/utils"
 import type {
   AdminRegistrationsPayload,
   CustomerRegistrationRequestDto,
-  FirstPurchaseBillPreviewDto,
   RegistrationApprovalStatus,
 } from "@/types/registration"
 
@@ -104,70 +97,17 @@ export function PendingRegistrationsPanel() {
     decision: "approve" | "reject"
   } | null>(null)
   const [manualBillNumber, setManualBillNumber] = React.useState("")
-  const [verifiedBill, setVerifiedBill] =
-    React.useState<FirstPurchaseBillPreviewDto | null>(null)
   const [billValidationError, setBillValidationError] = React.useState<
     string | null
   >(null)
-  const [validatingBill, setValidatingBill] = React.useState(false)
   const [rejectionReason, setRejectionReason] = React.useState("")
   const [submitting, setSubmitting] = React.useState(false)
 
   const resetReviewForm = React.useCallback(() => {
     setManualBillNumber("")
-    setVerifiedBill(null)
     setBillValidationError(null)
-    setValidatingBill(false)
     setRejectionReason("")
   }, [])
-
-  const handleValidateBill = React.useCallback(async () => {
-    if (!reviewTarget || reviewTarget.decision !== "approve") return
-    const trimmed = manualBillNumber.trim()
-    if (!trimmed) {
-      setVerifiedBill(null)
-      setBillValidationError("Please enter a valid bill number.")
-      return
-    }
-    setValidatingBill(true)
-    setBillValidationError(null)
-    setVerifiedBill(null)
-    try {
-      const params = new URLSearchParams({
-        billNumber: trimmed,
-        customerId: reviewTarget.req.id,
-      })
-      const res = await fetch(
-        `/api/admin/registrations/validate-bill?${params.toString()}`,
-        {
-          credentials: "include",
-          cache: "no-store",
-        }
-      )
-      const data = (await res.json().catch(() => null)) as {
-        ok?: boolean
-        valid?: boolean
-        bill?: FirstPurchaseBillPreviewDto
-        error?: string
-      } | null
-      if (!res.ok || !data?.valid || !data.bill) {
-        setVerifiedBill(null)
-        setBillValidationError(
-          data?.error || "Unable to validate bill number."
-        )
-        return
-      }
-      setVerifiedBill(data.bill)
-      setBillValidationError(null)
-    } catch {
-      setVerifiedBill(null)
-      setBillValidationError(
-        "Network error while validating bill number. Please try again."
-      )
-    } finally {
-      setValidatingBill(false)
-    }
-  }, [manualBillNumber, reviewTarget])
 
   const fetchRegistrations = React.useCallback(async () => {
     try {
@@ -252,14 +192,13 @@ export function PendingRegistrationsPanel() {
   const handleConfirmReview = async () => {
     if (!reviewTarget || submitting) return
     if (reviewTarget.decision === "approve") {
-      if (!manualBillNumber.trim() || !verifiedBill) {
-        setBillValidationError(
-          "Please enter and verify the customer's actual first-purchase bill number before approving."
-        )
+      if (!manualBillNumber.trim()) {
+        setBillValidationError("Please enter a valid bill number.")
         return
       }
     }
     setSubmitting(true)
+    setBillValidationError(null)
     try {
       const res = await fetch(
         `/api/admin/registrations/${reviewTarget.req.id}`,
@@ -666,7 +605,7 @@ export function PendingRegistrationsPanel() {
         }
         description={
           reviewTarget?.decision === "approve"
-            ? "Enter and verify the customer's actual first-purchase bill number to activate Silver Membership and award their 1st loyalty badge."
+            ? "Enter the customer's actual first-purchase bill number to activate Silver Membership and award their 1st loyalty badge."
             : "Reject this registration. Customer dashboard and membership access will remain blocked."
         }
       >
@@ -701,7 +640,7 @@ export function PendingRegistrationsPanel() {
 
             {reviewTarget.decision === "approve" ? (
               <div className="space-y-3">
-                {/* Required Manual Bill Number Input + Live Verification */}
+                {/* Required Manual Bill Number Input (No Verify Bill Button) */}
                 <div className="space-y-1.5">
                   <label
                     htmlFor="first-purchase-bill-input"
@@ -710,50 +649,23 @@ export function PendingRegistrationsPanel() {
                     Manual Bill Number (First Purchase){" "}
                     <span className="text-red-600">*</span>
                   </label>
-                  <div className="flex items-center gap-2">
-                    <Input
-                      id="first-purchase-bill-input"
-                      data-testid="approval-bill-number-input"
-                      value={manualBillNumber}
-                      onChange={(e) => {
-                        setManualBillNumber(e.target.value)
-                        setVerifiedBill(null)
-                        setBillValidationError(null)
-                      }}
-                      onKeyDown={(e) => {
-                        if (e.key === "Enter") {
-                          e.preventDefault()
-                          void handleValidateBill()
-                        }
-                      }}
-                      placeholder="Enter existing Manual Bill Number (e.g. INV-2026-101)"
-                      className="h-9 flex-1 font-mono text-xs"
-                      disabled={submitting || validatingBill}
-                    />
-                    <Button
-                      type="button"
-                      variant="outline"
-                      size="sm"
-                      data-testid="verify-approval-bill-btn"
-                      disabled={
-                        submitting ||
-                        validatingBill ||
-                        manualBillNumber.trim().length === 0
-                      }
-                      onClick={() => void handleValidateBill()}
-                      className="h-9 shrink-0 rounded-xl"
-                    >
-                      {validatingBill ? (
-                        <Loader2 className="size-3.5 animate-spin" />
-                      ) : (
-                        <Search className="size-3.5 text-[#063D2E]" />
-                      )}
-                      <span>Verify Bill</span>
-                    </Button>
-                  </div>
+                  <Input
+                    id="first-purchase-bill-input"
+                    data-testid="approval-bill-number-input"
+                    value={manualBillNumber}
+                    onChange={(e) => {
+                      setManualBillNumber(e.target.value)
+                      setBillValidationError(null)
+                    }}
+                    placeholder="Enter Manual Bill Number (e.g. INV-2026-101)"
+                    className="h-9 w-full font-mono text-xs"
+                    disabled={submitting}
+                  />
                   <p className="text-[11px] text-[#5B6662]">
-                    Must match an existing, unassigned qualifying bill in the
-                    MANHAR billing ledger.
+                    Enter the unique bill number from the customer&apos;s first
+                    purchase. If the bill is already recorded, it will be linked
+                    automatically; otherwise it will be linked when entered in
+                    billing.
                   </p>
                 </div>
 
@@ -769,81 +681,13 @@ export function PendingRegistrationsPanel() {
                   </div>
                 )}
 
-                {/* Verified First-Purchase Bill Preview */}
-                {verifiedBill && (
-                  <div
-                    data-testid="approval-bill-preview"
-                    className="space-y-2 rounded-xl border border-[#063D2E]/30 bg-[#063D2E]/5 p-3.5"
-                  >
-                    <div className="flex items-center justify-between gap-2 border-b border-[#063D2E]/15 pb-2">
-                      <span className="inline-flex items-center gap-1.5 font-semibold text-[#063D2E]">
-                        <ReceiptText className="size-3.5 text-[#B58A33]" />
-                        <span>
-                          Verified Bill: {verifiedBill.displayBillNumber}
-                        </span>
-                      </span>
-                      <Badge className="border-[#063D2E]/25 bg-[#063D2E] text-[#F8F5EC] hover:bg-[#063D2E]">
-                        Eligible
-                      </Badge>
-                    </div>
-                    <div className="grid grid-cols-2 gap-x-4 gap-y-1 text-[11px]">
-                      <div className="flex justify-between">
-                        <span className="text-[#5B6662]">Purchase Date</span>
-                        <span className="font-medium text-[#1C2321]">
-                          {formatIsoDate(verifiedBill.purchaseDate)} ·{" "}
-                          {verifiedBill.purchaseTime}
-                        </span>
-                      </div>
-                      <div className="flex justify-between">
-                        <span className="text-[#5B6662]">Billed By</span>
-                        <span className="font-medium text-[#1C2321]">
-                          {verifiedBill.staffName}
-                        </span>
-                      </div>
-                      <div className="flex justify-between">
-                        <span className="text-[#5B6662]">Regular Items</span>
-                        <span className="font-medium text-[#1C2321]">
-                          {formatCurrencyInr(
-                            verifiedBill.regularItemsAmountInr
-                          )}
-                        </span>
-                      </div>
-                      <div className="flex justify-between">
-                        <span className="text-[#5B6662]">Offer Items</span>
-                        <span className="font-medium text-[#1C2321]">
-                          {formatCurrencyInr(verifiedBill.offerItemsAmountInr)}
-                        </span>
-                      </div>
-                      <div className="flex justify-between">
-                        <span className="text-[#5B6662]">Total Bill</span>
-                        <span className="font-semibold text-[#1C2321]">
-                          {formatCurrencyInr(verifiedBill.totalBillInr)}
-                        </span>
-                      </div>
-                      <div className="flex justify-between">
-                        <span className="text-[#5B6662]">Total Saved</span>
-                        <span className="font-semibold text-[#063D2E]">
-                          {formatCurrencyInr(verifiedBill.totalSavedInr)}
-                        </span>
-                      </div>
-                    </div>
-                    <div className="flex items-center justify-between border-t border-[#063D2E]/15 pt-2 text-xs font-semibold text-[#1C2321]">
-                      <span>Final Payable Amount</span>
-                      <span className="text-[#063D2E]">
-                        {formatCurrencyInr(verifiedBill.finalPayableAmountInr)}
-                      </span>
-                    </div>
-                  </div>
-                )}
-
                 <div className="flex items-start gap-2.5 rounded-xl border border-[#063D2E]/20 bg-[#063D2E]/5 p-3 text-[#063D2E]">
                   <Award className="mt-0.5 size-4 shrink-0 text-[#B58A33]" />
                   <p>
-                    Approving will link this existing bill to{" "}
+                    Approving will link this bill number to{" "}
                     <strong>{reviewTarget.req.fullName}</strong>, activate
                     default <strong>Silver Membership</strong>, and award their{" "}
-                    <strong>1st loyalty badge</strong> dated on the actual
-                    purchase date.
+                    <strong>1st loyalty badge</strong>.
                   </p>
                 </div>
               </div>
@@ -890,7 +734,7 @@ export function PendingRegistrationsPanel() {
                 disabled={
                   submitting ||
                   (reviewTarget.decision === "approve" &&
-                    (!manualBillNumber.trim() || !verifiedBill))
+                    !manualBillNumber.trim())
                 }
                 onClick={() => void handleConfirmReview()}
               >

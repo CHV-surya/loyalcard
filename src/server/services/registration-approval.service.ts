@@ -110,9 +110,9 @@ function mapProfileToDto(
     rejectedByName: row.rejectedByNameSnapshot ?? null,
     rejectionReason: row.rejectionReason ?? null,
     firstPurchaseBillId: row.firstPurchaseBillId ?? null,
-    firstPurchaseBillNumber: linkedBill
-      ? linkedBill.manualBillNumber || linkedBill.billCode
-      : null,
+    firstPurchaseBillNumber:
+      row.firstPurchaseBillNumber ??
+      (linkedBill ? linkedBill.manualBillNumber || linkedBill.billCode : null),
     membershipCode: membership?.membershipCode ?? null,
     membershipTier: membership?.tier ?? null,
     currentStamps: membership?.currentStamps ?? 0,
@@ -395,13 +395,52 @@ export const registrationApprovalService = {
         const now = new Date()
 
         if (params.decision === "approve") {
-          // Lock & validate the existing first-purchase bill inside the transaction
-          const { billRow } = await this.validateFirstPurchaseBill({
-            billNumber: params.manualBillNumber || "",
-            customerId: profile.id,
-            dbOrTx: tx,
-            lockRow: true,
-          })
+          const trimmedBillNumber = (params.manualBillNumber || "").trim()
+          if (!trimmedBillNumber || trimmedBillNumber.length > 64) {
+            throw new RegistrationApprovalError(
+              "INVALID_BILL_NUMBER",
+              "Please enter a valid bill number."
+            )
+          }
+          const normalizedBillNumber = trimmedBillNumber.toUpperCase()
+
+          // Ensure no other customer already holds this bill number as their first-purchase bill
+          const [existingOwnerByNum] = await tx
+            .select({ id: customerProfiles.id })
+            .from(customerProfiles)
+            .where(
+              eq(
+                customerProfiles.firstPurchaseBillNumberNormalized,
+                normalizedBillNumber
+              )
+            )
+            .limit(1)
+
+          if (existingOwnerByNum && existingOwnerByNum.id !== profile.id) {
+            throw new RegistrationApprovalError(
+              "BILL_ALREADY_LINKED",
+              "This bill number is already assigned to another customer."
+            )
+          }
+
+          // Check whether a matching bill already exists in `store_bills` (lock row FOR UPDATE if present)
+          let [existingBillRow] = await tx
+            .select()
+            .from(storeBills)
+            .where(
+              eq(storeBills.manualBillNumberNormalized, normalizedBillNumber)
+            )
+            .limit(1)
+            .for("update")
+
+          if (!existingBillRow) {
+            ;[existingBillRow] = await tx
+              .select()
+              .from(storeBills)
+              .where(eq(storeBills.billCode, normalizedBillNumber))
+              .limit(1)
+              .for("update")
+          }
 
           const [tierMap, settings] = await Promise.all([
             ensureMembershipTierDefaults(tx),
@@ -412,8 +451,75 @@ export const registrationApprovalService = {
           const storeTimezone = settings.storeTimezone
           const effectiveStampsPerCard = settings.stampsPerCard
 
-          // Use the actual bill's purchase date as the badge earning date
-          const purchaseDate = new Date(billRow.billedAt)
+          // Scenario A: Bill already exists in `store_bills` -> validate ownership & eligibility
+          if (existingBillRow) {
+            if (
+              existingBillRow.customerId &&
+              existingBillRow.customerId !== profile.id
+            ) {
+              throw new RegistrationApprovalError(
+                "BILL_ALREADY_LINKED",
+                "This bill is already linked to another customer."
+              )
+            }
+
+            const [existingLinkedById] = await tx
+              .select({ id: customerProfiles.id })
+              .from(customerProfiles)
+              .where(
+                eq(customerProfiles.firstPurchaseBillId, existingBillRow.id)
+              )
+              .limit(1)
+
+            if (existingLinkedById && existingLinkedById.id !== profile.id) {
+              throw new RegistrationApprovalError(
+                "BILL_ALREADY_LINKED",
+                "This bill is already linked to another customer."
+              )
+            }
+
+            const billAmount = Number(existingBillRow.originalAmountInr)
+            const billedAtDate = existingBillRow.billedAt
+              ? new Date(existingBillRow.billedAt)
+              : null
+            const hasValidPurchaseDate =
+              billedAtDate !== null && !Number.isNaN(billedAtDate.getTime())
+
+            if (
+              existingBillRow.isExchangePurchase ||
+              existingBillRow.stampTransactionId !== null ||
+              existingBillRow.badgeEarned ||
+              existingBillRow.rewardRedemptionId !== null ||
+              !Number.isFinite(billAmount) ||
+              billAmount < silverConfig.minQualifyingPurchaseInr ||
+              !hasValidPurchaseDate
+            ) {
+              let reason = ""
+              if (existingBillRow.isExchangePurchase) {
+                reason =
+                  " Exchange purchases are not eligible for loyalty badges."
+              } else if (
+                existingBillRow.stampTransactionId !== null ||
+                existingBillRow.badgeEarned
+              ) {
+                reason = " A loyalty badge has already been issued for this bill."
+              } else if (existingBillRow.rewardRedemptionId !== null) {
+                reason =
+                  " Reward redemption bills cannot be used as a first purchase."
+              } else if (billAmount < silverConfig.minQualifyingPurchaseInr) {
+                reason = ` Minimum qualifying purchase for Silver is ₹${silverConfig.minQualifyingPurchaseInr.toLocaleString("en-IN")}.`
+              }
+              throw new RegistrationApprovalError(
+                "BILL_NOT_ELIGIBLE",
+                `This bill is not eligible for first-purchase association.${reason}`
+              )
+            }
+          }
+
+          // Scenario A uses the existing bill's purchase date; Scenario B uses approval timestamp (no fake bill!)
+          const purchaseDate = existingBillRow
+            ? new Date(existingBillRow.billedAt)
+            : now
           const purchaseDateIso = toStoreCalendarDateIso(
             purchaseDate,
             storeTimezone
@@ -428,8 +534,10 @@ export const registrationApprovalService = {
             now,
             timeZone: storeTimezone,
           })
-          const displayBillNumber =
-            billRow.manualBillNumber || billRow.billCode
+          const displayBillNumber = existingBillRow
+            ? existingBillRow.manualBillNumber || existingBillRow.billCode
+            : trimmedBillNumber
+          const storedNormalizedBillNumber = displayBillNumber.toUpperCase()
 
           const [updatedProfile] = await tx
             .update(customerProfiles)
@@ -439,7 +547,9 @@ export const registrationApprovalService = {
               approvedAt: now,
               approvedByUserId: params.adminUserId,
               approvedByNameSnapshot: params.adminName,
-              firstPurchaseBillId: billRow.id,
+              firstPurchaseBillId: existingBillRow ? existingBillRow.id : null,
+              firstPurchaseBillNumber: displayBillNumber,
+              firstPurchaseBillNumberNormalized: storedNormalizedBillNumber,
               lastVisitDate: purchaseDateIso,
               totalVisits: Math.max(1, profile.totalVisits),
               rejectedAt: null,
@@ -520,8 +630,9 @@ export const registrationApprovalService = {
             assignedAt: now,
           })
 
-          // Award the 1st loyalty badge linked directly to the actual existing purchase bill.
-          // Does NOT create any fake bill, duplicate bill, or extra payment record.
+          // Award the 1st loyalty badge linked to the manually entered bill number.
+          // Scenario A: links to existing `store_bills` row.
+          // Scenario B: stores `invoiceNumber` without creating any fake bill or payment record.
           const [insertedFirstBadge] = await tx
             .insert(stampTransactions)
             .values({
@@ -543,10 +654,12 @@ export const registrationApprovalService = {
               staffUserId: params.adminUserId,
               staffNameSnapshot: params.adminName,
               staffRoleSnapshot: "admin",
-              purchaseAmountInr: billRow.originalAmountInr,
-              purchaseNote:
-                billRow.itemDescription ||
-                `First Purchase · Bill ${displayBillNumber}`,
+              purchaseAmountInr: existingBillRow
+                ? existingBillRow.originalAmountInr
+                : null,
+              purchaseNote: existingBillRow?.itemDescription
+                ? existingBillRow.itemDescription
+                : `First Purchase · Bill ${displayBillNumber}`,
               invoiceNumber: displayBillNumber,
               rewardUnlockedTitleSnapshot: null,
               idempotencyKey: `reg-approval-badge:${profile.id}`,
@@ -563,21 +676,24 @@ export const registrationApprovalService = {
             )
           }
 
-          // Associate the existing bill record with the newly approved customer & first badge
-          // WITHOUT modifying original bill amount, discounts, payment details, or billedAt.
-          const [linkedBillRow] = await tx
-            .update(storeBills)
-            .set({
-              customerId: profile.id,
-              membershipId: activeMembership.id,
-              membershipCodeSnapshot: activeMembership.membershipCode,
-              customerNameSnapshot: updatedProfile.fullName,
-              membershipTierSnapshot: "silver",
-              badgeEarned: true,
-              stampTransactionId: insertedFirstBadge.id,
-            })
-            .where(eq(storeBills.id, billRow.id))
-            .returning()
+          // Scenario A only: associate existing `store_bills` row without modifying amounts/discounts/billedAt
+          let linkedBillRow: typeof storeBills.$inferSelect | null = null
+          if (existingBillRow) {
+            const [updatedBill] = await tx
+              .update(storeBills)
+              .set({
+                customerId: profile.id,
+                membershipId: activeMembership.id,
+                membershipCodeSnapshot: activeMembership.membershipCode,
+                customerNameSnapshot: updatedProfile.fullName,
+                membershipTierSnapshot: "silver",
+                badgeEarned: true,
+                stampTransactionId: insertedFirstBadge.id,
+              })
+              .where(eq(storeBills.id, existingBillRow.id))
+              .returning()
+            linkedBillRow = updatedBill ?? existingBillRow
+          }
 
           const activeFirstBadgeCount = badgeExpiryEval.isExpired ? 0 : 1
           const [refreshedMembership] = await tx
@@ -691,17 +807,18 @@ export const registrationApprovalService = {
       if (error instanceof RegistrationApprovalError) {
         throw error
       }
-      // Handle PostgreSQL unique violation on customer_profiles_first_purchase_bill_uidx
+      // Handle PostgreSQL unique violation on first-purchase bill number / bill ID
       const pgErr = error as { code?: string; constraint?: string; cause?: { code?: string; constraint?: string } }
       const code = pgErr?.code || pgErr?.cause?.code
       const constraint = pgErr?.constraint || pgErr?.cause?.constraint
       if (
         code === "23505" &&
-        constraint === "customer_profiles_first_purchase_bill_uidx"
+        (constraint === "customer_profiles_first_purchase_bill_uidx" ||
+          constraint === "customer_profiles_first_purchase_bill_num_norm_uidx")
       ) {
         throw new RegistrationApprovalError(
           "BILL_ALREADY_LINKED",
-          "This bill is already linked to another customer."
+          "This bill number is already assigned to another customer."
         )
       }
       throw error

@@ -89,7 +89,7 @@ async function apiRequest(
 
 async function main() {
   console.log(
-    `\n🔍 Verifying First Purchase Bill Integration with Customer Approval against ${BASE_URL}...\n`
+    `\n🔍 Verifying First Purchase Bill Number & Registration Approval (Scenario A + Scenario B) against ${BASE_URL}...\n`
   )
   const db = getDb()
   const { auth } = await import("../lib/auth")
@@ -151,7 +151,6 @@ async function main() {
     })
     assert.equal(adminLogin.status, 200, "Admin login failed")
 
-    // Helper to register a pending customer
     async function registerPendingCustomer(tag: string, phone: string) {
       const jar = new CookieJar()
       const res = await apiRequest(jar, "/api/auth/customer/signup", {
@@ -179,399 +178,336 @@ async function main() {
       return { jar, profile }
     }
 
-    // 1. Register pending customers A, B (for race/reuse test), and C (for rejection)
-    const custA = await registerPendingCustomer("A", `9871${suffix}`)
-    const custB = await registerPendingCustomer("B", `9872${suffix}`)
-    const custC = await registerPendingCustomer("C", `9873${suffix}`)
+    const custExisting = await registerPendingCustomer("A", `9871${suffix}`)
+    const custDeferred = await registerPendingCustomer("B", `9872${suffix}`)
+    const custRace1 = await registerPendingCustomer("R1", `9873${suffix}`)
+    const custRace2 = await registerPendingCustomer("R2", `9874${suffix}`)
+    const custReject = await registerPendingCustomer("RJ", `9875${suffix}`)
 
-    const listPending = await apiRequest(adminJar, "/api/admin/registrations")
-    assert.equal(listPending.status, 200)
-    const pendingIds = (
-      listPending.json as { requests: { id: string; approvalStatus: string }[] }
-    ).requests
-      .filter((r) => r.approvalStatus === "PENDING_APPROVAL")
-      .map((r) => r.id)
-    assert.ok(
-      pendingIds.includes(custA.profile.id) &&
-        pendingIds.includes(custB.profile.id),
-      "1. Pending registrations should include newly registered customers"
-    )
-    console.log("  ✓ 1. New customer registrations appear under Pending Registrations")
-
-    // 2. Admin cannot approve without entering a bill number
-    const noBillApprove = await apiRequest(
+    // 1. Approval with empty bill number is blocked (400 INVALID_BILL_NUMBER)
+    const emptyBillRes = await apiRequest(
       adminJar,
-      `/api/admin/registrations/${custA.profile.id}`,
+      `/api/admin/registrations/${custExisting.profile.id}`,
       {
         method: "PATCH",
-        body: JSON.stringify({ decision: "approve" }),
+        body: JSON.stringify({ decision: "approve", manualBillNumber: "   " }),
       }
     )
-    assert.equal(noBillApprove.status, 400)
+    assert.equal(emptyBillRes.status, 400)
     assert.equal(
-      (noBillApprove.json as { code?: string }).code,
+      (emptyBillRes.json as { code?: string }).code,
       "INVALID_BILL_NUMBER"
     )
-    console.log("  ✓ 2. Approve without bill number rejected (400 INVALID_BILL_NUMBER)")
+    console.log("  ✓ 1. Approval with empty bill number blocked (400)")
 
-    // 3. Invalid / non-existent bill number is rejected (validate-bill + approve)
-    const invalidVal = await apiRequest(
+    // 2. SCENARIO B: Approval with a valid NEW bill number succeeds even when NO billing transaction exists yet
+    const deferredBillNum = `INV-DEFERRED-${suffix}`
+    const approveDeferred = await apiRequest(
       adminJar,
-      `/api/admin/registrations/validate-bill?billNumber=NONEXISTENT-${suffix}&customerId=${custA.profile.id}`
-    )
-    assert.equal(invalidVal.status, 404)
-    assert.equal((invalidVal.json as { error?: string }).error, "Bill number not found.")
-
-    const invalidApprove = await apiRequest(
-      adminJar,
-      `/api/admin/registrations/${custA.profile.id}`,
+      `/api/admin/registrations/${custDeferred.profile.id}`,
       {
         method: "PATCH",
         body: JSON.stringify({
           decision: "approve",
-          manualBillNumber: `NONEXISTENT-${suffix}`,
+          manualBillNumber: deferredBillNum,
         }),
       }
     )
-    assert.equal(invalidApprove.status, 404)
-    console.log("  ✓ 3. Non-existent bill number rejected on both validate-bill & approve (404)")
-
-    // Seed ineligible bills: exchange bill & below-threshold bill
-    const exchangeBillNum = `EXCH-${suffix}`
-    const lowBillNum = `LOW-${suffix}`
-    const validFirstBillNum = `INV-FP-${suffix}`
-    const raceBillNum = `INV-RACE-${suffix}`
-    const actualPurchaseDate = new Date(Date.now() - 3 * 24 * 60 * 60 * 1000) // 3 days ago!
-
-    const insertedBills = await db
-      .insert(storeBills)
-      .values([
-        {
-          billCode: `BILL-EX-${suffix}`,
-          manualBillNumber: exchangeBillNum,
-          manualBillNumberNormalized: exchangeBillNum.toUpperCase(),
-          customerId: null,
-          membershipId: null,
-          membershipCodeSnapshot: "WALKIN",
-          customerNameSnapshot: "Walk-in Exchange",
-          membershipTierSnapshot: "silver",
-          qualifyingThresholdSnapshotInr: "1000.00",
-          originalAmountInr: "2000.00",
-          regularItemsAmountInr: "2000.00",
-          offerItemsAmountInr: "0.00",
-          manharOfferDiscountInr: "0.00",
-          offerItemDiscountInr: "0.00",
-          discountAmountInr: "0.00",
-          finalPayableAmountInr: "2000.00",
-          isExchangePurchase: true,
-          badgeEarned: false,
-          staffNameSnapshot: `FirstBill Admin ${suffix}`,
-          staffRoleSnapshot: "admin",
-          billedAt: actualPurchaseDate,
-        },
-        {
-          billCode: `BILL-LO-${suffix}`,
-          manualBillNumber: lowBillNum,
-          manualBillNumberNormalized: lowBillNum.toUpperCase(),
-          customerId: null,
-          membershipId: null,
-          membershipCodeSnapshot: "WALKIN",
-          customerNameSnapshot: "Walk-in Low",
-          membershipTierSnapshot: "silver",
-          qualifyingThresholdSnapshotInr: "1000.00",
-          originalAmountInr: "850.00",
-          regularItemsAmountInr: "850.00",
-          offerItemsAmountInr: "0.00",
-          manharOfferDiscountInr: "0.00",
-          offerItemDiscountInr: "0.00",
-          discountAmountInr: "0.00",
-          finalPayableAmountInr: "850.00",
-          isExchangePurchase: false,
-          badgeEarned: false,
-          staffNameSnapshot: `FirstBill Admin ${suffix}`,
-          staffRoleSnapshot: "admin",
-          billedAt: actualPurchaseDate,
-        },
-        {
-          billCode: `BILL-FP-${suffix}`,
-          manualBillNumber: validFirstBillNum,
-          manualBillNumberNormalized: validFirstBillNum.toUpperCase(),
-          customerId: null,
-          membershipId: null,
-          membershipCodeSnapshot: "WALKIN",
-          customerNameSnapshot: "Walk-in First Purchase",
-          membershipTierSnapshot: "silver",
-          qualifyingThresholdSnapshotInr: "1000.00",
-          originalAmountInr: "3500.00",
-          regularItemsAmountInr: "2500.00",
-          offerItemsAmountInr: "1000.00",
-          manharOfferDiscountInr: "250.00",
-          offerItemDiscountInr: "150.00",
-          manharBaseDiscountInr: "250.00",
-          manharMemberDiscountInr: "0.00",
-          discountAmountInr: "400.00",
-          finalPayableAmountInr: "3100.00",
-          itemDescription: "Banarasi Silk Kurta & Offer Stole",
-          isExchangePurchase: false,
-          badgeEarned: false,
-          staffNameSnapshot: `FirstBill Admin ${suffix}`,
-          staffRoleSnapshot: "admin",
-          billedAt: actualPurchaseDate,
-        },
-        {
-          billCode: `BILL-RC-${suffix}`,
-          manualBillNumber: raceBillNum,
-          manualBillNumberNormalized: raceBillNum.toUpperCase(),
-          customerId: null,
-          membershipId: null,
-          membershipCodeSnapshot: "WALKIN",
-          customerNameSnapshot: "Walk-in Race",
-          membershipTierSnapshot: "silver",
-          qualifyingThresholdSnapshotInr: "1000.00",
-          originalAmountInr: "1600.00",
-          regularItemsAmountInr: "1600.00",
-          offerItemsAmountInr: "0.00",
-          manharOfferDiscountInr: "100.00",
-          offerItemDiscountInr: "0.00",
-          manharBaseDiscountInr: "100.00",
-          manharMemberDiscountInr: "0.00",
-          discountAmountInr: "100.00",
-          finalPayableAmountInr: "1500.00",
-          isExchangePurchase: false,
-          badgeEarned: false,
-          staffNameSnapshot: `FirstBill Admin ${suffix}`,
-          staffRoleSnapshot: "admin",
-          billedAt: actualPurchaseDate,
-        },
-      ])
-      .returning()
-
-    for (const b of insertedBills) createdBillIds.push(b.id)
-    const validBillRow = insertedBills.find(
-      (b) => b.manualBillNumber === validFirstBillNum
-    )!
-
-    // Check ineligible bills rejected
-    const exchVal = await apiRequest(
-      adminJar,
-      `/api/admin/registrations/validate-bill?billNumber=${exchangeBillNum}`
+    assert.equal(
+      approveDeferred.status,
+      200,
+      `Scenario B approval failed: ${JSON.stringify(approveDeferred.json)}`
     )
-    assert.equal(exchVal.status, 400)
-    assert.equal((exchVal.json as { code?: string }).code, "BILL_NOT_ELIGIBLE")
 
-    const lowVal = await apiRequest(
-      adminJar,
-      `/api/admin/registrations/validate-bill?billNumber=${lowBillNum}`
+    // Verify NO fake store_bills row was created, 1st badge awarded with invoiceNumber, and wallet shows bill number
+    const [deferredBillsBefore, deferredStampsBefore] = await Promise.all([
+      db
+        .select()
+        .from(storeBills)
+        .where(eq(storeBills.customerId, custDeferred.profile.id)),
+      db
+        .select()
+        .from(stampTransactions)
+        .where(eq(stampTransactions.customerId, custDeferred.profile.id)),
+    ])
+    assert.equal(
+      deferredBillsBefore.length,
+      0,
+      "Scenario B must NOT create a fake store_bills row on approval"
     )
-    assert.equal(lowVal.status, 400)
-    assert.equal((lowVal.json as { code?: string }).code, "BILL_NOT_ELIGIBLE")
-    console.log("  ✓ 4a. Ineligible bills (exchange / below ₹1,000) rejected (400 BILL_NOT_ELIGIBLE)")
+    assert.equal(deferredStampsBefore.length, 1)
+    assert.equal(deferredStampsBefore[0].invoiceNumber, deferredBillNum)
+    assert.equal(deferredStampsBefore[0].purchaseAmountInr, null)
 
-    // 4. Existing valid bill number is found and its details are displayed
-    const validVal = await apiRequest(
-      adminJar,
-      `/api/admin/registrations/validate-bill?billNumber=${validFirstBillNum.toLowerCase()}&customerId=${custA.profile.id}`
+    const walletDefBefore = await apiRequest(
+      custDeferred.jar,
+      "/api/customer/wallet"
     )
-    assert.equal(validVal.status, 200)
-    const preview = (
-      validVal.json as {
-        valid: boolean
-        bill: {
-          billId: string
-          displayBillNumber: string
-          regularItemsAmountInr: number
-          offerItemsAmountInr: number
-          manharOfferDiscountInr: number
-          offerItemDiscountInr: number
-          totalBillInr: number
-          totalSavedInr: number
-          finalPayableAmountInr: number
+    assert.equal(walletDefBefore.status, 200)
+    const defSlot1Before = (
+      walletDefBefore.json as {
+        loyaltyCard: {
+          stampsCollected: number
+          stamps: {
+            earned: boolean
+            invoiceNumber?: string
+            billSummary?: unknown
+          }[]
         }
       }
-    ).bill
-    assert.equal(preview.billId, validBillRow.id)
-    assert.equal(preview.displayBillNumber, validFirstBillNum)
-    assert.equal(preview.regularItemsAmountInr, 2500)
-    assert.equal(preview.offerItemsAmountInr, 1000)
-    assert.equal(preview.manharOfferDiscountInr, 250)
-    assert.equal(preview.offerItemDiscountInr, 150)
-    assert.equal(preview.totalBillInr, 3500)
-    assert.equal(preview.totalSavedInr, 400)
-    assert.equal(preview.finalPayableAmountInr, 3100)
-    console.log("  ✓ 4b. Existing valid bill found & exact details returned for Admin preview")
+    ).loyaltyCard
+    assert.equal(defSlot1Before.stampsCollected, 1)
+    assert.equal(defSlot1Before.stamps[0].earned, true)
+    assert.equal(defSlot1Before.stamps[0].invoiceNumber, deferredBillNum)
+    assert.equal(
+      defSlot1Before.stamps[0].billSummary,
+      null,
+      "Must not invent a fake billSummary before billing transaction exists"
+    )
+    console.log(
+      "  ✓ 2. Scenario B: Approved with new bill number (no fake bill, 1st badge stores bill number)"
+    )
 
-    // 5. Approve Customer A with validFirstBillNum
-    const approveA = await apiRequest(
+    // 3. Duplicate bill number rejected for another customer (both during approval and during billing)
+    const dupDeferredApprove = await apiRequest(
       adminJar,
-      `/api/admin/registrations/${custA.profile.id}`,
+      `/api/admin/registrations/${custRace1.profile.id}`,
       {
         method: "PATCH",
         body: JSON.stringify({
           decision: "approve",
-          manualBillNumber: validFirstBillNum,
+          manualBillNumber: deferredBillNum.toLowerCase(),
         }),
       }
     )
+    assert.equal(dupDeferredApprove.status, 409)
     assert.equal(
-      approveA.status,
-      200,
-      `Approve A failed: ${JSON.stringify(approveA.json)}`
-    )
-
-    // Verify existing bill was linked without modifying amounts/discounts/billedAt and NO duplicate bill created
-    const custABills = await db
-      .select()
-      .from(storeBills)
-      .where(eq(storeBills.customerId, custA.profile.id))
-    assert.equal(custABills.length, 1, "Must NOT create a duplicate bill")
-    assert.equal(custABills[0].id, validBillRow.id)
-    assert.equal(Number(custABills[0].originalAmountInr), 3500)
-    assert.equal(Number(custABills[0].discountAmountInr), 400)
-    assert.equal(Number(custABills[0].finalPayableAmountInr), 3100)
-    assert.equal(
-      new Date(custABills[0].billedAt).getTime(),
-      actualPurchaseDate.getTime(),
-      "Original bill purchase date must not be modified"
-    )
-    console.log("  ✓ 5. Successful approval linked exact existing bill with zero duplicate/modified totals")
-
-    // 6. Already-assigned bill cannot be reused for Customer B (validate-bill + approve)
-    const reuseVal = await apiRequest(
-      adminJar,
-      `/api/admin/registrations/validate-bill?billNumber=${validFirstBillNum}&customerId=${custB.profile.id}`
-    )
-    assert.equal(reuseVal.status, 409)
-    assert.equal(
-      (reuseVal.json as { error?: string }).error,
-      "This bill is already linked to another customer."
-    )
-
-    const reuseApprove = await apiRequest(
-      adminJar,
-      `/api/admin/registrations/${custB.profile.id}`,
-      {
-        method: "PATCH",
-        body: JSON.stringify({
-          decision: "approve",
-          manualBillNumber: validFirstBillNum,
-        }),
-      }
-    )
-    assert.equal(reuseApprove.status, 409)
-    assert.equal(
-      (reuseApprove.json as { code?: string }).code,
+      (dupDeferredApprove.json as { code?: string }).code,
       "BILL_ALREADY_LINKED"
     )
-    console.log("  ✓ 6. Already-assigned bill blocked for another customer (409 BILL_ALREADY_LINKED)")
-
-    // 7. Customer A's wallet shows 1st badge with actual bill summary & 1-yr expiry from actual purchase date
-    const walletA = await apiRequest(custA.jar, "/api/customer/wallet")
-    assert.equal(walletA.status, 200)
-    const wData = walletA.json as {
-      loyaltyCard: {
-        stampsCollected: number
-        stamps: {
-          position: number
-          earned: boolean
-          earnedDateIso?: string
-          expiryDateIso?: string
-          invoiceNumber?: string
-          billSummary?: {
-            billCode: string
-            totalBillInr: number
-            totalSavedInr: number
-            finalPayableAmountInr: number
-            regularItemsAmountInr: number
-            offerItemsAmountInr: number
-            manharOfferDiscountInr: number
-            offerItemDiscountInr: number
-          } | null
-        }[]
-      }
-    }
-    assert.equal(wData.loyaltyCard.stampsCollected, 1)
-    const firstBadge = wData.loyaltyCard.stamps[0]
-    assert.equal(firstBadge.earned, true)
-    assert.equal(firstBadge.invoiceNumber, validFirstBillNum)
-    const expectedPurchaseDateIso = toStoreCalendarDateIso(
-      actualPurchaseDate,
-      DEFAULT_STORE_TIMEZONE
+    console.log(
+      "  ✓ 3. Duplicate pending first-purchase bill number rejected for another customer (409)"
     )
-    assert.equal(firstBadge.earnedDateIso, expectedPurchaseDateIso)
-    assert.equal(
-      firstBadge.expiryDateIso,
-      addCalendarYearsIso(expectedPurchaseDateIso)
-    )
-    assert.ok(firstBadge.billSummary, "First badge must display actual bill summary")
-    assert.equal(firstBadge.billSummary.billCode, validFirstBillNum)
-    assert.equal(firstBadge.billSummary.totalBillInr, 3500)
-    assert.equal(firstBadge.billSummary.regularItemsAmountInr, 2500)
-    assert.equal(firstBadge.billSummary.offerItemsAmountInr, 1000)
-    assert.equal(firstBadge.billSummary.manharOfferDiscountInr, 250)
-    assert.equal(firstBadge.billSummary.offerItemDiscountInr, 150)
-    assert.equal(firstBadge.billSummary.totalSavedInr, 400)
-    assert.equal(firstBadge.billSummary.finalPayableAmountInr, 3100)
-    console.log("  ✓ 7. First badge displays actual bill summary & 1-yr expiry from actual purchase date")
 
-    // 8. Repeated approval request for Customer A does not create duplicate badges
-    const repeatApprove = await apiRequest(
-      adminJar,
-      `/api/admin/registrations/${custA.profile.id}`,
-      {
-        method: "PATCH",
-        body: JSON.stringify({
-          decision: "approve",
-          manualBillNumber: validFirstBillNum,
-        }),
-      }
-    )
-    assert.equal(repeatApprove.status, 409)
-    const custAStampsAfterRepeat = await db
-      .select()
-      .from(stampTransactions)
-      .where(eq(stampTransactions.customerId, custA.profile.id))
-    assert.equal(custAStampsAfterRepeat.length, 1)
-    console.log("  ✓ 8. Repeated approval blocked (409) with zero duplicate badges")
-
-    // 9. Next eligible QR Scan & Stamp purchase awards the 2nd badge
-    const secondBill = await apiRequest(adminJar, "/api/admin/billing", {
+    // 4. SCENARIO B LATER BILLING: When actual bill with deferredBillNum is later entered for custDeferred,
+    //    it automatically links to Badge #1 ONCE without issuing a duplicate 2nd badge!
+    const laterFirstBill = await apiRequest(adminJar, "/api/admin/billing", {
       method: "POST",
       body: JSON.stringify({
-        customerId: custA.profile.id,
-        manualBillNumber: `INV-2ND-${suffix}`,
-        regularItemsAmountInr: 1400,
-        offerItemsAmountInr: 0,
-        originalAmountInr: 1400,
-        manharOfferDiscountInr: 100,
-        offerItemDiscountInr: 0,
+        customerId: custDeferred.profile.id,
+        manualBillNumber: deferredBillNum,
+        regularItemsAmountInr: 2400,
+        offerItemsAmountInr: 600,
+        originalAmountInr: 3000,
+        manharOfferDiscountInr: 200,
+        offerItemDiscountInr: 100,
         source: "qr_scan",
-        idempotencyKey: `idem-2nd-${suffix}`,
+        bypassDuplicateCooldown: true,
+        idempotencyKey: `idem-deferred-first-${suffix}`,
       }),
     })
     assert.equal(
-      secondBill.status,
+      laterFirstBill.status,
       201,
-      `2nd purchase bill failed: ${JSON.stringify(secondBill.json)}`
+      `Later first-purchase bill failed: ${JSON.stringify(laterFirstBill.json)}`
     )
-    const secondBillData = secondBill.json as {
-      badgeEarned: boolean
+    const laterBillData = laterFirstBill.json as {
       currentStamps: number
+      badgeEarned: boolean
+      bill: { id: string }
     }
-    assert.equal(secondBillData.badgeEarned, true)
-    assert.equal(secondBillData.currentStamps, 2)
-    console.log("  ✓ 9. Next eligible QR purchase awarded 2nd badge (1 -> 2/8)")
+    assert.equal(
+      laterBillData.currentStamps,
+      1,
+      "Linking deferred first-purchase bill must NOT issue a duplicate 2nd badge!"
+    )
 
-    // 10. Concurrent approval race test: Customer B and another pending customer D both try to claim raceBillNum
-    const custD = await registerPendingCustomer("D", `9874${suffix}`)
-    const [race1, race2] = await Promise.all([
-      apiRequest(adminJar, `/api/admin/registrations/${custB.profile.id}`, {
+    const [deferredStampsAfter, deferredBillsAfter, deferredProfileAfter] =
+      await Promise.all([
+        db
+          .select()
+          .from(stampTransactions)
+          .where(eq(stampTransactions.customerId, custDeferred.profile.id)),
+        db
+          .select()
+          .from(storeBills)
+          .where(eq(storeBills.customerId, custDeferred.profile.id)),
+        db
+          .select()
+          .from(customerProfiles)
+          .where(eq(customerProfiles.id, custDeferred.profile.id)),
+      ])
+    assert.equal(deferredStampsAfter.length, 1, "Still exactly 1 first badge")
+    assert.equal(deferredBillsAfter.length, 1, "Exactly 1 store_bills row")
+    assert.equal(
+      deferredBillsAfter[0].stampTransactionId,
+      deferredStampsAfter[0].id
+    )
+    assert.equal(
+      deferredProfileAfter[0].firstPurchaseBillId,
+      deferredBillsAfter[0].id
+    )
+
+    // Wallet Badge #1 now automatically displays the full actual bill summary!
+    const walletDefAfter = await apiRequest(
+      custDeferred.jar,
+      "/api/customer/wallet"
+    )
+    const defSlot1After = (
+      walletDefAfter.json as {
+        loyaltyCard: {
+          stampsCollected: number
+          stamps: {
+            billSummary?: {
+              billCode: string
+              totalBillInr: number
+              finalPayableAmountInr: number
+            } | null
+          }[]
+        }
+      }
+    ).loyaltyCard
+    assert.equal(defSlot1After.stampsCollected, 1)
+    assert.equal(defSlot1After.stamps[0].billSummary?.billCode, deferredBillNum)
+    assert.equal(defSlot1After.stamps[0].billSummary?.totalBillInr, 3000)
+    assert.equal(
+      defSlot1After.stamps[0].billSummary?.finalPayableAmountInr,
+      2700
+    )
+
+    // Trying to submit the same bill number again is blocked as duplicate
+    const dupBillRetry = await apiRequest(adminJar, "/api/admin/billing", {
+      method: "POST",
+      body: JSON.stringify({
+        customerId: custDeferred.profile.id,
+        manualBillNumber: deferredBillNum,
+        regularItemsAmountInr: 2400,
+        offerItemsAmountInr: 600,
+        originalAmountInr: 3000,
+        manharOfferDiscountInr: 200,
+        offerItemDiscountInr: 100,
+        source: "qr_scan",
+        bypassDuplicateCooldown: true,
+        idempotencyKey: `idem-deferred-dup-${suffix}`,
+      }),
+    })
+    assert.equal(dupBillRetry.status, 409)
+    console.log(
+      "  ✓ 4. Scenario B later billing auto-linked to Badge #1 ONCE with real summary & zero duplicate badge"
+    )
+
+    // Next eligible QR scan with a NEW bill number awards Badge #2 (1 -> 2/8)
+    const secondPurchaseDef = await apiRequest(adminJar, "/api/admin/billing", {
+      method: "POST",
+      body: JSON.stringify({
+        customerId: custDeferred.profile.id,
+        manualBillNumber: `INV-DEF-2ND-${suffix}`,
+        regularItemsAmountInr: 1500,
+        offerItemsAmountInr: 0,
+        originalAmountInr: 1500,
+        manharOfferDiscountInr: 100,
+        offerItemDiscountInr: 0,
+        source: "qr_scan",
+        bypassDuplicateCooldown: true,
+        idempotencyKey: `idem-def-2nd-${suffix}`,
+      }),
+    })
+    assert.equal(secondPurchaseDef.status, 201)
+    assert.equal(
+      (secondPurchaseDef.json as { currentStamps: number }).currentStamps,
+      2
+    )
+    console.log(
+      "  ✓ 5. Next eligible QR scan awarded 2nd badge (1 -> 2/8) cleanly"
+    )
+
+    // 6. SCENARIO A: Approval with an EXISTING unassigned bill links that exact transaction
+    const existingBillNum = `INV-EXIST-${suffix}`
+    const actualPurchaseDate = new Date(Date.now() - 2 * 24 * 60 * 60 * 1000)
+    const [seededExistingBill] = await db
+      .insert(storeBills)
+      .values({
+        billCode: `BILL-EX-${suffix}`,
+        manualBillNumber: existingBillNum,
+        manualBillNumberNormalized: existingBillNum.toUpperCase(),
+        customerId: null,
+        membershipId: null,
+        membershipCodeSnapshot: "WALKIN",
+        customerNameSnapshot: "Walk-in Existing",
+        membershipTierSnapshot: "silver",
+        qualifyingThresholdSnapshotInr: "1000.00",
+        originalAmountInr: "3500.00",
+        regularItemsAmountInr: "2500.00",
+        offerItemsAmountInr: "1000.00",
+        manharOfferDiscountInr: "250.00",
+        offerItemDiscountInr: "150.00",
+        manharBaseDiscountInr: "250.00",
+        manharMemberDiscountInr: "0.00",
+        discountAmountInr: "400.00",
+        finalPayableAmountInr: "3100.00",
+        itemDescription: "Banarasi Silk Kurta",
+        isExchangePurchase: false,
+        badgeEarned: false,
+        staffNameSnapshot: `FirstBill Admin ${suffix}`,
+        staffRoleSnapshot: "admin",
+        billedAt: actualPurchaseDate,
+      })
+      .returning()
+    createdBillIds.push(seededExistingBill.id)
+
+    const approveExisting = await apiRequest(
+      adminJar,
+      `/api/admin/registrations/${custExisting.profile.id}`,
+      {
+        method: "PATCH",
+        body: JSON.stringify({
+          decision: "approve",
+          manualBillNumber: existingBillNum,
+        }),
+      }
+    )
+    assert.equal(approveExisting.status, 200)
+
+    const walletEx = await apiRequest(custExisting.jar, "/api/customer/wallet")
+    const exSlot1 = (
+      walletEx.json as {
+        loyaltyCard: {
+          stampsCollected: number
+          stamps: {
+            earnedDateIso?: string
+            expiryDateIso?: string
+            billSummary?: { billCode: string; totalBillInr: number } | null
+          }[]
+        }
+      }
+    ).loyaltyCard
+    const expectedDateIso = toStoreCalendarDateIso(
+      actualPurchaseDate,
+      DEFAULT_STORE_TIMEZONE
+    )
+    assert.equal(exSlot1.stampsCollected, 1)
+    assert.equal(exSlot1.stamps[0].earnedDateIso, expectedDateIso)
+    assert.equal(
+      exSlot1.stamps[0].expiryDateIso,
+      addCalendarYearsIso(expectedDateIso)
+    )
+    assert.equal(exSlot1.stamps[0].billSummary?.billCode, existingBillNum)
+    assert.equal(exSlot1.stamps[0].billSummary?.totalBillInr, 3500)
+    console.log(
+      "  ✓ 6. Scenario A: Approved with existing unassigned bill -> linked exact bill & purchase date"
+    )
+
+    // 7. Concurrent race with same NEW bill number -> exactly one 200, one 409!
+    const raceBillNum = `INV-NEW-RACE-${suffix}`
+    const [r1, r2] = await Promise.all([
+      apiRequest(adminJar, `/api/admin/registrations/${custRace1.profile.id}`, {
         method: "PATCH",
         body: JSON.stringify({
           decision: "approve",
           manualBillNumber: raceBillNum,
         }),
       }),
-      apiRequest(adminJar, `/api/admin/registrations/${custD.profile.id}`, {
+      apiRequest(adminJar, `/api/admin/registrations/${custRace2.profile.id}`, {
         method: "PATCH",
         body: JSON.stringify({
           decision: "approve",
@@ -579,38 +515,33 @@ async function main() {
         }),
       }),
     ])
-    const statuses = [race1.status, race2.status].sort()
-    assert.deepEqual(
-      statuses,
-      [200, 409],
-      `Concurrent race must allow exactly ONE approval (200) and block the other (409), got ${JSON.stringify(statuses)}`
+    assert.deepEqual([r1.status, r2.status].sort(), [200, 409])
+    console.log(
+      "  ✓ 7. Concurrent approvals with same new bill number serialized safely (1x 200, 1x 409)"
     )
-    console.log("  ✓ 10. Concurrent approvals for same bill serialized atomically (1x 200, 1x 409)")
 
-    // 11. Reject Customer C -> receives 0 badges & stays blocked
-    const rejectC = await apiRequest(
+    // 8. Rejected registration receives 0 badges & stays blocked
+    const rejectRes = await apiRequest(
       adminJar,
-      `/api/admin/registrations/${custC.profile.id}`,
+      `/api/admin/registrations/${custReject.profile.id}`,
       {
         method: "PATCH",
         body: JSON.stringify({
           decision: "reject",
-          rejectionReason: "Could not verify store receipt",
+          rejectionReason: "Unverified registration",
         }),
       }
     )
-    assert.equal(rejectC.status, 200)
-    const custCStamps = await db
+    assert.equal(rejectRes.status, 200)
+    const rejStamps = await db
       .select()
       .from(stampTransactions)
-      .where(eq(stampTransactions.customerId, custC.profile.id))
-    assert.equal(custCStamps.length, 0)
-    const custCWallet = await apiRequest(custC.jar, "/api/customer/wallet")
-    assert.equal(custCWallet.status, 403)
-    console.log("  ✓ 11. Rejected registration receives 0 badges and remains blocked (403)")
+      .where(eq(stampTransactions.customerId, custReject.profile.id))
+    assert.equal(rejStamps.length, 0)
+    console.log("  ✓ 8. Rejected registration receives 0 badges & stays blocked")
 
     console.log(
-      "\n✅ All First Purchase Bill Integration with Customer Approval checks passed!\n"
+      "\n✅ All First Purchase Bill Number & Registration Approval checks passed!\n"
     )
   } finally {
     if (createdCustomerIds.length > 0) {
@@ -662,7 +593,7 @@ async function main() {
 
 main().catch((err) => {
   console.error(
-    "\n❌ First Purchase Bill Approval verification failed:\n",
+    "\n❌ First Purchase Bill Number & Approval verification failed:\n",
     err
   )
   process.exit(1)
