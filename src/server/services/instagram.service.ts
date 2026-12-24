@@ -60,29 +60,23 @@ function getContentTypeLabel(contentType: InstagramContentType): string {
 }
 
 export const instagramService = {
-  async listUpdatesWithSummary(
-    businessId: string = MANHAR_BUSINESS_ID
-  ): Promise<{
+  async listUpdatesWithSummary(): Promise<{
     updates: InstagramUpdate[]
     summary: InstagramUpdatesSummary
   }> {
     const db = getDb()
-    const targetBizId = businessId || MANHAR_BUSINESS_ID
     const [rows, activeCountRows] = await Promise.all([
       db
         .select()
         .from(instagramUpdates)
-        .where(eq(instagramUpdates.businessId, targetBizId))
         .orderBy(desc(instagramUpdates.createdAt)),
       db
         .select({ count: sql<number>`count(*)::int` })
         .from(customerProfiles)
         .where(
           and(
-            eq(customerProfiles.businessId, targetBizId),
             eq(customerProfiles.isArchived, false),
-            eq(customerProfiles.approvalStatus, "APPROVED"),
-            inArray(customerProfiles.status, ["active", "vip"])
+            eq(customerProfiles.approvalStatus, "APPROVED")
           )
         ),
     ])
@@ -225,14 +219,15 @@ export const instagramService = {
         .returning()
 
       const activeCustomers = await tx
-        .select({ id: customerProfiles.id })
+        .select({
+          id: customerProfiles.id,
+          businessId: customerProfiles.businessId,
+        })
         .from(customerProfiles)
         .where(
           and(
-            eq(customerProfiles.businessId, targetBizId),
             eq(customerProfiles.isArchived, false),
-            eq(customerProfiles.approvalStatus, "APPROVED"),
-            inArray(customerProfiles.status, ["active", "vip"])
+            eq(customerProfiles.approvalStatus, "APPROVED")
           )
         )
 
@@ -255,7 +250,7 @@ export const instagramService = {
             .insert(customerNotifications)
             .values(
               eligibleCustomers.map((customer) => ({
-                businessId: targetBizId,
+                businessId: customer.businessId,
                 customerId: customer.id,
                 instagramUpdateId: created.id,
                 category: "store_announcements" as const,
@@ -374,14 +369,15 @@ export const instagramService = {
 
       const target = claimed[0]
       const activeCustomers = await tx
-        .select({ id: customerProfiles.id })
+        .select({
+          id: customerProfiles.id,
+          businessId: customerProfiles.businessId,
+        })
         .from(customerProfiles)
         .where(
           and(
-            eq(customerProfiles.businessId, target.businessId),
             eq(customerProfiles.isArchived, false),
-            eq(customerProfiles.approvalStatus, "APPROVED"),
-            inArray(customerProfiles.status, ["active", "vip"])
+            eq(customerProfiles.approvalStatus, "APPROVED")
           )
         )
 
@@ -404,7 +400,7 @@ export const instagramService = {
             .insert(customerNotifications)
             .values(
               eligibleCustomers.map((customer) => ({
-                businessId: target.businessId,
+                businessId: customer.businessId,
                 customerId: customer.id,
                 instagramUpdateId: target.id,
                 category: "store_announcements" as const,
@@ -497,14 +493,15 @@ export const instagramService = {
       }
 
       const activeCustomers = await tx
-        .select({ id: customerProfiles.id })
+        .select({
+          id: customerProfiles.id,
+          businessId: customerProfiles.businessId,
+        })
         .from(customerProfiles)
         .where(
           and(
-            eq(customerProfiles.businessId, target.businessId),
             eq(customerProfiles.isArchived, false),
-            eq(customerProfiles.approvalStatus, "APPROVED"),
-            inArray(customerProfiles.status, ["active", "vip"])
+            eq(customerProfiles.approvalStatus, "APPROVED")
           )
         )
 
@@ -527,7 +524,7 @@ export const instagramService = {
             .insert(customerNotifications)
             .values(
               eligibleCustomers.map((customer) => ({
-                businessId: target.businessId,
+                businessId: customer.businessId,
                 customerId: customer.id,
                 instagramUpdateId: target.id,
                 category: "store_announcements" as const,
@@ -594,12 +591,7 @@ export const instagramService = {
     const publishedUpdates = await dbOrTx
       .select()
       .from(instagramUpdates)
-      .where(
-        and(
-          eq(instagramUpdates.businessId, params.businessId),
-          eq(instagramUpdates.status, "published")
-        )
-      )
+      .where(eq(instagramUpdates.status, "published"))
       .orderBy(asc(instagramUpdates.publishedAt), asc(instagramUpdates.createdAt))
 
     if (publishedUpdates.length === 0) return 0

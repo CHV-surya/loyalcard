@@ -9,9 +9,7 @@ export async function GET(request: Request) {
   if (!guard.ok) return guard.response
 
   try {
-    const data = await instagramService.listUpdatesWithSummary(
-      guard.context.business.id
-    )
+    const data = await instagramService.listUpdatesWithSummary()
     return NextResponse.json(data)
   } catch (error) {
     console.error("[GET /api/admin/instagram-updates] Failed:", error)

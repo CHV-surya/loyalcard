@@ -35,7 +35,6 @@ export async function POST(
 
   try {
     const result = await instagramService.resendPublishedUpdateNotifications({
-      businessId: guard.context.business.id,
       id,
       adminUserId: guard.context.user.id,
       adminName:

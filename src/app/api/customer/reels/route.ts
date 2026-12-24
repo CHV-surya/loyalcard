@@ -15,7 +15,6 @@ export async function GET(request: Request) {
       .from(instagramUpdates)
       .where(
         and(
-          eq(instagramUpdates.businessId, guard.context.business.id),
           eq(instagramUpdates.status, "published"),
           eq(instagramUpdates.contentType, "reel")
         )

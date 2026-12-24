@@ -475,7 +475,7 @@ export function AdminInstagramUpdatesView() {
                 {summary.activeCustomersCount}
               </p>
               <p className="mt-1 text-[11px] text-[#7A847F]">
-                Active customers notified on publish
+                All MANHAR &amp; ATTACH customers notified
               </p>
             </div>
             <span className="flex size-10 items-center justify-center rounded-xl bg-[#063D2E]/10 text-[#063D2E]">
