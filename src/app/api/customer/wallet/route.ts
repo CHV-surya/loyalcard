@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server"
-import { desc, eq } from "drizzle-orm"
+import { and, desc, eq } from "drizzle-orm"
 import { getDb } from "@/db"
 import {
   birthdayBenefitRedemptions,
@@ -71,6 +71,7 @@ export async function GET(request: Request) {
 
   try {
     const db = getDb()
+    const businessId = guard.context.business.id
     // Automatically evaluate 6-month inactivity using authoritative DB transaction dates
     // (opening the app NEVER resets inactivity or extends membership).
     const activitySync =
@@ -108,7 +109,12 @@ export async function GET(request: Request) {
       db
         .select()
         .from(rewardDefinitions)
-        .where(eq(rewardDefinitions.status, "active")),
+        .where(
+          and(
+            eq(rewardDefinitions.businessId, businessId),
+            eq(rewardDefinitions.status, "active")
+          )
+        ),
       db
         .select()
         .from(rewardVouchers)
@@ -119,12 +125,12 @@ export async function GET(request: Request) {
         .from(rewardRedemptions)
         .where(eq(rewardRedemptions.customerId, profile.id))
         .orderBy(desc(rewardRedemptions.redeemedAt)),
-      storeSettingsService.getStoreSettings(db),
+      storeSettingsService.getStoreSettings(db, businessId),
       db
         .select({ birthdayYear: birthdayBenefitRedemptions.birthdayYear })
         .from(birthdayBenefitRedemptions)
         .where(eq(birthdayBenefitRedemptions.customerId, profile.id)),
-      ensureMembershipTierDefaults(db),
+      ensureMembershipTierDefaults(db, businessId),
     ])
 
     const membership = membershipRows[0]
@@ -133,7 +139,8 @@ export async function GET(request: Request) {
       activitySync?.membershipStatus ?? membership?.status ?? "active"
     const isMembershipActive = membershipStatus === "active"
     const tierConfig =
-      tierMap.get(tierCode) ?? (await membershipService.getTierConfig(tierCode, db))
+      tierMap.get(tierCode) ??
+      (await membershipService.getTierConfig(tierCode, db, businessId))
     const storeTitle = settings.storeTitle
     const manharDiscountPercent = settings.manharDiscountPercent
     const storeTimezone = settings.storeTimezone
@@ -311,8 +318,10 @@ export async function GET(request: Request) {
       qrPayload:
         membership?.qrPayload ?? profile.qrPayload ?? "vastra:member:VST-PENDING",
       programName: isMembershipActive
-        ? `${tierConfig.displayName} Membership · MANHAR`
-        : "MANHAR Shopping Mall · Standard Customer Card",
+        ? `${tierConfig.displayName} Membership · ${guard.context.business.name}${
+            profile.locationShortName ? ` (${profile.locationShortName})` : ""
+          }`
+        : `${guard.context.business.displayName} · Standard Customer Card`,
       customerName: profile.fullName,
       tier: dbTierToUi(tierCode),
       membershipStatus,
@@ -365,17 +374,17 @@ export async function GET(request: Request) {
         subtitle: def?.subtitle ?? `Unlocked at ${v.requiredStampsSnapshot} stamps`,
         description:
           def?.description ??
-          `Present voucher code ${v.voucherCode} at the MANHAR Flagship counter to redeem this privilege.`,
+          `Present voucher code ${v.voucherCode} at the ${guard.context.business.name} billing counter to redeem this privilege.`,
         category: dbRewardCategoryToUi(v.rewardCategorySnapshot),
         stampsRequired: v.requiredStampsSnapshot,
         status: "available",
         expiryText: `Expires ${formatIsoDate(v.expiryDate)}`,
-        unlockGuide: `Eligible now! Show voucher code ${v.voucherCode} to your MANHAR associate at the billing counter before ${formatIsoDate(v.expiryDate)}.`,
+        unlockGuide: `Eligible now! Show voucher code ${v.voucherCode} to your ${guard.context.business.name} associate at the billing counter before ${formatIsoDate(v.expiryDate)}.`,
         voucherCode: v.voucherCode,
         terms: Array.isArray(def?.terms)
           ? def.terms
           : [
-              "Present this unique voucher code at the MANHAR Flagship counter.",
+              `Present this unique voucher code at the ${guard.context.business.name} billing counter.`,
               "Single-use voucher; cannot be redeemed more than once.",
             ],
       }
@@ -484,7 +493,7 @@ export async function GET(request: Request) {
             {
               id: `vis-enroll-${profile.id}`,
               date: formatIsoDate(profile.registrationDate),
-              purchaseSummary: "Joined MANHAR Atelier Circle",
+              purchaseSummary: `Joined ${guard.context.business.displayName}`,
               category: "Enrollment",
               stampsEarned: 0,
               storeLocation: storeTitle,

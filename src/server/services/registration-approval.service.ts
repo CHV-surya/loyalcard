@@ -3,6 +3,7 @@ import "server-only"
 import { and, desc, eq, ne, sql } from "drizzle-orm"
 import { getDb } from "@/db"
 import {
+  businessLocations,
   customerNotifications,
   customerProfiles,
   loyaltyMemberships,
@@ -11,6 +12,11 @@ import {
   stampTransactions,
   storeBills,
 } from "@/db/schema"
+import {
+  ATTACH_BUSINESS_ID,
+  BUSINESS_PRESETS,
+  MANHAR_BUSINESS_ID,
+} from "@/constants/businesses"
 import {
   computeBadgeExpiryDateIso,
   evaluateBadgeExpiry,
@@ -121,13 +127,20 @@ function mapProfileToDto(
 }
 
 export const registrationApprovalService = {
-  async getPendingRegistrationCount(): Promise<number> {
+  async getPendingRegistrationCount(scope?: {
+    businessId?: string
+    locationId?: string | null
+  }): Promise<number> {
     const db = getDb()
+    const businessId = scope?.businessId || MANHAR_BUSINESS_ID
+    const locationId = scope?.locationId || null
     const [row] = await db
       .select({ count: sql<number>`count(*)::int` })
       .from(customerProfiles)
       .where(
         and(
+          eq(customerProfiles.businessId, businessId),
+          locationId ? eq(customerProfiles.locationId, locationId) : undefined,
           eq(customerProfiles.approvalStatus, "PENDING_APPROVAL"),
           eq(customerProfiles.isArchived, false)
         )
@@ -135,8 +148,18 @@ export const registrationApprovalService = {
     return Number(row?.count ?? 0)
   },
 
-  async listAdminRegistrations(): Promise<AdminRegistrationsPayload> {
+  async listAdminRegistrations(scope?: {
+    businessId?: string
+    locationId?: string | null
+  }): Promise<AdminRegistrationsPayload> {
     const db = getDb()
+    const businessId = scope?.businessId || MANHAR_BUSINESS_ID
+    const locationId = scope?.locationId || null
+    const scopeFilter = and(
+      eq(customerProfiles.businessId, businessId),
+      locationId ? eq(customerProfiles.locationId, locationId) : undefined,
+      eq(customerProfiles.isArchived, false)
+    )
 
     const [pendingRows, reviewedRows, counts] = await Promise.all([
       db
@@ -144,6 +167,7 @@ export const registrationApprovalService = {
           customer: customerProfiles,
           membership: loyaltyMemberships,
           linkedBill: storeBills,
+          location: businessLocations,
         })
         .from(customerProfiles)
         .leftJoin(
@@ -154,10 +178,14 @@ export const registrationApprovalService = {
           storeBills,
           eq(storeBills.id, customerProfiles.firstPurchaseBillId)
         )
+        .leftJoin(
+          businessLocations,
+          eq(businessLocations.id, customerProfiles.locationId)
+        )
         .where(
           and(
-            eq(customerProfiles.approvalStatus, "PENDING_APPROVAL"),
-            eq(customerProfiles.isArchived, false)
+            scopeFilter,
+            eq(customerProfiles.approvalStatus, "PENDING_APPROVAL")
           )
         )
         .orderBy(desc(customerProfiles.registrationRequestedAt)),
@@ -166,6 +194,7 @@ export const registrationApprovalService = {
           customer: customerProfiles,
           membership: loyaltyMemberships,
           linkedBill: storeBills,
+          location: businessLocations,
         })
         .from(customerProfiles)
         .leftJoin(
@@ -176,10 +205,14 @@ export const registrationApprovalService = {
           storeBills,
           eq(storeBills.id, customerProfiles.firstPurchaseBillId)
         )
+        .leftJoin(
+          businessLocations,
+          eq(businessLocations.id, customerProfiles.locationId)
+        )
         .where(
           and(
-            ne(customerProfiles.approvalStatus, "PENDING_APPROVAL"),
-            eq(customerProfiles.isArchived, false)
+            scopeFilter,
+            ne(customerProfiles.approvalStatus, "PENDING_APPROVAL")
           )
         )
         .orderBy(
@@ -194,7 +227,7 @@ export const registrationApprovalService = {
           count: sql<number>`count(*)::int`,
         })
         .from(customerProfiles)
-        .where(eq(customerProfiles.isArchived, false))
+        .where(scopeFilter)
         .groupBy(customerProfiles.approvalStatus),
     ])
 
@@ -211,9 +244,11 @@ export const registrationApprovalService = {
       }
     }
 
-    const requests = [...pendingRows, ...reviewedRows].map((row) =>
-      mapProfileToDto(row.customer, row.membership, row.linkedBill)
-    )
+    const requests = [...pendingRows, ...reviewedRows].map((row) => ({
+      ...mapProfileToDto(row.customer, row.membership, row.linkedBill),
+      locationId: row.customer.locationId ?? null,
+      locationShortName: row.location?.shortName ?? null,
+    }))
 
     return {
       pendingCount,
@@ -347,6 +382,7 @@ export const registrationApprovalService = {
   },
 
   async reviewRegistrationAtomic(params: {
+    businessId?: string
     customerId: string
     decision: "approve" | "reject"
     manualBillNumber?: string
@@ -372,7 +408,14 @@ export const registrationApprovalService = {
         const [profile] = await tx
           .select()
           .from(customerProfiles)
-          .where(eq(customerProfiles.id, params.customerId))
+          .where(
+            params.businessId
+              ? and(
+                  eq(customerProfiles.id, params.customerId),
+                  eq(customerProfiles.businessId, params.businessId)
+                )
+              : eq(customerProfiles.id, params.customerId)
+          )
           .for("update")
 
         if (!profile) {
@@ -405,14 +448,17 @@ export const registrationApprovalService = {
           }
           const normalizedBillNumber = trimmedBillNumber.toUpperCase()
 
-          // Ensure no other customer already holds this bill number as their first-purchase bill
+          // Ensure no other customer in the SAME business already holds this bill number
           const [existingOwnerByNum] = await tx
             .select({ id: customerProfiles.id })
             .from(customerProfiles)
             .where(
-              eq(
-                customerProfiles.firstPurchaseBillNumberNormalized,
-                normalizedBillNumber
+              and(
+                eq(customerProfiles.businessId, profile.businessId),
+                eq(
+                  customerProfiles.firstPurchaseBillNumberNormalized,
+                  normalizedBillNumber
+                )
               )
             )
             .limit(1)
@@ -424,12 +470,15 @@ export const registrationApprovalService = {
             )
           }
 
-          // Check whether a matching bill already exists in `store_bills` (lock row FOR UPDATE if present)
+          // Check whether a matching bill already exists in `store_bills` for this business
           let [existingBillRow] = await tx
             .select()
             .from(storeBills)
             .where(
-              eq(storeBills.manualBillNumberNormalized, normalizedBillNumber)
+              and(
+                eq(storeBills.businessId, profile.businessId),
+                eq(storeBills.manualBillNumberNormalized, normalizedBillNumber)
+              )
             )
             .limit(1)
             .for("update")
@@ -438,14 +487,19 @@ export const registrationApprovalService = {
             ;[existingBillRow] = await tx
               .select()
               .from(storeBills)
-              .where(eq(storeBills.billCode, normalizedBillNumber))
+              .where(
+                and(
+                  eq(storeBills.businessId, profile.businessId),
+                  eq(storeBills.billCode, normalizedBillNumber)
+                )
+              )
               .limit(1)
               .for("update")
           }
 
           const [tierMap, settings] = await Promise.all([
-            ensureMembershipTierDefaults(tx),
-            storeSettingsService.getStoreSettings(tx),
+            ensureMembershipTierDefaults(tx, profile.businessId),
+            storeSettingsService.getStoreSettings(tx, profile.businessId),
           ])
           const silverConfig =
             tierMap.get("silver") ?? DEFAULT_MEMBERSHIP_TIER_CONFIGS.silver
@@ -598,6 +652,8 @@ export const registrationApprovalService = {
             const [createdMembership] = await tx
               .insert(loyaltyMemberships)
               .values({
+                businessId: profile.businessId,
+                locationId: profile.locationId,
                 customerId: profile.id,
                 membershipCode,
                 qrPayload: `vastra:member:${membershipCode}`,
@@ -618,6 +674,8 @@ export const registrationApprovalService = {
           }
 
           await tx.insert(membershipTierAssignments).values({
+            businessId: profile.businessId,
+            locationId: profile.locationId,
             customerId: profile.id,
             membershipId: activeMembership.id,
             previousTier: null,
@@ -637,6 +695,8 @@ export const registrationApprovalService = {
           const [insertedFirstBadge] = await tx
             .insert(stampTransactions)
             .values({
+              businessId: profile.businessId,
+              locationId: profile.locationId,
               transactionCode: buildTransactionCode(),
               customerId: profile.id,
               membershipId: activeMembership.id,
@@ -719,15 +779,20 @@ export const registrationApprovalService = {
           const allowNotif = isCustomerNotificationsEnabled(prefs)
 
           if (allowNotif) {
+            const biz =
+              profile.businessId === ATTACH_BUSINESS_ID
+                ? BUSINESS_PRESETS.ATTACH
+                : BUSINESS_PRESETS.MANHAR
             const inserted = await tx
               .insert(customerNotifications)
               .values({
+                businessId: profile.businessId,
                 customerId: profile.id,
                 category: "loyalty_updates",
                 categoryLabel: "Registration Approved",
-                title: "Welcome to MANHAR Shopping Mall!",
+                title: `Welcome to ${biz.displayName}!`,
                 preview: `Your registration is approved, Silver Membership (${activeMembership.membershipCode}) is active, and your 1st loyalty badge (Bill ${displayBillNumber}) has been credited!`,
-                details: `Your MANHAR Shopping Mall customer registration has been approved. Your Silver Membership (${activeMembership.membershipCode}) is active and your 1st loyalty badge (${activeFirstBadgeCount}/${effectiveStampsPerCard}) has been linked to your first purchase bill ${displayBillNumber}. Earn your remaining badges on qualifying purchases of ₹${silverConfig.minQualifyingPurchaseInr.toLocaleString("en-IN")} or more.`,
+                details: `Your ${biz.displayName} customer registration has been approved. Your Silver Membership (${activeMembership.membershipCode}) is active and your 1st loyalty badge (${activeFirstBadgeCount}/${effectiveStampsPerCard}) has been linked to your first purchase bill ${displayBillNumber}. Earn your remaining badges on qualifying purchases of ₹${silverConfig.minQualifyingPurchaseInr.toLocaleString("en-IN")} or more.`,
                 actionLabel: "Open Loyalty Card",
                 actionHref: "/customer/card",
                 isRead: false,
@@ -769,19 +834,24 @@ export const registrationApprovalService = {
           })
           .where(eq(loyaltyMemberships.customerId, profile.id))
 
+        const rejectBiz =
+          profile.businessId === ATTACH_BUSINESS_ID
+            ? BUSINESS_PRESETS.ATTACH
+            : BUSINESS_PRESETS.MANHAR
         await tx
           .insert(customerNotifications)
           .values({
+            businessId: profile.businessId,
             customerId: profile.id,
             category: "store_announcements",
             categoryLabel: "Registration Update",
             title: "Registration Status Update",
             preview: reason
               ? `Your registration was not approved: ${reason}`
-              : "Your registration was not approved by MANHAR Shopping Mall Admin.",
+              : `Your registration was not approved by ${rejectBiz.displayName} Admin.`,
             details: reason
-              ? `Your MANHAR Shopping Mall registration was not approved. Note from store team: ${reason}`
-              : "Your MANHAR Shopping Mall registration was not approved. Please visit our store desk or contact support for assistance.",
+              ? `Your ${rejectBiz.displayName} registration was not approved. Note from store team: ${reason}`
+              : `Your ${rejectBiz.displayName} registration was not approved. Please visit our store desk or contact support for assistance.`,
             actionLabel: null,
             actionHref: null,
             isRead: false,

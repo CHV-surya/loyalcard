@@ -7,6 +7,7 @@ import {
   staffProfiles,
   users,
 } from "./auth"
+import { businesses, businessLocations } from "./businesses"
 import { customerProfiles, loyaltyMemberships } from "./customers"
 import { stampTransactions } from "./stamps"
 import { rewardDefinitions, rewardRedemptions, rewardVouchers } from "./rewards"
@@ -28,17 +29,44 @@ import { birthdayBenefitRedemptions, storeBills } from "./billing"
 import { pushDeliveryLogs, pushSubscriptions } from "./push"
 import { homeContentItems, storeSettings } from "./store"
 
+export const businessesRelations = relations(businesses, ({ many }) => ({
+  locations: many(businessLocations),
+  users: many(users),
+  staffProfiles: many(staffProfiles),
+  customerProfiles: many(customerProfiles),
+  storeSettings: many(storeSettings),
+}))
+
+export const businessLocationsRelations = relations(
+  businessLocations,
+  ({ one, many }) => ({
+    business: one(businesses, {
+      fields: [businessLocations.businessId],
+      references: [businesses.id],
+    }),
+    customerProfiles: many(customerProfiles),
+  })
+)
+
 export const rolesRelations = relations(roles, ({ many }) => ({
   staffProfiles: many(staffProfiles),
 }))
 
 export const usersRelations = relations(users, ({ one, many }) => ({
+  business: one(businesses, {
+    fields: [users.businessId],
+    references: [businesses.id],
+  }),
   sessions: many(sessions),
   accounts: many(accounts),
   authIdentities: many(authIdentities),
   staffProfile: one(staffProfiles, {
     fields: [users.id],
     references: [staffProfiles.userId],
+    relationName: "staffProfileUser",
+  }),
+  createdStaffProfiles: many(staffProfiles, {
+    relationName: "staffProfileCreator",
   }),
   customerProfile: one(customerProfiles, {
     fields: [users.id],
@@ -68,9 +96,23 @@ export const authIdentitiesRelations = relations(authIdentities, ({ one }) => ({
 }))
 
 export const staffProfilesRelations = relations(staffProfiles, ({ one }) => ({
+  business: one(businesses, {
+    fields: [staffProfiles.businessId],
+    references: [businesses.id],
+  }),
+  location: one(businessLocations, {
+    fields: [staffProfiles.locationId],
+    references: [businessLocations.id],
+  }),
   user: one(users, {
     fields: [staffProfiles.userId],
     references: [users.id],
+    relationName: "staffProfileUser",
+  }),
+  createdBy: one(users, {
+    fields: [staffProfiles.createdByUserId],
+    references: [users.id],
+    relationName: "staffProfileCreator",
   }),
   role: one(roles, {
     fields: [staffProfiles.roleId],
@@ -81,6 +123,14 @@ export const staffProfilesRelations = relations(staffProfiles, ({ one }) => ({
 export const customerProfilesRelations = relations(
   customerProfiles,
   ({ one, many }) => ({
+    business: one(businesses, {
+      fields: [customerProfiles.businessId],
+      references: [businesses.id],
+    }),
+    location: one(businessLocations, {
+      fields: [customerProfiles.locationId],
+      references: [businessLocations.id],
+    }),
     user: one(users, {
       fields: [customerProfiles.userId],
       references: [users.id],

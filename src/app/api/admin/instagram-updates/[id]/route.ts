@@ -23,7 +23,10 @@ export async function GET(
   }
 
   try {
-    const update = await instagramService.getUpdateById(id)
+    const update = await instagramService.getUpdateById(
+      id,
+      guard.context.business.id
+    )
     if (!update) {
       return NextResponse.json(
         { error: "Instagram update not found." },
@@ -77,6 +80,7 @@ export async function PATCH(
     }
 
     const update = await instagramService.editUpdate({
+      businessId: guard.context.business.id,
       id,
       title: parsed.data.title,
       caption: parsed.data.caption,
@@ -133,7 +137,7 @@ export async function DELETE(
   }
 
   try {
-    await instagramService.deleteDraft(id)
+    await instagramService.deleteDraft(id, guard.context.business.id)
     return NextResponse.json({ ok: true })
   } catch (error) {
     const code = error instanceof Error ? error.message : ""

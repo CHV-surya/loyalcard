@@ -279,7 +279,12 @@ export function ScanStampView() {
           <span>
             Operator:{" "}
             <strong className="text-[#1C2321]">{user.name}</strong> (
-            {user.role === "admin" ? "Admin" : "Staff"})
+            {user.role === "admin"
+              ? "Super Admin"
+              : user.role === "manager"
+                ? "Location Manager"
+                : "Staff"}
+            )
           </span>
         </div>
       </div>

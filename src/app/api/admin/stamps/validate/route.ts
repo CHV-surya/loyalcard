@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server"
-import { desc, eq } from "drizzle-orm"
+import { and, desc, eq } from "drizzle-orm"
 import { z } from "zod"
 import { getDb } from "@/db"
 import {
@@ -31,7 +31,10 @@ const validateQrSchema = z.object({
 })
 
 export async function POST(request: Request) {
-  const guard = await requireApiRoles(["admin", "staff"], request.headers)
+  const guard = await requireApiRoles(
+    ["admin", "manager", "staff"],
+    request.headers
+  )
   if (!guard.ok) return guard.response
 
   try {
@@ -58,19 +61,32 @@ export async function POST(request: Request) {
     }
 
     const db = getDb()
+    const isOverall = guard.context.isOverallOverview
+    const businessId = guard.context.business.id
     const membership = await db.query.loyaltyMemberships.findFirst({
-      where: eq(loyaltyMemberships.membershipCode, membershipCode),
-      with: { customer: true },
+      where: isOverall
+        ? eq(loyaltyMemberships.membershipCode, membershipCode)
+        : and(
+            eq(loyaltyMemberships.membershipCode, membershipCode),
+            eq(loyaltyMemberships.businessId, businessId)
+          ),
+      with: { customer: { with: { location: true } } },
     })
 
-    if (!membership?.customer || membership.customer.isArchived) {
+    if (
+      !membership?.customer ||
+      membership.customer.isArchived ||
+      (!isOverall && membership.customer.businessId !== businessId)
+    ) {
       return NextResponse.json(
         {
-          error: `No active MANHAR member found for "${membershipCode}".`,
+          error: `No active ${isOverall ? "loyalty" : guard.context.business.displayName} member found for "${membershipCode}".`,
         },
         { status: 404 }
       )
     }
+
+    const effectiveBizId = membership.customer.businessId
 
     // Automatically evaluate 6-month inactivity before returning counter billing details
     const activitySync =
@@ -102,7 +118,7 @@ export async function POST(request: Request) {
       settings,
       bdayRedemptions,
     ] = await Promise.all([
-      membershipService.getTierConfig(membership.tier),
+      membershipService.getTierConfig(membership.tier, db, effectiveBizId),
       db
         .select()
         .from(stampTransactions)
@@ -124,7 +140,7 @@ export async function POST(request: Request) {
         .where(eq(storeBills.customerId, membership.customer.id))
         .orderBy(desc(storeBills.billedAt))
         .limit(50),
-      storeSettingsService.getStoreSettings(db),
+      storeSettingsService.getStoreSettings(db, businessId),
       db
         .select({ birthdayYear: birthdayBenefitRedemptions.birthdayYear })
         .from(birthdayBenefitRedemptions)

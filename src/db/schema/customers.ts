@@ -13,7 +13,9 @@ import {
   uuid,
   varchar,
 } from "drizzle-orm/pg-core"
+import { MANHAR_BUSINESS_ID } from "@/constants/businesses"
 import { users } from "./auth"
+import { businesses, businessLocations } from "./businesses"
 import {
   customerGenderEnum,
   customerStatusEnum,
@@ -29,6 +31,13 @@ export const customerProfiles = pgTable(
   "customer_profiles",
   {
     id: uuid("id").defaultRandom().primaryKey(),
+    businessId: uuid("business_id")
+      .notNull()
+      .default(MANHAR_BUSINESS_ID)
+      .references(() => businesses.id, { onDelete: "restrict" }),
+    locationId: uuid("location_id").references(() => businessLocations.id, {
+      onDelete: "restrict",
+    }),
     userId: uuid("user_id").references(() => users.id, {
       onDelete: "restrict",
     }),
@@ -90,15 +99,22 @@ export const customerProfiles = pgTable(
       .notNull(),
   },
   (table) => [
-    uniqueIndex("customer_profiles_phone_normalized_uidx").on(
+    uniqueIndex("customer_profiles_business_phone_normalized_uidx").on(
+      table.businessId,
       table.phoneNormalized
     ),
     uniqueIndex("customer_profiles_user_id_uidx").on(table.userId),
     uniqueIndex("customer_profiles_first_purchase_bill_uidx").on(
       table.firstPurchaseBillId
     ),
-    uniqueIndex("customer_profiles_first_purchase_bill_num_norm_uidx").on(
+    uniqueIndex("customer_profiles_business_first_purchase_bill_num_norm_uidx").on(
+      table.businessId,
       table.firstPurchaseBillNumberNormalized
+    ),
+    index("customer_profiles_business_id_idx").on(table.businessId),
+    index("customer_profiles_business_location_idx").on(
+      table.businessId,
+      table.locationId
     ),
     index("customer_profiles_email_idx").on(table.email),
     index("customer_profiles_status_idx").on(table.status),
@@ -117,6 +133,13 @@ export const loyaltyMemberships = pgTable(
   "loyalty_memberships",
   {
     id: uuid("id").defaultRandom().primaryKey(),
+    businessId: uuid("business_id")
+      .notNull()
+      .default(MANHAR_BUSINESS_ID)
+      .references(() => businesses.id, { onDelete: "restrict" }),
+    locationId: uuid("location_id").references(() => businessLocations.id, {
+      onDelete: "restrict",
+    }),
     customerId: uuid("customer_id")
       .notNull()
       .references(() => customerProfiles.id, { onDelete: "restrict" }),
@@ -155,6 +178,10 @@ export const loyaltyMemberships = pgTable(
     uniqueIndex("loyalty_memberships_customer_id_uidx").on(table.customerId),
     uniqueIndex("loyalty_memberships_code_uidx").on(table.membershipCode),
     uniqueIndex("loyalty_memberships_qr_payload_uidx").on(table.qrPayload),
+    index("loyalty_memberships_business_location_idx").on(
+      table.businessId,
+      table.locationId
+    ),
     index("loyalty_memberships_tier_idx").on(table.tier),
     index("loyalty_memberships_current_stamps_idx").on(table.currentStamps),
     check("loyalty_memberships_stamps_non_negative", sql`${table.currentStamps} >= 0`),

@@ -2,6 +2,7 @@
 
 import * as React from "react"
 import { notifyCustomersRefresh } from "@/hooks/use-customers"
+import { appendAdminLocationQuery } from "@/hooks/use-admin-location-filter"
 import type { Customer } from "@/types/customer"
 import type {
   CreateRewardInput,
@@ -28,7 +29,7 @@ export function useRewards() {
 
   const fetchAll = React.useCallback(async () => {
     try {
-      const res = await fetch("/api/admin/rewards", {
+      const res = await fetch(appendAdminLocationQuery("/api/admin/rewards"), {
         credentials: "include",
         cache: "no-store",
       })
@@ -264,7 +265,7 @@ export function useRewards() {
     async (params: {
       voucherCode: string
       staffName?: string
-      staffRole?: "admin" | "staff"
+      staffRole?: "admin" | "manager" | "staff"
       originalPurchaseAmountInr?: number
       notes?: string
     }): Promise<RedeemVoucherResult> => {

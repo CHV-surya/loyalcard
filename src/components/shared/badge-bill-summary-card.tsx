@@ -9,17 +9,20 @@ interface BadgeBillSummaryCardProps {
   bill: BadgeBillSummary | null | undefined
   badgeSource?: string
   invoiceNumber?: string
+  businessName?: string
 }
 
 /**
- * Compact, mobile-friendly MANHAR Bill Summary displaying the exact persisted
+ * Compact, mobile-friendly Bill Summary displaying the exact persisted
  * counter bill associated with a badge. Never invents or fabricates missing values.
  */
 export function BadgeBillSummaryCard({
   bill,
   badgeSource,
   invoiceNumber,
+  businessName = "MANHAR",
 }: BadgeBillSummaryCardProps) {
+  const brand = businessName.trim() || "MANHAR"
   if (!bill) {
     if (badgeSource === "REGISTRATION_APPROVAL" && invoiceNumber) {
       return (
@@ -40,7 +43,7 @@ export function BadgeBillSummaryCard({
                 {invoiceNumber}
               </strong>{" "}
               upon registration approval. Itemized billing details will appear
-              automatically once recorded in the MANHAR billing ledger.
+              automatically once recorded in the {brand} billing ledger.
             </p>
           </div>
         </div>
@@ -51,7 +54,7 @@ export function BadgeBillSummaryCard({
         <ReceiptText className="mt-0.5 size-4 shrink-0 text-[#063D2E]" />
         <p className="leading-relaxed">
           {badgeSource === "REGISTRATION_APPROVAL"
-            ? "Awarded automatically as your 1st loyalty badge when MANHAR Admin approved your registration. No purchase bill or payment is linked to this approval badge."
+            ? `Awarded automatically as your 1st loyalty badge when ${brand} Admin approved your registration. No purchase bill or payment is linked to this approval badge.`
             : "No counter bill record is linked to this historical badge."}
         </p>
       </div>
@@ -90,7 +93,7 @@ export function BadgeBillSummaryCard({
         </div>
 
         <div className="flex items-center justify-between py-2">
-          <span className="text-[#5B6662]">MANHAR Discount</span>
+          <span className="text-[#5B6662]">{brand} Discount</span>
           <span className="font-medium text-[#063D2E] tabular-nums">
             {formatCurrencyInr(bill.manharOfferDiscountInr)}
           </span>

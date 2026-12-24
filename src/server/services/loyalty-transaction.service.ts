@@ -19,6 +19,7 @@ import {
   isQualifyingPurchase,
   normalizeTierCode,
 } from "@/lib/membership-rules"
+import { ATTACH_BUSINESS_ID, BUSINESS_PRESETS } from "@/constants/businesses"
 import { computeBadgeExpiryDateIso } from "@/lib/badge-expiry"
 import { DEFAULT_STORE_TIMEZONE } from "@/lib/manhar-benefits"
 import { badgeExpiryService } from "@/server/services/badge-expiry.service"
@@ -96,7 +97,8 @@ export async function mintEligibleVouchersInTx(
   }
 ): Promise<(typeof rewardVouchers.$inferSelect)[]> {
   const tierCode = normalizeTierCode(params.membership.tier)
-  const tierMap = await ensureMembershipTierDefaults(tx)
+  const effectiveBizId = params.customer.businessId
+  const tierMap = await ensureMembershipTierDefaults(tx, effectiveBizId)
   const tierConfig =
     tierMap.get(tierCode) ?? DEFAULT_MEMBERSHIP_TIER_CONFIGS[tierCode]
   const includeTierRewards = params.includeTierCompletionRewards ?? true
@@ -104,7 +106,14 @@ export async function mintEligibleVouchersInTx(
   const activeRewards = await tx
     .select()
     .from(rewardDefinitions)
-    .where(eq(rewardDefinitions.status, "active"))
+    .where(
+      effectiveBizId
+        ? and(
+            eq(rewardDefinitions.businessId, effectiveBizId),
+            eq(rewardDefinitions.status, "active")
+          )
+        : eq(rewardDefinitions.status, "active")
+    )
 
   const eligibleDefs = activeRewards.filter((r) => {
     // Only evaluate general rewards (membershipTierCode IS NULL) or rewards belonging to this customer's tier
@@ -138,6 +147,8 @@ export async function mintEligibleVouchersInTx(
     const inserted = await tx
       .insert(rewardVouchers)
       .values({
+        ...(effectiveBizId ? { businessId: effectiveBizId } : {}),
+        locationId: params.customer.locationId ?? null,
         voucherCode,
         rewardId: reward.id,
         customerId: params.customer.id,
@@ -179,15 +190,20 @@ export async function mintEligibleVouchersInTx(
     newlyMinted.push(voucher)
 
     if (params.notifyCustomer && allowLoyaltyNotifs) {
+      const biz =
+        effectiveBizId === ATTACH_BUSINESS_ID
+          ? BUSINESS_PRESETS.ATTACH
+          : BUSINESS_PRESETS.MANHAR
       const insertedNotif = await tx
         .insert(customerNotifications)
         .values({
+          ...(effectiveBizId ? { businessId: effectiveBizId } : {}),
           customerId: params.customer.id,
           category: "loyalty_updates",
           categoryLabel: "Reward Unlocked",
           title: `New Reward Voucher Ready: ${reward.name}`,
-          preview: `Use code ${voucher.voucherCode} at MANHAR Flagship before ${voucher.expiryDate}.`,
-          details: `Congratulations! Reaching ${reward.requiredStamps} badges unlocked ${reward.name}. Present voucher code ${voucher.voucherCode} at the MANHAR billing counter to redeem.`,
+          preview: `Use code ${voucher.voucherCode} at ${biz.displayName} before ${voucher.expiryDate}.`,
+          details: `Congratulations! Reaching ${reward.requiredStamps} badges unlocked ${reward.name}. Present voucher code ${voucher.voucherCode} at the ${biz.name} billing counter to redeem.`,
           actionLabel: "View Voucher",
           actionHref: "/customer/rewards",
           isRead: false,
@@ -227,9 +243,10 @@ export class LoyaltyServiceError extends Error {
  */
 export const loyaltyTransactionService = {
   async issueStampAtomic(params: {
+    businessId?: string
     customerOrMembershipId: string
     staffName: string
-    staffRole: "admin" | "staff"
+    staffRole: "admin" | "manager" | "staff"
     staffUserId?: string
     purchaseAmountInr?: number
     purchaseNote?: string
@@ -258,15 +275,7 @@ export const loyaltyTransactionService = {
         }
       }
 
-      // 2. Load authoritative store configuration
-      const settings = await storeSettingsService.getStoreSettings(tx)
-      const cooldownSeconds = settings.duplicateStampCooldownSeconds
-      const configuredStampsPerCard = settings.stampsPerCard
-      const configuredStampsPerPurchase = settings.stampsPerPurchase
-      const storeTimezone = settings.storeTimezone || DEFAULT_STORE_TIMEZONE
-      const now = new Date()
-
-      // 3. Locate & row-lock membership (accepts either customerProfile UUID or VST-XXXX code)
+      // 2. Locate & row-lock membership (accepts either customerProfile UUID or VST-XXXX code)
       const isUuid =
         /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(
           params.customerOrMembershipId.trim()
@@ -276,12 +285,22 @@ export const loyaltyTransactionService = {
         .select()
         .from(loyaltyMemberships)
         .where(
-          isUuid
-            ? eq(loyaltyMemberships.customerId, params.customerOrMembershipId.trim())
-            : eq(
-                loyaltyMemberships.membershipCode,
-                params.customerOrMembershipId.trim().toUpperCase()
+          params.businessId
+            ? and(
+                eq(loyaltyMemberships.businessId, params.businessId),
+                isUuid
+                  ? eq(loyaltyMemberships.customerId, params.customerOrMembershipId.trim())
+                  : eq(
+                      loyaltyMemberships.membershipCode,
+                      params.customerOrMembershipId.trim().toUpperCase()
+                    )
               )
+            : isUuid
+              ? eq(loyaltyMemberships.customerId, params.customerOrMembershipId.trim())
+              : eq(
+                  loyaltyMemberships.membershipCode,
+                  params.customerOrMembershipId.trim().toUpperCase()
+                )
         )
         .for("update")
 
@@ -295,7 +314,14 @@ export const loyaltyTransactionService = {
       const [customer] = await tx
         .select()
         .from(customerProfiles)
-        .where(eq(customerProfiles.id, membership.customerId))
+        .where(
+          params.businessId
+            ? and(
+                eq(customerProfiles.id, membership.customerId),
+                eq(customerProfiles.businessId, params.businessId)
+              )
+            : eq(customerProfiles.id, membership.customerId)
+        )
         .for("update")
 
       if (!customer || customer.isArchived || customer.approvalStatus !== "APPROVED") {
@@ -305,9 +331,24 @@ export const loyaltyTransactionService = {
         )
       }
 
+      // 3. Load authoritative business-scoped store configuration
+      const settings = await storeSettingsService.getStoreSettings(
+        tx,
+        customer.businessId
+      )
+      const cooldownSeconds = settings.duplicateStampCooldownSeconds
+      const configuredStampsPerCard = settings.stampsPerCard
+      const configuredStampsPerPurchase = settings.stampsPerPurchase
+      const storeTimezone = settings.storeTimezone || DEFAULT_STORE_TIMEZONE
+      const now = new Date()
+
       // 3b. Resolve customer's assigned membership tier configuration (never auto-upgrades)
       const tierCode = normalizeTierCode(membership.tier)
-      const tierConfig = await membershipService.getTierConfig(tierCode, tx)
+      const tierConfig = await membershipService.getTierConfig(
+        tierCode,
+        tx,
+        customer.businessId
+      )
       const effectiveBadgesRequired = configuredStampsPerCard
       const completionRewardTitle = `${tierConfig.displayName} · ${tierConfig.rewardTitle}`
 
@@ -408,6 +449,8 @@ export const loyaltyTransactionService = {
       const [transactionRow] = await tx
         .insert(stampTransactions)
         .values({
+          businessId: customer.businessId,
+          locationId: customer.locationId,
           transactionCode,
           customerId: customer.id,
           membershipId: membership.id,
@@ -484,10 +527,15 @@ export const loyaltyTransactionService = {
         .limit(1)
 
       if (isCustomerNotificationsEnabled(prefs)) {
+        const biz =
+          customer.businessId === ATTACH_BUSINESS_ID
+            ? BUSINESS_PRESETS.ATTACH
+            : BUSINESS_PRESETS.MANHAR
         const remaining = Math.max(0, effectiveBadgesRequired - newStamps)
         const insertedStampNotif = await tx
           .insert(customerNotifications)
           .values({
+            businessId: customer.businessId,
             customerId: customer.id,
             category: "loyalty_updates",
             categoryLabel: "Loyalty Update",
@@ -495,7 +543,7 @@ export const loyaltyTransactionService = {
               ? `Reward Unlocked: ${completionRewardTitle}!`
               : `Badge #${newStamps} Added to Your ${tierConfig.displayName} Card`,
             preview: cardCompleted
-              ? `You completed all ${effectiveBadgesRequired} ${tierConfig.displayName} badges at MANHAR Flagship!`
+              ? `You completed all ${effectiveBadgesRequired} ${tierConfig.displayName} badges at ${biz.displayName}!`
               : `You now have ${newStamps}/${effectiveBadgesRequired} badges — ${remaining} more qualifying ${
                   remaining === 1 ? "purchase" : "purchases"
                 } (min ₹${tierConfig.minQualifyingPurchaseInr.toLocaleString("en-IN")}) to unlock ${tierConfig.rewardTitle}.`,
@@ -543,9 +591,10 @@ export const loyaltyTransactionService = {
   },
 
   async redeemVoucherAtomic(params: {
+    businessId?: string
     voucherCode: string
     staffName: string
-    staffRole: "admin" | "staff"
+    staffRole: "admin" | "manager" | "staff"
     staffUserId?: string
     originalPurchaseAmountInr?: number
     notes?: string
@@ -558,7 +607,14 @@ export const loyaltyTransactionService = {
       const [voucher] = await tx
         .select()
         .from(rewardVouchers)
-        .where(eq(rewardVouchers.voucherCode, normalizedCode))
+        .where(
+          params.businessId
+            ? and(
+                eq(rewardVouchers.voucherCode, normalizedCode),
+                eq(rewardVouchers.businessId, params.businessId)
+              )
+            : eq(rewardVouchers.voucherCode, normalizedCode)
+        )
         .for("update")
 
       if (!voucher) {
@@ -650,7 +706,8 @@ export const loyaltyTransactionService = {
 
       const tierConfig = await membershipService.getTierConfig(
         membership.tier,
-        tx
+        tx,
+        customer.businessId
       )
 
       const shouldResetCycle =
@@ -673,6 +730,8 @@ export const loyaltyTransactionService = {
       const [redemption] = await tx
         .insert(rewardRedemptions)
         .values({
+          businessId: customer.businessId,
+          locationId: customer.locationId,
           redemptionCode,
           voucherId: voucher.id,
           voucherCodeSnapshot: voucher.voucherCode,
@@ -736,19 +795,24 @@ export const loyaltyTransactionService = {
         .limit(1)
 
       if (isCustomerNotificationsEnabled(prefs)) {
+        const biz =
+          customer.businessId === ATTACH_BUSINESS_ID
+            ? BUSINESS_PRESETS.ATTACH
+            : BUSINESS_PRESETS.MANHAR
         const calcSummary = calc
           ? ` Bill ₹${calc.originalPurchaseAmountInr.toLocaleString("en-IN")} · Reward applied ₹${calc.discountOrRewardValueInr.toLocaleString("en-IN")} · Final paid ₹${calc.finalPayableAmountInr.toLocaleString("en-IN")}.`
           : ""
         const insertedRedeemNotif = await tx
           .insert(customerNotifications)
           .values({
+            businessId: customer.businessId,
             customerId: customer.id,
             category: "loyalty_updates",
             categoryLabel: "Reward Redeemed",
             title: `Reward Redeemed: ${voucher.rewardNameSnapshot}`,
             preview: shouldResetCycle
               ? `Voucher ${voucher.voucherCode} redeemed! A fresh ${tierConfig.badgesRequired}-badge cycle has started.`
-              : `Voucher ${voucher.voucherCode} was redeemed at MANHAR Flagship.`,
+              : `Voucher ${voucher.voucherCode} was redeemed at ${biz.displayName}.`,
             details: `Thank you for redeeming ${voucher.rewardNameSnapshot} (${voucher.voucherCode}) with ${params.staffName} (${redemptionCode}).${calcSummary}${
               shouldResetCycle
                 ? ` Your completed badge cycle has been reset to 0/${tierConfig.badgesRequired} while all historical visits and redemptions remain preserved.`

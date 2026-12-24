@@ -2,11 +2,8 @@
 
 import * as React from "react"
 import Link from "next/link"
-import { ArrowLeft, ShieldCheck, Sparkles, Store } from "lucide-react"
-import { VastraLogo } from "@/components/shared/vastra-logo"
-import { BRAND } from "@/constants/brand"
+import { ArrowLeft, Building2, ShieldCheck, Sparkles } from "lucide-react"
 import { ROUTES } from "@/constants/routes"
-import { useStoreSettings } from "@/hooks/use-store-settings"
 
 interface AuthShellProps {
   title: string
@@ -15,63 +12,84 @@ interface AuthShellProps {
   footer?: React.ReactNode
 }
 
+/**
+ * Unified Store Admin Portal Auth Shell shared by MANHAR & ATTACH.
+ * Admin authenticates once and switches between MANHAR and ATTACH inside the portal.
+ */
 export function AuthShell({ title, subtitle, children, footer }: AuthShellProps) {
-  const { storeInfo } = useStoreSettings()
   return (
-    <div className="grid min-h-screen grid-cols-1 bg-[#F8F5EC] lg:grid-cols-12">
+    <div className="grid min-h-screen grid-cols-1 bg-[#F7F8FA] text-[#202833] lg:grid-cols-12">
       {/* Left Brand Panel — Desktop */}
-      <aside className="relative hidden flex-col justify-between bg-[#063D2E] p-10 text-[#F8F5EC] lg:col-span-5 lg:flex xl:p-14">
+      <aside className="relative hidden flex-col justify-between bg-[#142B4A] p-10 text-white lg:col-span-5 lg:flex xl:p-14">
         <div
-          className="pointer-events-none absolute inset-6 rounded-2xl border border-[#D9AD52]/20"
+          className="pointer-events-none absolute inset-6 rounded-2xl border border-[#D6B15E]/25"
           aria-hidden="true"
         />
 
         <div className="relative z-10 flex items-center justify-between">
-          <Link href={ROUTES.home} className="inline-flex focus:outline-none">
-            <VastraLogo variant="light" size="md" showTagline />
+          <Link href={ROUTES.home} className="inline-flex items-center gap-3 focus:outline-none">
+            <div
+              className="flex size-10 shrink-0 items-center justify-center rounded-xl border border-[#D6B15E]/40 bg-[#0D1F36] text-[#D6B15E] shadow-vastra-sm"
+              aria-hidden="true"
+            >
+              <Sparkles className="size-4.5" />
+            </div>
+            <div className="flex flex-col leading-none">
+              <span className="font-serif text-base font-semibold tracking-[0.2em] text-white uppercase">
+                MANHAR &amp; ATTACH
+              </span>
+              <span className="mt-1 text-[10px] font-medium tracking-[0.18em] text-white/70 uppercase">
+                Unified Admin Portal
+              </span>
+            </div>
           </Link>
-          <span className="rounded-full border border-[#D9AD52]/30 bg-[#022B20] px-3 py-1 text-[11px] font-medium tracking-wider text-[#D9AD52] uppercase">
+          <span className="rounded-full border border-[#D6B15E]/40 bg-[#0D1F36] px-3 py-1 text-[11px] font-medium tracking-wider text-[#D6B15E] uppercase">
             Store Portal
           </span>
         </div>
 
         <div className="relative z-10 my-auto max-w-md space-y-6 py-12">
-          <div className="inline-flex items-center gap-2 rounded-full border border-[#F8F5EC]/15 bg-[#022B20]/70 px-3.5 py-1.5 text-xs text-[#F8F5EC]/90">
-            <Sparkles className="size-3.5 text-[#D9AD52]" />
-            <span>Crafted exclusively for {storeInfo.storeTitle}</span>
+          <div className="inline-flex items-center gap-2 rounded-full border border-white/15 bg-[#0D1F36]/75 px-3.5 py-1.5 text-xs text-white/90">
+            <Sparkles className="size-3.5 text-[#D6B15E]" />
+            <span>One platform · Two independent businesses</span>
           </div>
 
-          <h2 className="font-serif text-3xl leading-tight font-semibold text-[#F8F5EC] xl:text-4xl">
-            Elevate every patron visit into lasting loyalty.
+          <h2 className="font-serif text-3xl leading-tight font-semibold text-white xl:text-4xl">
+            Manage MANHAR and ATTACH from one unified portal.
           </h2>
 
-          <p className="text-sm leading-relaxed text-[#F8F5EC]/75">
-            Manage digital loyalty cards, issue in-store stamps, and curate
-            thoughtful member rewards from one calm, refined workspace built for
-            the MANHAR team.
+          <p className="text-sm leading-relaxed text-white/75">
+            Sign in once to switch seamlessly between MANHAR Shopping Mall and
+            ATTACH Loyalty Club (Vizag &amp; Bobbili)—with complete
+            business-level data isolation, counter billing, and live loyalty
+            analytics.
           </p>
 
           <div className="grid grid-cols-2 gap-4 pt-4">
-            <div className="rounded-xl border border-[#F8F5EC]/12 bg-[#022B20]/60 p-4">
-              <Store className="mb-2.5 size-4 text-[#D9AD52]" />
-              <p className="text-xs font-semibold text-[#F8F5EC]">Single-Store Focus</p>
-              <p className="mt-1 text-xs text-[#F8F5EC]/65">
-                Tailored to our flagship boutique workflow.
+            <div className="rounded-xl border border-white/12 bg-[#0D1F36]/65 p-4">
+              <Building2 className="mb-2.5 size-4 text-[#D6B15E]" />
+              <p className="text-xs font-semibold text-white">
+                Instant Business Switch
+              </p>
+              <p className="mt-1 text-xs text-white/65">
+                Toggle MANHAR &amp; ATTACH directly from the Admin header.
               </p>
             </div>
-            <div className="rounded-xl border border-[#F8F5EC]/12 bg-[#022B20]/60 p-4">
-              <ShieldCheck className="mb-2.5 size-4 text-[#D9AD52]" />
-              <p className="text-xs font-semibold text-[#F8F5EC]">Role-Aware Access</p>
-              <p className="mt-1 text-xs text-[#F8F5EC]/65">
-                Dedicated permissions for Admin & Staff.
+            <div className="rounded-xl border border-white/12 bg-[#0D1F36]/65 p-4">
+              <ShieldCheck className="mb-2.5 size-4 text-[#D6B15E]" />
+              <p className="text-xs font-semibold text-white">
+                Strict Isolation
+              </p>
+              <p className="mt-1 text-xs text-white/65">
+                Dedicated business data, themes, and role-based access.
               </p>
             </div>
           </div>
         </div>
 
-        <div className="relative z-10 flex items-center justify-between border-t border-[#F8F5EC]/12 pt-6 text-xs text-[#F8F5EC]/65">
-          <span>{storeInfo.location}</span>
-          <span>© 2026 {BRAND.name}</span>
+        <div className="relative z-10 flex items-center justify-between border-t border-white/12 pt-6 text-xs text-white/65">
+          <span>MANHAR Shopping Mall · ATTACH (Vizag &amp; Bobbili)</span>
+          <span>© 2026</span>
         </div>
       </aside>
 
@@ -80,44 +98,53 @@ export function AuthShell({ title, subtitle, children, footer }: AuthShellProps)
         <div className="flex items-center justify-between">
           <Link
             href={ROUTES.home}
-            className="inline-flex items-center gap-1.5 text-xs font-medium text-[#5B6662] transition-colors hover:text-[#063D2E]"
+            className="inline-flex items-center gap-1.5 text-xs font-medium text-[#687386] transition-colors hover:text-[#142B4A]"
           >
             <ArrowLeft className="size-3.5" />
             <span>Back to Portal</span>
           </Link>
 
-          <div className="lg:hidden">
-            <VastraLogo variant="dark" size="sm" />
+          <div className="flex items-center gap-2 lg:hidden">
+            <span className="flex size-7 items-center justify-center rounded-lg bg-[#142B4A] text-[#D6B15E]">
+              <Sparkles className="size-3.5" />
+            </span>
+            <span className="font-serif text-sm font-semibold tracking-[0.16em] text-[#142B4A] uppercase">
+              MANHAR &amp; ATTACH
+            </span>
           </div>
 
           <Link
-            href={ROUTES.customer.welcome}
-            className="text-xs font-medium text-[#063D2E] underline-offset-4 hover:underline"
+            href={ROUTES.home}
+            className="text-xs font-medium text-[#142B4A] underline-offset-4 hover:underline"
           >
-            Customer App →
+            Customer QRs →
           </Link>
         </div>
 
         <div className="mx-auto my-8 w-full max-w-[440px]">
-          <div className="rounded-2xl border border-[#E5DFCF] bg-white p-6 shadow-vastra sm:p-8">
+          <div className="rounded-2xl border border-[#E4E8ED] bg-white p-6 shadow-vastra sm:p-8">
             <div className="mb-6 space-y-1.5">
-              <p className="text-[11px] font-semibold tracking-[0.18em] text-[#063D2E] uppercase">
-                {BRAND.name} Store Access
+              <p className="text-[11px] font-semibold tracking-[0.18em] text-[#142B4A] uppercase">
+                UNIFIED STORE ADMIN ACCESS
               </p>
-              <h1 className="font-serif text-2xl font-semibold text-[#1C2321] sm:text-[26px]">
+              <h1 className="font-serif text-2xl font-semibold text-[#202833] sm:text-[26px]">
                 {title}
               </h1>
-              <p className="text-sm text-[#5B6662]">{subtitle}</p>
+              <p className="text-sm text-[#687386]">{subtitle}</p>
             </div>
 
             {children}
           </div>
 
-          {footer && <div className="mt-5 text-center text-sm text-[#5B6662]">{footer}</div>}
+          {footer && (
+            <div className="mt-5 text-center text-sm text-[#687386]">
+              {footer}
+            </div>
+          )}
         </div>
 
-        <div className="text-center text-xs text-[#5B6662]">
-          Protected by MANHAR server-verified sessions and role-based access control.
+        <div className="text-center text-xs text-[#687386]">
+          Protected by server-verified sessions and role-based access control.
         </div>
       </main>
     </div>

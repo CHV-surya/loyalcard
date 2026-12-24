@@ -19,6 +19,7 @@ import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { ROUTES } from "@/constants/routes"
 import { useCustomerAuth } from "@/hooks/use-customer-auth"
+import type { BusinessCode } from "@/constants/businesses"
 import { formatCalendarDateLong } from "@/lib/customer-utils"
 import { vastraToast } from "@/lib/toast"
 import type {
@@ -36,6 +37,11 @@ interface CustomerPendingApprovalViewProps {
     registrationRequestedAt: string
     rejectionReason: string | null
     accountInactive?: boolean
+    businessCode?: BusinessCode
+    businessName?: string
+    businessDisplayName?: string
+    businessSubtitle?: string
+    locationShortName?: string | null
   }
 }
 
@@ -46,6 +52,11 @@ export function CustomerPendingApprovalView({
 }: CustomerPendingApprovalViewProps) {
   const router = useRouter()
   const { refreshSession, logout } = useCustomerAuth()
+  const brandCode = initialStatus.businessCode ?? "MANHAR"
+  const brandName = initialStatus.businessName ?? "MANHAR"
+  const brandDisplayName =
+    initialStatus.businessDisplayName ?? "MANHAR Shopping Mall"
+  const brandSubtitle = initialStatus.businessSubtitle ?? "Shopping Mall"
   const [statusData, setStatusData] = React.useState(initialStatus)
   const [accountInactive, setAccountInactive] = React.useState(
     Boolean(initialStatus.accountInactive)
@@ -60,12 +71,12 @@ export function CustomerPendingApprovalView({
     setIsRedirecting(true)
     vastraToast.success(
       "Registration Approved!",
-      "Your MANHAR Silver Membership is now active."
+      `Your ${brandName} Silver Membership is now active.`
     )
     await refreshSession().catch(() => {})
     router.replace(ROUTES.customer.home)
     router.refresh()
-  }, [refreshSession, router])
+  }, [brandName, refreshSession, router])
 
   const pollRegistrationStatus = React.useCallback(async () => {
     if (redirectedRef.current) return
@@ -152,8 +163,10 @@ export function CustomerPendingApprovalView({
     setIsLoggingOut(true)
     try {
       await logout().catch(() => {})
-      vastraToast.success("Signed out", "You have been logged out of MANHAR.")
-      router.replace(ROUTES.customer.login)
+      vastraToast.success("Signed out", `You have been logged out of ${brandName}.`)
+      router.replace(
+        brandCode === "ATTACH" ? "/login/attach" : ROUTES.customer.login
+      )
       router.refresh()
     } finally {
       setIsLoggingOut(false)
@@ -162,17 +175,22 @@ export function CustomerPendingApprovalView({
 
   return (
     <div className="flex flex-1 flex-col bg-[#F8F5EC]">
-      {/* Header matching MANHAR Shopping Mall branding */}
+      {/* Header matching business branding */}
       <div className="bg-[#063D2E] px-5 pt-7 pb-11 text-[#F8F5EC]">
         <div className="flex items-center justify-between gap-3">
-          <VastraLogo variant="light" size="sm" />
+          <VastraLogo
+            variant="light"
+            size="sm"
+            brandName={brandName}
+            brandSubtitle={brandSubtitle}
+          />
           <button
             type="button"
             data-testid="pending-approval-logout-btn"
             disabled={isLoggingOut}
             onClick={() => void handleSignOut()}
             className="inline-flex min-h-[38px] shrink-0 cursor-pointer items-center gap-1.5 rounded-xl border border-[#D9AD52]/55 bg-[#022B20] px-3 py-1.5 text-xs font-semibold text-[#F8F5EC] shadow-xs transition-colors hover:border-[#D9AD52] hover:bg-[#0B4F3C] active:scale-95 disabled:opacity-60"
-            aria-label="Log out of your MANHAR account"
+            aria-label={`Log out of your ${brandName} account`}
           >
             {isLoggingOut ? (
               <Loader2 className="size-3.5 animate-spin text-[#D9AD52]" />
@@ -264,8 +282,8 @@ export function CustomerPendingApprovalView({
                 data-testid="account-inactive-message"
                 className="font-medium text-[#063D2E]"
               >
-                Your account is no longer active. Please contact MANHAR Shopping
-                Mall for assistance.
+                Your account is no longer active. Please contact{" "}
+                {brandDisplayName} for assistance.
               </p>
               <p className="text-xs text-muted-foreground">
                 Your session has been ended. Tap Logout below to return to the
@@ -287,11 +305,15 @@ export function CustomerPendingApprovalView({
           ) : isRejected ? (
             <div className="space-y-3 text-center text-sm leading-relaxed text-[#1F2421]">
               <p className="font-medium text-[#063D2E]">
-                Welcome to MANHAR Shopping Mall.
+                Welcome to {brandDisplayName}
+                {initialStatus.locationShortName
+                  ? ` (${initialStatus.locationShortName})`
+                  : ""}
+                .
               </p>
               <p className="text-muted-foreground">
                 Your registration request could not be approved by our store
-                administrator. Access to your MANHAR customer account and
+                administrator. Access to your {brandName} customer account and
                 loyalty card remains disabled.
               </p>
               {statusData.rejectionReason && (
@@ -304,16 +326,20 @@ export function CustomerPendingApprovalView({
           ) : isApproved ? (
             <div className="space-y-2 text-center text-sm leading-relaxed text-[#1F2421]">
               <p className="font-medium text-[#063D2E]">
-                Your MANHAR customer account is now active!
+                Your {brandName} customer account is now active!
               </p>
               <p className="text-xs text-muted-foreground">
-                Redirecting you automatically to your MANHAR home screen…
+                Redirecting you automatically to your {brandName} home screen…
               </p>
             </div>
           ) : (
             <div className="space-y-2.5 text-center text-sm leading-relaxed text-[#1F2421]">
               <p className="font-medium text-[#063D2E]">
-                Welcome to MANHAR Shopping Mall.
+                Welcome to {brandDisplayName}
+                {initialStatus.locationShortName
+                  ? ` (${initialStatus.locationShortName})`
+                  : ""}
+                .
               </p>
               <p className="text-xs leading-relaxed text-muted-foreground">
                 Your registration has been successfully submitted and is
@@ -321,7 +347,7 @@ export function CustomerPendingApprovalView({
               </p>
               <p className="text-xs leading-relaxed text-muted-foreground">
                 Once your registration is approved, you will automatically
-                receive access to your MANHAR customer account.
+                receive access to your {brandName} customer account.
               </p>
             </div>
           )}

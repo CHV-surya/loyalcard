@@ -1,6 +1,6 @@
-import type { CustomerUser, StoreRole, StoreUser } from "@/types/auth"
+import type { CustomerUser, StoreUser } from "@/types/auth"
 
-export const MOCK_STORE_USERS: Record<StoreRole, StoreUser> = {
+export const MOCK_STORE_USERS: Record<"admin" | "staff", StoreUser> = {
   admin: {
     id: "usr-admin-01",
     name: "Meera Deshmukh",

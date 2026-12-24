@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server"
-import { asc, desc, eq } from "drizzle-orm"
+import { and, asc, desc, eq } from "drizzle-orm"
 import { getDb } from "@/db"
 import { homeContentItems } from "@/db/schema"
 import { requireApiRoles } from "@/lib/server-auth"
@@ -18,7 +18,12 @@ export async function GET(request: Request) {
     const rows = await db
       .select()
       .from(homeContentItems)
-      .where(eq(homeContentItems.isActive, true))
+      .where(
+        and(
+          eq(homeContentItems.businessId, guard.context.business.id),
+          eq(homeContentItems.isActive, true)
+        )
+      )
       .orderBy(asc(homeContentItems.sortOrder), desc(homeContentItems.createdAt))
 
     const activeNow = rows.filter((item) => {

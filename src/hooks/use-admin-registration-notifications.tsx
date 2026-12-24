@@ -2,6 +2,7 @@
 
 import * as React from "react"
 import { useStoreAuth } from "@/hooks/use-auth"
+import { appendAdminLocationQuery } from "@/hooks/use-admin-location-filter"
 import type {
   AdminRegistrationsPayload,
   CustomerRegistrationRequestDto,
@@ -63,15 +64,26 @@ export function AdminRegistrationNotificationsProvider({
 }: {
   children: React.ReactNode
 }) {
-  const { user, isAuthenticated } = useStoreAuth()
+  const { user, business, isAuthenticated } = useStoreAuth()
   const isAdmin = isAuthenticated && user.role === "admin"
+  const activeBusinessId = business.id
 
-  const [pendingRegistrations, setPendingRegistrations] = React.useState<
-    CustomerRegistrationRequestDto[]
-  >([])
-  const [activePopups, setActivePopups] = React.useState<
-    CustomerRegistrationRequestDto[]
-  >([])
+  const [pendingState, setPendingState] = React.useState<{
+    businessId: string
+    items: CustomerRegistrationRequestDto[]
+  }>({ businessId: activeBusinessId, items: [] })
+  const [popupsState, setPopupsState] = React.useState<{
+    businessId: string
+    items: CustomerRegistrationRequestDto[]
+  }>({ businessId: activeBusinessId, items: [] })
+  const pendingRegistrations = React.useMemo(
+    () => (pendingState.businessId === activeBusinessId ? pendingState.items : []),
+    [pendingState, activeBusinessId]
+  )
+  const activePopups = React.useMemo(
+    () => (popupsState.businessId === activeBusinessId ? popupsState.items : []),
+    [popupsState, activeBusinessId]
+  )
   const [readIds, setReadIds] = React.useState<Set<string>>(() =>
     readStoredIdSet(READ_IDS_STORAGE_KEY)
   )
@@ -81,11 +93,15 @@ export function AdminRegistrationNotificationsProvider({
 
   const syncRegistrations = React.useCallback(async () => {
     if (!isAdmin) return
+    const targetBizId = activeBusinessId
     try {
-      const res = await fetch("/api/admin/registrations", {
-        credentials: "include",
-        cache: "no-store",
-      })
+      const res = await fetch(
+        appendAdminLocationQuery("/api/admin/registrations"),
+        {
+          credentials: "include",
+          cache: "no-store",
+        }
+      )
       if (!res.ok) return
       const data = (await res.json().catch(() => null)) as
         | AdminRegistrationsPayload
@@ -93,7 +109,7 @@ export function AdminRegistrationNotificationsProvider({
       const pending = (data?.requests ?? []).filter(
         (r) => r.approvalStatus === "PENDING_APPROVAL"
       )
-      setPendingRegistrations(pending)
+      setPendingState({ businessId: targetBizId, items: pending })
 
       const pendingIdSet = new Set(pending.map((r) => r.id))
       const unseenNew = pending.filter(
@@ -105,30 +121,37 @@ export function AdminRegistrationNotificationsProvider({
           seenPopupIdsRef.current.add(req.id)
         }
         writeStoredIdSet(SEEN_POPUP_STORAGE_KEY, seenPopupIdsRef.current)
-        setActivePopups((prev) => {
+        setPopupsState((prev) => {
+          const base = prev.businessId === targetBizId ? prev.items : []
           const existingMap = new Map(
-            prev
+            base
               .filter((item) => pendingIdSet.has(item.id))
               .map((item) => [item.id, item])
           )
           for (const req of unseenNew) {
             existingMap.set(req.id, req)
           }
-          return Array.from(existingMap.values()).sort(
-            (a, b) =>
-              new Date(b.registrationRequestedAt).getTime() -
-              new Date(a.registrationRequestedAt).getTime()
-          )
+          return {
+            businessId: targetBizId,
+            items: Array.from(existingMap.values()).sort(
+              (a, b) =>
+                new Date(b.registrationRequestedAt).getTime() -
+                new Date(a.registrationRequestedAt).getTime()
+            ),
+          }
         })
       } else {
-        setActivePopups((prev) =>
-          prev.filter((item) => pendingIdSet.has(item.id))
-        )
+        setPopupsState((prev) => ({
+          businessId: targetBizId,
+          items: (prev.businessId === targetBizId ? prev.items : []).filter(
+            (item) => pendingIdSet.has(item.id)
+          ),
+        }))
       }
     } catch {
       // ignore transient errors
     }
-  }, [isAdmin])
+  }, [isAdmin, activeBusinessId])
 
   React.useEffect(() => {
     if (!isAdmin) return
@@ -168,13 +191,19 @@ export function AdminRegistrationNotificationsProvider({
   const dismissPopup = React.useCallback((customerId: string) => {
     seenPopupIdsRef.current.add(customerId)
     writeStoredIdSet(SEEN_POPUP_STORAGE_KEY, seenPopupIdsRef.current)
-    setActivePopups((prev) => prev.filter((item) => item.id !== customerId))
+    setPopupsState((prev) => ({
+      ...prev,
+      items: prev.items.filter((item) => item.id !== customerId),
+    }))
   }, [])
 
   const markAsRead = React.useCallback((customerId: string) => {
     seenPopupIdsRef.current.add(customerId)
     writeStoredIdSet(SEEN_POPUP_STORAGE_KEY, seenPopupIdsRef.current)
-    setActivePopups((prev) => prev.filter((item) => item.id !== customerId))
+    setPopupsState((prev) => ({
+      ...prev,
+      items: prev.items.filter((item) => item.id !== customerId),
+    }))
     setReadIds((prev) => {
       const next = new Set(prev)
       next.add(customerId)
@@ -184,7 +213,7 @@ export function AdminRegistrationNotificationsProvider({
   }, [])
 
   const markAllAsRead = React.useCallback(() => {
-    setActivePopups([])
+    setPopupsState((prev) => ({ ...prev, items: [] }))
     setReadIds((prev) => {
       const next = new Set(prev)
       for (const req of pendingRegistrations) {

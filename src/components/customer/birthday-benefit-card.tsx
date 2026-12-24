@@ -6,6 +6,7 @@ import { Cake, CheckCircle2, ChevronRight, Sparkles } from "lucide-react"
 import { SurfaceCard } from "@/components/shared/surface-card"
 import { StatusBadge } from "@/components/shared/status-badge"
 import { ROUTES } from "@/constants/routes"
+import { useCustomerAuth } from "@/hooks/use-customer-auth"
 import { formatCurrencyInr } from "@/lib/customer-utils"
 import type { BirthdayBenefitEligibility } from "@/lib/manhar-benefits"
 
@@ -18,6 +19,7 @@ export function BirthdayBenefitCard({
   benefit,
   compact = false,
 }: BirthdayBenefitCardProps) {
+  const { business } = useCustomerAuth()
   if (!benefit.hasTierBenefit) {
     if (compact) return null
     return (
@@ -130,7 +132,7 @@ export function BirthdayBenefitCard({
 
           {benefit.isEligibleNow && (
             <p className="pt-0.5 text-[11px] font-medium text-[#D9AD52]">
-              Show your MANHAR QR pass at billing before {benefit.windowEndIso}{" "}
+              Show your {business.name} QR pass at billing before {benefit.windowEndIso}{" "}
               to apply your {formatCurrencyInr(benefit.benefitCapInr)}{" "}
               {benefit.benefitMode === "discount" ? "discount" : "bill credit"}.
             </p>

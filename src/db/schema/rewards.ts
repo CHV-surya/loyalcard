@@ -14,7 +14,9 @@ import {
   uuid,
   varchar,
 } from "drizzle-orm/pg-core"
+import { MANHAR_BUSINESS_ID } from "@/constants/businesses"
 import { users } from "./auth"
+import { businesses, businessLocations } from "./businesses"
 import { customerProfiles, loyaltyMemberships } from "./customers"
 import {
   rewardAvailabilityEnum,
@@ -31,6 +33,10 @@ export const rewardDefinitions = pgTable(
   "reward_definitions",
   {
     id: uuid("id").defaultRandom().primaryKey(),
+    businessId: uuid("business_id")
+      .notNull()
+      .default(MANHAR_BUSINESS_ID)
+      .references(() => businesses.id, { onDelete: "restrict" }),
     slug: varchar("slug", { length: 80 }).notNull(),
     name: varchar("name", { length: 120 }).notNull(),
     subtitle: varchar("subtitle", { length: 180 }).notNull(),
@@ -62,7 +68,11 @@ export const rewardDefinitions = pgTable(
       .notNull(),
   },
   (table) => [
-    uniqueIndex("reward_definitions_slug_uidx").on(table.slug),
+    uniqueIndex("reward_definitions_business_slug_uidx").on(
+      table.businessId,
+      table.slug
+    ),
+    index("reward_definitions_business_id_idx").on(table.businessId),
     index("reward_definitions_status_idx").on(table.status),
     index("reward_definitions_required_stamps_idx").on(table.requiredStamps),
     check("reward_definitions_stamps_positive", sql`${table.requiredStamps} > 0`),
@@ -81,6 +91,13 @@ export const rewardVouchers = pgTable(
   "reward_vouchers",
   {
     id: uuid("id").defaultRandom().primaryKey(),
+    businessId: uuid("business_id")
+      .notNull()
+      .default(MANHAR_BUSINESS_ID)
+      .references(() => businesses.id, { onDelete: "restrict" }),
+    locationId: uuid("location_id").references(() => businessLocations.id, {
+      onDelete: "restrict",
+    }),
     voucherCode: varchar("voucher_code", { length: 48 }).notNull(),
     rewardId: uuid("reward_id")
       .notNull()
@@ -132,6 +149,10 @@ export const rewardVouchers = pgTable(
       table.customerId,
       table.status
     ),
+    index("reward_vouchers_business_location_idx").on(
+      table.businessId,
+      table.locationId
+    ),
     index("reward_vouchers_expiry_date_idx").on(table.expiryDate),
     check(
       "reward_vouchers_expiry_after_issue",
@@ -149,6 +170,13 @@ export const rewardRedemptions = pgTable(
   "reward_redemptions",
   {
     id: uuid("id").defaultRandom().primaryKey(),
+    businessId: uuid("business_id")
+      .notNull()
+      .default(MANHAR_BUSINESS_ID)
+      .references(() => businesses.id, { onDelete: "restrict" }),
+    locationId: uuid("location_id").references(() => businessLocations.id, {
+      onDelete: "restrict",
+    }),
     redemptionCode: varchar("redemption_code", { length: 32 }).notNull(), // e.g. RDM-2026-3003
     voucherId: uuid("voucher_id").references(() => rewardVouchers.id, {
       onDelete: "set null",
@@ -209,6 +237,10 @@ export const rewardRedemptions = pgTable(
       table.redeemedAt
     ),
     index("reward_redemptions_reward_id_idx").on(table.rewardId),
+    index("reward_redemptions_business_location_idx").on(
+      table.businessId,
+      table.locationId
+    ),
     index("reward_redemptions_redeemed_at_idx").on(table.redeemedAt),
   ]
 )

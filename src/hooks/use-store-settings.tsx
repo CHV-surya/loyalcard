@@ -33,6 +33,7 @@ export function useStoreSettings() {
     try {
       const res = await fetch("/api/store/public-info", {
         cache: "no-store",
+        credentials: "include",
       })
       if (!res.ok) return
       const data = (await res.json().catch(() => null)) as {

@@ -87,7 +87,7 @@
   --chart-5: #B58A33;
   --radius: 0.75rem;
 
-  /* Store Admin Sidebar — Deep Forest Green */
+  /* Store Admin Sidebar — Deep Forest Green (MANHAR default) */
   --sidebar: #063D2E;
   --sidebar-foreground: #F8F5EC;
   --sidebar-primary: #D9AD52;
@@ -96,6 +96,156 @@
   --sidebar-accent-foreground: #F8F5EC;
   --sidebar-border: rgba(248, 245, 236, 0.12);
   --sidebar-ring: #D9AD52;
+}
+
+/* ============================================================================
+ * ATTACH Admin Dashboard Theme — Midnight Navy + Gold
+ * Strictly scoped to [data-admin-theme="attach"] so MANHAR keeps Forest Green.
+ * ============================================================================ */
+[data-admin-theme="attach"] {
+  --background: #F7F8FA;
+  --foreground: #202833;
+  --card: #FFFFFF;
+  --card-foreground: #202833;
+  --popover: #FFFFFF;
+  --popover-foreground: #202833;
+  --primary: #142B4A;
+  --primary-foreground: #FFFFFF;
+  --secondary: #EEF1F6;
+  --secondary-foreground: #142B4A;
+  --muted: #EEF1F6;
+  --muted-foreground: #687386;
+  --accent: #FBF4E4;
+  --accent-foreground: #0D1F36;
+  --border: #E4E8ED;
+  --input: #D8DFE8;
+  --ring: #142B4A;
+  --chart-1: #142B4A;
+  --chart-2: #D6B15E;
+  --chart-3: #0D1F36;
+  --chart-4: #4A6FA5;
+  --chart-5: #B8913D;
+
+  --sidebar: #0D1F36;
+  --sidebar-foreground: #F7F8FA;
+  --sidebar-primary: #D6B15E;
+  --sidebar-primary-foreground: #0D1F36;
+  --sidebar-accent: #142B4A;
+  --sidebar-accent-foreground: #FFFFFF;
+  --sidebar-border: rgba(255, 255, 255, 0.12);
+  --sidebar-ring: #D6B15E;
+}
+
+/* Scoped utility remaps for nested Admin views when ATTACH theme is active */
+[data-admin-theme="attach"] .bg-\[\#F8F5EC\],
+[data-admin-theme="attach"] .bg-\[\#FDFBF7\],
+[data-admin-theme="attach"] .bg-\[\#FAF8F2\] {
+  background-color: #F7F8FA;
+}
+
+[data-admin-theme="attach"] .bg-\[\#EFEADE\],
+[data-admin-theme="attach"] .bg-\[\#EDE8DC\] {
+  background-color: #EEF1F6;
+}
+
+[data-admin-theme="attach"] .bg-\[\#063D2E\] {
+  background-color: #142B4A;
+}
+
+[data-admin-theme="attach"] .bg-\[\#022B20\] {
+  background-color: #0D1F36;
+}
+
+[data-admin-theme="attach"] .bg-\[\#0B4F3C\] {
+  background-color: #1B3961;
+}
+
+[data-admin-theme="attach"] .bg-\[\#D9AD52\] {
+  background-color: #D6B15E;
+}
+
+[data-admin-theme="attach"] .bg-\[\#F3E8CE\] {
+  background-color: #FBF4E4;
+}
+
+[data-admin-theme="attach"] .bg-\[\#E7F3EE\] {
+  background-color: #E8EFF8;
+}
+
+[data-admin-theme="attach"] .text-\[\#063D2E\] {
+  color: #142B4A;
+}
+
+[data-admin-theme="attach"] .text-\[\#022B20\] {
+  color: #0D1F36;
+}
+
+[data-admin-theme="attach"] .text-\[\#1C2321\] {
+  color: #202833;
+}
+
+[data-admin-theme="attach"] .text-\[\#5B6662\],
+[data-admin-theme="attach"] .text-\[\#7A847F\] {
+  color: #687386;
+}
+
+[data-admin-theme="attach"] .text-\[\#D9AD52\] {
+  color: #D6B15E;
+}
+
+[data-admin-theme="attach"] .border-\[\#E5DFCF\],
+[data-admin-theme="attach"] .border-\[\#EFEADE\],
+[data-admin-theme="attach"] .border-\[\#DDD6C5\] {
+  border-color: #E4E8ED;
+}
+
+[data-admin-theme="attach"] .border-\[\#063D2E\] {
+  border-color: #142B4A;
+}
+
+[data-admin-theme="attach"] .border-\[\#022B20\] {
+  border-color: #0D1F36;
+}
+
+[data-admin-theme="attach"] .border-\[\#D9AD52\] {
+  border-color: #D6B15E;
+}
+
+[data-admin-theme="attach"] .divide-\[\#EFEADE\] > :not(:last-child) {
+  border-color: #E4E8ED;
+}
+
+[data-admin-theme="attach"] .hover\:bg-\[\#022B20\]:hover {
+  background-color: #0D1F36;
+}
+
+[data-admin-theme="attach"] .hover\:bg-\[\#0B4F3C\]:hover {
+  background-color: #1B3961;
+}
+
+[data-admin-theme="attach"] .hover\:bg-\[\#F8F5EC\]:hover,
+[data-admin-theme="attach"] .hover\:bg-\[\#FDFBF7\]:hover {
+  background-color: #EEF1F6;
+}
+
+[data-admin-theme="attach"] .hover\:text-\[\#063D2E\]:hover {
+  color: #142B4A;
+}
+
+[data-admin-theme="attach"] .focus\:border-\[\#063D2E\]:focus {
+  border-color: #142B4A;
+}
+
+[data-admin-theme="attach"] .shadow-vastra-sm {
+  box-shadow: 0 2px 8px -2px rgba(13, 31, 54, 0.06), 0 1px 3px 0 rgba(13, 31, 54, 0.04);
+}
+
+[data-admin-theme="attach"] .shadow-vastra {
+  box-shadow: 0 8px 24px -6px rgba(13, 31, 54, 0.09), 0 2px 6px -2px rgba(13, 31, 54, 0.05);
+}
+
+[data-admin-theme="attach"] .shadow-vastra-lg {
+  box-shadow: 0 18px 40px -12px rgba(13, 31, 54, 0.16), 0 4px 12px -4px rgba(13, 31, 54, 0.06);
 }
 
 @layer base {

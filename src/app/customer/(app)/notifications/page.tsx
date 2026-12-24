@@ -19,6 +19,7 @@ import { EmptyState } from "@/components/shared/empty-state"
 import { StatusBadge } from "@/components/shared/status-badge"
 import { VastraModal } from "@/components/shared/vastra-modal"
 import { PushPermissionBanner } from "@/components/customer/push-permission-banner"
+import { useCustomerAuth } from "@/hooks/use-customer-auth"
 import { useCustomerNotifications } from "@/hooks/use-customer-wallet"
 import { vastraToast } from "@/lib/toast"
 import type {
@@ -74,6 +75,7 @@ function isInstagramNotification(item: CustomerNotification): boolean {
 }
 
 export default function CustomerNotificationsPage() {
+  const { business } = useCustomerAuth()
   const {
     customerNotifications: notifications,
     unreadCount,
@@ -205,7 +207,7 @@ export default function CustomerNotificationsPage() {
           title="No notifications here"
           description={
             unreadOnly
-              ? "You've read all updates in this category. New MANHAR alerts will appear here."
+              ? `You've read all updates in this category. New ${business.name} alerts will appear here.`
               : "No announcements in this category right now."
           }
           action={

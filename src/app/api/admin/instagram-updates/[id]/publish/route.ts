@@ -30,9 +30,11 @@ export async function POST(
 
   try {
     const result = await instagramService.publishDraftUpdate({
+      businessId: guard.context.business.id,
       id,
       adminUserId: guard.context.user.id,
-      adminName: guard.context.user.name || "MANHAR Admin",
+      adminName:
+        guard.context.user.name || `${guard.context.business.name} Admin`,
     })
 
     return NextResponse.json(result)

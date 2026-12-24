@@ -13,6 +13,7 @@ import {
 } from "@/components/ui/dropdown-menu"
 import { VastraModal } from "@/components/shared/vastra-modal"
 import { DATE_RANGE_OPTIONS } from "@/data/mock-dashboard"
+import { useStoreAuth } from "@/hooks/use-auth"
 import { vastraToast } from "@/lib/toast"
 import type { CustomDateRange, DateRangePreset } from "@/types/dashboard"
 import { cn } from "@/lib/utils"
@@ -36,6 +37,7 @@ export function DashboardFilters({
   onApplyCustomRange,
   onRefresh,
 }: DashboardFiltersProps) {
+  const { business } = useStoreAuth()
   const [customModalOpen, setCustomModalOpen] = React.useState(false)
   const [draftFrom, setDraftFrom] = React.useState(customRange.from)
   const [draftTo, setDraftTo] = React.useState(customRange.to)
@@ -69,7 +71,7 @@ export function DashboardFilters({
     setCustomModalOpen(false)
     vastraToast.info(
       "Custom date range applied",
-      `Showing MANHAR metrics from ${draftFrom} to ${draftTo}.`
+      `Showing ${business.name} metrics from ${draftFrom} to ${draftTo}.`
     )
   }
 

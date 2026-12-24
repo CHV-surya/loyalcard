@@ -43,16 +43,19 @@ const updateStoreSettingsSchema = z.object({
 
 export async function GET(request: Request) {
   const guard = await requireApiRoles(
-    ["admin", "staff", "customer"],
+    ["admin", "manager", "staff", "customer"],
     request.headers
   )
   if (!guard.ok) return guard.response
 
   try {
-    const settings = await storeSettingsService.getStoreSettings()
+    const settings = await storeSettingsService.getStoreSettings(
+      undefined,
+      guard.context.business.id
+    )
 
     return NextResponse.json(
-      { settings },
+      { settings, business: guard.context.business },
       {
         headers: {
           "Cache-Control": "no-store, max-age=0",
@@ -106,7 +109,8 @@ export async function PATCH(request: Request) {
       ...(phonepeQrImageUrl !== undefined
         ? { phonepeQrImageUrl: phonepeQrImageUrl || null }
         : {}),
-      storeKey: "vastra_flagship",
+      businessId: guard.context.business.id,
+      storeKey: guard.context.business.storeKey,
       updatedByUserId: guard.context.user.id,
     })
 

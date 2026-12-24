@@ -50,10 +50,12 @@ export async function PATCH(
 
     const newTierCode = tierLabelToCode(parsed.data.tier)
     const result = await membershipService.assignCustomerTier({
+      businessId: guard.context.business.id,
       customerId: id,
       newTier: newTierCode,
       assignedByUserId: guard.context.user.id,
-      assignedByName: guard.context.user.name || "MANHAR Admin",
+      assignedByName:
+        guard.context.user.name || `${guard.context.business.name} Admin`,
       notes: parsed.data.notes,
     })
 

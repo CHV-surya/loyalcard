@@ -11,7 +11,9 @@ import {
   uuid,
   varchar,
 } from "drizzle-orm/pg-core"
+import { MANHAR_BUSINESS_ID } from "@/constants/businesses"
 import { users } from "./auth"
+import { businesses, businessLocations } from "./businesses"
 import { customerProfiles, loyaltyMemberships } from "./customers"
 import { staffRoleCodeEnum } from "./enums"
 import { rewardRedemptions, rewardVouchers } from "./rewards"
@@ -26,6 +28,13 @@ export const storeBills = pgTable(
   "store_bills",
   {
     id: uuid("id").defaultRandom().primaryKey(),
+    businessId: uuid("business_id")
+      .notNull()
+      .default(MANHAR_BUSINESS_ID)
+      .references(() => businesses.id, { onDelete: "restrict" }),
+    locationId: uuid("location_id").references(() => businessLocations.id, {
+      onDelete: "restrict",
+    }),
     billCode: varchar("bill_code", { length: 32 }).notNull(), // e.g. BILL-2026-4812
     manualBillNumber: varchar("manual_bill_number", { length: 64 }),
     manualBillNumberNormalized: varchar("manual_bill_number_normalized", {
@@ -171,10 +180,15 @@ export const storeBills = pgTable(
   },
   (table) => [
     uniqueIndex("store_bills_code_uidx").on(table.billCode),
-    uniqueIndex("store_bills_manual_bill_num_norm_uidx").on(
+    uniqueIndex("store_bills_business_manual_bill_num_norm_uidx").on(
+      table.businessId,
       table.manualBillNumberNormalized
     ),
     uniqueIndex("store_bills_idempotency_uidx").on(table.idempotencyKey),
+    index("store_bills_business_location_idx").on(
+      table.businessId,
+      table.locationId
+    ),
     index("store_bills_customer_billed_idx").on(
       table.customerId,
       table.billedAt
@@ -199,6 +213,13 @@ export const birthdayBenefitRedemptions = pgTable(
   "birthday_benefit_redemptions",
   {
     id: uuid("id").defaultRandom().primaryKey(),
+    businessId: uuid("business_id")
+      .notNull()
+      .default(MANHAR_BUSINESS_ID)
+      .references(() => businesses.id, { onDelete: "restrict" }),
+    locationId: uuid("location_id").references(() => businessLocations.id, {
+      onDelete: "restrict",
+    }),
     customerId: uuid("customer_id")
       .notNull()
       .references(() => customerProfiles.id, { onDelete: "cascade" }),
@@ -239,6 +260,10 @@ export const birthdayBenefitRedemptions = pgTable(
     uniqueIndex("birthday_benefit_redemptions_customer_year_uidx").on(
       table.customerId,
       table.birthdayYear
+    ),
+    index("birthday_benefit_redemptions_business_location_idx").on(
+      table.businessId,
+      table.locationId
     ),
     index("birthday_benefit_redemptions_bill_idx").on(table.billId),
     check(

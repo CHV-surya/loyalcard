@@ -13,6 +13,7 @@ import {
   type CustomerLoginValues,
 } from "@/lib/validations/auth"
 import { useCustomerAuth } from "@/hooks/use-customer-auth"
+import type { BusinessCode } from "@/constants/businesses"
 import { ROUTES } from "@/constants/routes"
 import { vastraToast } from "@/lib/toast"
 
@@ -31,10 +32,26 @@ function resolveSafeCustomerNextPath(): string {
   return ROUTES.customer.home
 }
 
-export function CustomerLoginForm() {
+interface CustomerLoginFormProps {
+  businessCode?: BusinessCode
+  locationCode?: string
+  brandDisplayName?: string
+  onSwitchToSignup?: () => void
+}
+
+export function CustomerLoginForm({
+  businessCode = "MANHAR",
+  locationCode,
+  brandDisplayName,
+  onSwitchToSignup,
+}: CustomerLoginFormProps = {}) {
   const router = useRouter()
   const { login, isLoading } = useCustomerAuth()
   const [authError, setAuthError] = React.useState<string | null>(null)
+  const displayBrand =
+    brandDisplayName ??
+    (businessCode === "ATTACH" ? "ATTACH" : "MANHAR Shopping Mall")
+  const shortBrand = businessCode === "ATTACH" ? "ATTACH" : "MANHAR"
 
   const {
     register,
@@ -50,8 +67,17 @@ export function CustomerLoginForm() {
 
   const onSubmit = async (values: CustomerLoginValues) => {
     setAuthError(null)
+    if (businessCode === "ATTACH" && !locationCode) {
+      const msg = "Please select your ATTACH location (Vizag or Bobbili) first."
+      setAuthError(msg)
+      vastraToast.error("Select location", msg)
+      return
+    }
     try {
-      const customer = await login(values.identifier, values.password)
+      const customer = await login(values.identifier, values.password, {
+        businessCode,
+        locationCode,
+      })
       if (customer.approvalStatus && customer.approvalStatus !== "APPROVED") {
         vastraToast.info(
           customer.approvalStatus === "REJECTED"
@@ -59,7 +85,7 @@ export function CustomerLoginForm() {
             : "Pending Admin Approval",
           customer.approvalStatus === "REJECTED"
             ? "Please check your registration status details."
-            : "Your registration is waiting for MANHAR Admin approval."
+            : `Your registration is waiting for ${shortBrand} Admin approval.`
         )
         router.push(ROUTES.customer.pendingApproval)
         router.refresh()
@@ -67,7 +93,7 @@ export function CustomerLoginForm() {
       }
       vastraToast.success(
         `Welcome back, ${customer.name}`,
-        "Your MANHAR loyalty card is ready."
+        `Your ${shortBrand} loyalty card is ready.`
       )
       router.push(resolveSafeCustomerNextPath())
       router.refresh()
@@ -133,13 +159,23 @@ export function CustomerLoginForm() {
       </div>
 
       <p className="pt-2 text-center text-xs text-[#5B6662]">
-        New to MANHAR Shopping Mall?{" "}
-        <Link
-          href={ROUTES.customer.signup}
-          className="font-semibold text-[#063D2E] underline-offset-4 hover:underline"
-        >
-          Create an account
-        </Link>
+        New to {displayBrand}?{" "}
+        {onSwitchToSignup ? (
+          <button
+            type="button"
+            onClick={onSwitchToSignup}
+            className="cursor-pointer font-semibold text-[#063D2E] underline-offset-4 hover:underline"
+          >
+            Create an account
+          </button>
+        ) : (
+          <Link
+            href={ROUTES.customer.signup}
+            className="font-semibold text-[#063D2E] underline-offset-4 hover:underline"
+          >
+            Create an account
+          </Link>
+        )}
       </p>
     </form>
   )

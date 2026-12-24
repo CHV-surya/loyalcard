@@ -90,7 +90,7 @@ export function LoyaltyStatisticsCard({
           value={`${stats.rewardsAvailable} Active`}
           helper={`Across ${stats.activeRewardTiers} boutique privilege tiers`}
           progress={Math.round((stats.activeRewardTiers / 6) * 100)}
-          barColor="bg-[#063D2E]/80"
+          barColor="bg-primary/80"
         />
 
         <LoyaltyStatProgressRow

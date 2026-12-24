@@ -66,17 +66,20 @@ export async function GET(request: Request) {
 
   try {
     const db = getDb()
+    const businessId = guard.context.business.id
     const [campaignRows, settingsRow, grantRows, notifRows] = await Promise.all([
       db.query.campaigns.findMany({
+        where: eq(campaigns.businessId, businessId),
         with: { audiences: true },
         orderBy: [desc(campaigns.createdAt)],
       }),
       db
         .select()
         .from(storeSettings)
-        .where(eq(storeSettings.storeKey, "vastra_flagship"))
+        .where(eq(storeSettings.businessId, businessId))
         .limit(1),
       db.query.birthdayRewardGrants.findMany({
+        where: eq(birthdayRewardGrants.businessId, businessId),
         with: {
           customer: true,
           membership: true,
@@ -86,6 +89,7 @@ export async function GET(request: Request) {
       db
         .select()
         .from(customerNotifications)
+        .where(eq(customerNotifications.businessId, businessId))
         .orderBy(desc(customerNotifications.createdAt))
         .limit(300),
     ])
@@ -151,6 +155,7 @@ export async function POST(request: Request) {
     const [created] = await db
       .insert(campaigns)
       .values({
+        businessId: guard.context.business.id,
         name: input.name,
         title: input.title,
         message: input.message,

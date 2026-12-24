@@ -3,9 +3,10 @@
 import * as React from "react"
 import Link from "next/link"
 import { usePathname, useRouter } from "next/navigation"
-import { ArrowLeft, Bell } from "lucide-react"
+import { ArrowLeft, Bell, MapPin } from "lucide-react"
 import { VastraLogo } from "@/components/shared/vastra-logo"
 import { ROUTES } from "@/constants/routes"
+import { useCustomerAuth } from "@/hooks/use-customer-auth"
 import { useCustomerNotifications } from "@/hooks/use-customer-wallet"
 
 const PAGE_TITLES: Record<string, string> = {
@@ -20,6 +21,7 @@ const PAGE_TITLES: Record<string, string> = {
 export function CustomerTopBar() {
   const pathname = usePathname()
   const router = useRouter()
+  const { customer, business } = useCustomerAuth()
   const { unreadCount } = useCustomerNotifications()
   const title = PAGE_TITLES[pathname] ?? ""
   const isNotifications = pathname === ROUTES.customer.notifications
@@ -42,14 +44,42 @@ export function CustomerTopBar() {
         </div>
       ) : title ? (
         <div className="flex items-center gap-2.5">
-          <VastraLogo variant="dark" size="sm" iconOnly />
-          <span className="font-serif text-lg font-semibold text-[#1C2321]">
-            {title}
-          </span>
+          <VastraLogo
+            variant="dark"
+            size="sm"
+            iconOnly
+            brandName={business.name}
+            brandSubtitle={business.subtitle}
+          />
+          <div className="flex items-center gap-2">
+            <span className="font-serif text-lg font-semibold text-[#1C2321]">
+              {title}
+            </span>
+            {customer.locationShortName && (
+              <span className="inline-flex items-center gap-1 rounded-full border border-[#D9AD52]/45 bg-[#F3E8CE]/80 px-2 py-0.5 text-[10px] font-semibold text-[#022B20]">
+                <MapPin className="size-2.5 text-[#063D2E]" />
+                {customer.locationShortName}
+              </span>
+            )}
+          </div>
         </div>
       ) : (
-        <Link href={ROUTES.customer.home} className="focus:outline-none">
-          <VastraLogo variant="dark" size="sm" />
+        <Link
+          href={ROUTES.customer.home}
+          className="flex items-center gap-2 focus:outline-none"
+        >
+          <VastraLogo
+            variant="dark"
+            size="sm"
+            brandName={business.name}
+            brandSubtitle={business.subtitle}
+          />
+          {customer.locationShortName && (
+            <span className="inline-flex items-center gap-1 rounded-full border border-[#D9AD52]/45 bg-[#F3E8CE]/80 px-2 py-0.5 text-[10px] font-semibold text-[#022B20]">
+              <MapPin className="size-2.5 text-[#063D2E]" />
+              {customer.locationShortName}
+            </span>
+          )}
         </Link>
       )}
 

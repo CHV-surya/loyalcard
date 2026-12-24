@@ -2,6 +2,7 @@
 
 import * as React from "react"
 import { useStoreAuth } from "@/hooks/use-auth"
+import { appendAdminLocationQuery } from "@/hooks/use-admin-location-filter"
 import type { MembershipUpgradeRequestDto } from "@/types/upgrade"
 
 const UPGRADES_SYNC_EVENT = "manhar:admin-upgrades-refresh"
@@ -61,15 +62,26 @@ export function AdminUpgradeNotificationsProvider({
 }: {
   children: React.ReactNode
 }) {
-  const { user, isAuthenticated } = useStoreAuth()
+  const { user, business, isAuthenticated } = useStoreAuth()
   const isAdmin = isAuthenticated && user.role === "admin"
+  const activeBusinessId = business.id
 
-  const [pendingRequests, setPendingRequests] = React.useState<
-    MembershipUpgradeRequestDto[]
-  >([])
-  const [activePopups, setActivePopups] = React.useState<
-    MembershipUpgradeRequestDto[]
-  >([])
+  const [pendingState, setPendingState] = React.useState<{
+    businessId: string
+    items: MembershipUpgradeRequestDto[]
+  }>({ businessId: activeBusinessId, items: [] })
+  const [popupsState, setPopupsState] = React.useState<{
+    businessId: string
+    items: MembershipUpgradeRequestDto[]
+  }>({ businessId: activeBusinessId, items: [] })
+  const pendingRequests = React.useMemo(
+    () => (pendingState.businessId === activeBusinessId ? pendingState.items : []),
+    [pendingState, activeBusinessId]
+  )
+  const activePopups = React.useMemo(
+    () => (popupsState.businessId === activeBusinessId ? popupsState.items : []),
+    [popupsState, activeBusinessId]
+  )
   const [readIds, setReadIds] = React.useState<Set<string>>(() =>
     readStoredIdSet(READ_IDS_STORAGE_KEY)
   )
@@ -79,8 +91,9 @@ export function AdminUpgradeNotificationsProvider({
 
   const syncUpgrades = React.useCallback(async () => {
     if (!isAdmin) return
+    const targetBizId = activeBusinessId
     try {
-      const res = await fetch("/api/admin/upgrades", {
+      const res = await fetch(appendAdminLocationQuery("/api/admin/upgrades"), {
         credentials: "include",
         cache: "no-store",
       })
@@ -90,7 +103,7 @@ export function AdminUpgradeNotificationsProvider({
       } | null
       const all = data?.requests ?? []
       const pending = all.filter((r) => r.status === "pending")
-      setPendingRequests(pending)
+      setPendingState({ businessId: targetBizId, items: pending })
 
       const pendingIdSet = new Set(pending.map((r) => r.id))
 
@@ -104,30 +117,37 @@ export function AdminUpgradeNotificationsProvider({
           seenPopupIdsRef.current.add(req.id)
         }
         writeStoredIdSet(SEEN_POPUP_STORAGE_KEY, seenPopupIdsRef.current)
-        setActivePopups((prev) => {
+        setPopupsState((prev) => {
+          const base = prev.businessId === targetBizId ? prev.items : []
           const existingMap = new Map(
-            prev
+            base
               .filter((item) => pendingIdSet.has(item.id))
               .map((item) => [item.id, item])
           )
           for (const req of unseenNew) {
             existingMap.set(req.id, req)
           }
-          return Array.from(existingMap.values()).sort(
-            (a, b) =>
-              new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime()
-          )
+          return {
+            businessId: targetBizId,
+            items: Array.from(existingMap.values()).sort(
+              (a, b) =>
+                new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime()
+            ),
+          }
         })
       } else {
         // Remove popups for requests that were approved/rejected
-        setActivePopups((prev) =>
-          prev.filter((item) => pendingIdSet.has(item.id))
-        )
+        setPopupsState((prev) => ({
+          businessId: targetBizId,
+          items: (prev.businessId === targetBizId ? prev.items : []).filter(
+            (item) => pendingIdSet.has(item.id)
+          ),
+        }))
       }
     } catch {
       // keep previous state on transient network errors
     }
-  }, [isAdmin])
+  }, [isAdmin, activeBusinessId])
 
   React.useEffect(() => {
     if (!isAdmin) return
@@ -167,13 +187,19 @@ export function AdminUpgradeNotificationsProvider({
   const dismissPopup = React.useCallback((requestId: string) => {
     seenPopupIdsRef.current.add(requestId)
     writeStoredIdSet(SEEN_POPUP_STORAGE_KEY, seenPopupIdsRef.current)
-    setActivePopups((prev) => prev.filter((item) => item.id !== requestId))
+    setPopupsState((prev) => ({
+      ...prev,
+      items: prev.items.filter((item) => item.id !== requestId),
+    }))
   }, [])
 
   const markAsRead = React.useCallback((requestId: string) => {
     seenPopupIdsRef.current.add(requestId)
     writeStoredIdSet(SEEN_POPUP_STORAGE_KEY, seenPopupIdsRef.current)
-    setActivePopups((prev) => prev.filter((item) => item.id !== requestId))
+    setPopupsState((prev) => ({
+      ...prev,
+      items: prev.items.filter((item) => item.id !== requestId),
+    }))
     setReadIds((prev) => {
       const next = new Set(prev)
       next.add(requestId)
@@ -183,7 +209,7 @@ export function AdminUpgradeNotificationsProvider({
   }, [])
 
   const markAllAsRead = React.useCallback(() => {
-    setActivePopups([])
+    setPopupsState((prev) => ({ ...prev, items: [] }))
     setReadIds((prev) => {
       const next = new Set(prev)
       for (const req of pendingRequests) {

@@ -4,11 +4,21 @@ import * as React from "react"
 import { authClient } from "@/lib/auth-client"
 import { isCustomerRole } from "@/lib/rbac"
 import { formatIsoDate, getCustomerInitials } from "@/lib/customer-utils"
+import {
+  BUSINESS_PRESETS,
+  type BusinessCode,
+  type BusinessIdentity,
+} from "@/constants/businesses"
 import type { CustomerUser } from "@/types/auth"
 import type { Customer } from "@/types/customer"
 
 interface ServerCustomerProfile {
   id: string
+  businessId?: string
+  locationId?: string | null
+  locationCode?: string | null
+  locationName?: string | null
+  locationShortName?: string | null
   fullName: string
   phone: string
   email: string
@@ -30,6 +40,7 @@ interface ServerCustomerProfile {
 
 interface SessionProfileResponse {
   authenticated: boolean
+  business?: BusinessIdentity
   user?: {
     id: string
     email: string
@@ -68,8 +79,10 @@ const UNAUTHENTICATED_CUSTOMER: CustomerUser = {
 }
 
 function mapServerProfileToCustomerUser(
-  profile: ServerCustomerProfile
+  profile: ServerCustomerProfile,
+  business?: BusinessIdentity | null
 ): CustomerUser {
+  const biz = business ?? BUSINESS_PRESETS.MANHAR
   return {
     id: profile.id,
     memberCode: profile.membershipCode ?? "VST-PENDING",
@@ -84,6 +97,14 @@ function mapServerProfileToCustomerUser(
     approvalStatus: profile.approvalStatus,
     rejectionReason: profile.rejectionReason ?? null,
     membershipActivated: profile.membershipActivated,
+    businessCode: biz.code,
+    businessName: biz.name,
+    businessDisplayName: biz.displayName,
+    businessSubtitle: biz.subtitle,
+    locationId: profile.locationId ?? null,
+    locationCode: profile.locationCode ?? null,
+    locationName: profile.locationName ?? null,
+    locationShortName: profile.locationShortName ?? null,
   }
 }
 
@@ -125,16 +146,23 @@ export interface ProfileUpdatePayload {
 
 interface CustomerAuthContextValue {
   customer: CustomerUser
+  business: BusinessIdentity
   customerRecord: Customer | undefined
   isAuthenticated: boolean
   isLoading: boolean
-  login: (identifier: string, password: string) => Promise<CustomerUser>
+  login: (
+    identifier: string,
+    password: string,
+    options?: { businessCode?: BusinessCode; locationCode?: string }
+  ) => Promise<CustomerUser>
   signup: (params: {
     name: string
     email?: string
     phone: string
     birthday?: string
     password: string
+    businessCode?: BusinessCode
+    locationCode?: string
   }) => Promise<CustomerUser>
   updateProfile: (
     payload: ProfileUpdatePayload
@@ -160,6 +188,8 @@ export function CustomerAuthProvider({
 
   const [serverProfile, setServerProfile] =
     React.useState<ServerCustomerProfile | null>(null)
+  const [serverBusiness, setServerBusiness] =
+    React.useState<BusinessIdentity | null>(null)
   const [isMutating, setIsMutating] = React.useState(false)
 
   const sessionUser = sessionData?.user
@@ -186,6 +216,7 @@ export function CustomerAuthProvider({
       .then((data) => {
         if (cancelled || !data?.authenticated || !data.customerProfile) return
         setServerProfile(data.customerProfile)
+        if (data.business) setServerBusiness(data.business)
       })
       .catch(() => {
         // Keep base Better Auth session identity on transient error
@@ -206,7 +237,7 @@ export function CustomerAuthProvider({
       return UNAUTHENTICATED_CUSTOMER
     }
     if (serverProfile) {
-      return mapServerProfileToCustomerUser(serverProfile)
+      return mapServerProfileToCustomerUser(serverProfile, serverBusiness)
     }
     const name =
       (sessionUser as { fullName?: string }).fullName ||
@@ -224,10 +255,14 @@ export function CustomerAuthProvider({
         getCustomerInitials(name),
       memberSince: "",
     }
-  }, [hasCustomerSession, sessionUser, serverProfile])
+  }, [hasCustomerSession, sessionUser, serverProfile, serverBusiness])
 
   const login = React.useCallback(
-    async (identifier: string, password: string) => {
+    async (
+      identifier: string,
+      password: string,
+      options?: { businessCode?: BusinessCode; locationCode?: string }
+    ) => {
       setIsMutating(true)
       try {
         const res = await fetch("/api/auth/customer/login", {
@@ -237,6 +272,12 @@ export function CustomerAuthProvider({
           body: JSON.stringify({
             identifier: identifier.trim(),
             password,
+            ...(options?.businessCode
+              ? { businessCode: options.businessCode }
+              : {}),
+            ...(options?.locationCode
+              ? { locationCode: options.locationCode }
+              : {}),
           }),
         })
 
@@ -250,6 +291,9 @@ export function CustomerAuthProvider({
           )
         }
 
+        if (data.business) {
+          setServerBusiness(data.business)
+        }
         if (data.customerProfile) {
           setServerProfile(data.customerProfile)
         }
@@ -257,11 +301,11 @@ export function CustomerAuthProvider({
         await refetchBetterAuthSession()
 
         return data.customerProfile
-          ? mapServerProfileToCustomerUser(data.customerProfile)
+          ? mapServerProfileToCustomerUser(data.customerProfile, data.business)
           : {
               ...UNAUTHENTICATED_CUSTOMER,
               id: data.user?.id ?? "",
-              name: data.user?.name ?? "MANHAR Member",
+              name: data.user?.name ?? "Member",
               email: data.user?.email ?? "",
               avatarInitials: data.user?.avatarInitials ?? "VS",
             }
@@ -279,12 +323,16 @@ export function CustomerAuthProvider({
       phone,
       birthday,
       password,
+      businessCode,
+      locationCode,
     }: {
       name: string
       email?: string
       phone: string
       birthday?: string
       password: string
+      businessCode?: BusinessCode
+      locationCode?: string
     }) => {
       setIsMutating(true)
       try {
@@ -298,6 +346,8 @@ export function CustomerAuthProvider({
             phone: phone.trim(),
             ...(birthday?.trim() ? { birthday: birthday.trim() } : {}),
             password,
+            ...(businessCode ? { businessCode } : {}),
+            ...(locationCode ? { locationCode } : {}),
           }),
         })
 
@@ -311,9 +361,15 @@ export function CustomerAuthProvider({
           )
         }
 
+        if (data.business) {
+          setServerBusiness(data.business)
+        }
         setServerProfile(data.customerProfile)
         await refetchBetterAuthSession()
-        return mapServerProfileToCustomerUser(data.customerProfile)
+        return mapServerProfileToCustomerUser(
+          data.customerProfile,
+          data.business
+        )
       } finally {
         setIsMutating(false)
       }
@@ -376,6 +432,7 @@ export function CustomerAuthProvider({
           | null
         if (data?.authenticated && data.customerProfile) {
           setServerProfile(data.customerProfile)
+          if (data.business) setServerBusiness(data.business)
         }
       }
     } catch {
@@ -388,16 +445,20 @@ export function CustomerAuthProvider({
     try {
       await authClient.signOut()
       setServerProfile(null)
+      setServerBusiness(null)
       await refetchBetterAuthSession()
     } finally {
       setIsMutating(false)
     }
   }, [refetchBetterAuthSession])
 
+  const business = serverBusiness ?? BUSINESS_PRESETS.MANHAR
+
   return (
     <CustomerAuthContext.Provider
       value={{
         customer,
+        business,
         customerRecord,
         isAuthenticated: hasCustomerSession,
         isLoading: isMutating || isSessionPending,

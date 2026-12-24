@@ -9,7 +9,9 @@ export async function GET(request: Request) {
   if (!guard.ok) return guard.response
 
   try {
-    const data = await instagramService.listUpdatesWithSummary()
+    const data = await instagramService.listUpdatesWithSummary(
+      guard.context.business.id
+    )
     return NextResponse.json(data)
   } catch (error) {
     console.error("[GET /api/admin/instagram-updates] Failed:", error)
@@ -46,6 +48,7 @@ export async function POST(request: Request) {
     }
 
     const result = await instagramService.createUpdate({
+      businessId: guard.context.business.id,
       title: parsed.data.title,
       caption: parsed.data.caption,
       instagramUrl: parsed.data.instagramUrl,
@@ -58,7 +61,8 @@ export async function POST(request: Request) {
       videoPreviewSizeBytes: parsed.data.videoPreviewSizeBytes,
       action: parsed.data.action,
       adminUserId: guard.context.user.id,
-      adminName: guard.context.user.name || "MANHAR Admin",
+      adminName:
+        guard.context.user.name || `${guard.context.business.name} Admin`,
     })
 
     return NextResponse.json(result, { status: 201 })

@@ -4,6 +4,10 @@ import { eq } from "drizzle-orm"
 import { getDb } from "@/db"
 import { storeSettings } from "@/db/schema"
 import {
+  ATTACH_BUSINESS_ID,
+  MANHAR_BUSINESS_ID,
+} from "@/constants/businesses"
+import {
   DEFAULT_MANHAR_DISCOUNT_PERCENT,
   DEFAULT_STORE_TIMEZONE,
 } from "@/lib/manhar-benefits"
@@ -159,12 +163,21 @@ export function getBirthdayBenefitAmountsMap(settings: {
  * in Neon PostgreSQL. Always fetches fresh DB state (no stale in-memory cache).
  */
 export const storeSettingsService = {
-  async getStoreSettings(dbOrTx?: DbOrTx): Promise<StoreSettingsDto> {
+  async getStoreSettings(
+    dbOrTx?: DbOrTx,
+    businessId: string = MANHAR_BUSINESS_ID
+  ): Promise<StoreSettingsDto> {
     const db = dbOrTx ?? getDb()
+    const targetBusinessId = businessId || MANHAR_BUSINESS_ID
+    const targetStoreKey =
+      targetBusinessId === ATTACH_BUSINESS_ID
+        ? "attach_flagship"
+        : STORE_KEY
+
     const [existing] = await db
       .select()
       .from(storeSettings)
-      .where(eq(storeSettings.storeKey, STORE_KEY))
+      .where(eq(storeSettings.businessId, targetBusinessId))
       .limit(1)
 
     if (existing) {
@@ -173,8 +186,20 @@ export const storeSettingsService = {
 
     const [created] = await db
       .insert(storeSettings)
-      .values({ storeKey: STORE_KEY })
-      .onConflictDoNothing({ target: storeSettings.storeKey })
+      .values({
+        businessId: targetBusinessId,
+        storeKey: targetStoreKey,
+        ...(targetBusinessId === ATTACH_BUSINESS_ID
+          ? {
+              storeName: "ATTACH",
+              tagline: "ATTACH Loyalty Club",
+              storeTitle: "ATTACH",
+              location: "Vizag (Visakhapatnam) & Bobbili",
+              supportEmail: "concierge@attachretail.in",
+            }
+          : {}),
+      })
+      .onConflictDoNothing({ target: storeSettings.businessId })
       .returning()
 
     if (created) {
@@ -184,7 +209,7 @@ export const storeSettingsService = {
     const [fallback] = await db
       .select()
       .from(storeSettings)
-      .where(eq(storeSettings.storeKey, STORE_KEY))
+      .where(eq(storeSettings.businessId, targetBusinessId))
       .limit(1)
 
     if (fallback) {
@@ -195,7 +220,10 @@ export const storeSettingsService = {
       ...DEFAULT_PUBLIC_STORE_INFO,
       duplicateStampCooldownSeconds: 45,
       birthdayCampaignEnabled: true,
-      birthdayTitle: "Happy Birthday from MANHAR!",
+      birthdayTitle:
+        targetBusinessId === ATTACH_BUSINESS_ID
+          ? "Happy Birthday from ATTACH!"
+          : "Happy Birthday from MANHAR!",
       birthdayMessage:
         "Wishing you a joyful birthday month. Visit our store for your birthday privilege.",
       birthdayRewardHighlight: "Birthday Benefit",
@@ -209,8 +237,14 @@ export const storeSettingsService = {
     }
   },
 
-  async getPublicStoreInfo(dbOrTx?: DbOrTx): Promise<PublicStoreInfoDto> {
-    const settings = await storeSettingsService.getStoreSettings(dbOrTx)
+  async getPublicStoreInfo(
+    dbOrTx?: DbOrTx,
+    businessId: string = MANHAR_BUSINESS_ID
+  ): Promise<PublicStoreInfoDto> {
+    const settings = await storeSettingsService.getStoreSettings(
+      dbOrTx,
+      businessId
+    )
     return toPublicStoreInfo(settings)
   },
 

@@ -3,6 +3,7 @@
 import * as React from "react"
 import { notifyCustomersRefresh } from "@/hooks/use-customers"
 import { notifyRewardsRefresh } from "@/hooks/use-rewards"
+import { appendAdminLocationQuery } from "@/hooks/use-admin-location-filter"
 import type { Customer } from "@/types/customer"
 import type {
   IssueStampInput,
@@ -27,7 +28,7 @@ export function useStampTransactions() {
 
   const fetchTransactions = React.useCallback(async () => {
     try {
-      const res = await fetch("/api/admin/stamps", {
+      const res = await fetch(appendAdminLocationQuery("/api/admin/stamps"), {
         credentials: "include",
         cache: "no-store",
       })

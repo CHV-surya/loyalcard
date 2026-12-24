@@ -15,6 +15,7 @@ import {
 import { StatusBadge } from "@/components/shared/status-badge"
 import { buttonVariants } from "@/components/ui/button"
 import { ROUTES } from "@/constants/routes"
+import { useCustomerAuth } from "@/hooks/use-customer-auth"
 import { formatCurrencyInr } from "@/lib/customer-utils"
 import {
   buildMemberPrivilegesList,
@@ -69,6 +70,7 @@ export function MemberPrivilegesSection({
   existingFeePaidInr,
   privileges,
 }: MemberPrivilegesSectionProps) {
+  const { business } = useCustomerAuth()
   const currentCode = normalizeTierCode(currentTier)
   const list =
     privileges && privileges.length > 0
@@ -84,7 +86,7 @@ export function MemberPrivilegesSection({
       <div className="flex items-end justify-between gap-2">
         <div>
           <p className="text-[10px] font-semibold tracking-[0.18em] text-[#063D2E] uppercase">
-            MANHAR Shopping Mall Tiers
+            {business.displayName} Tiers
           </p>
           <h2 className="font-serif text-lg font-semibold text-[#1C2321]">
             Member Privileges
@@ -101,7 +103,7 @@ export function MemberPrivilegesSection({
           <Crown className="size-4 shrink-0 text-[#B58A33]" />
           <span>
             You already enjoy our highest membership —{" "}
-            <strong>Platinum</strong> with 100% of the MANHAR discount and{" "}
+            <strong>Platinum</strong> with 100% of the {business.name} discount and{" "}
             {formatCurrencyInr(
               list.find((p) => p.tierCode === "platinum")?.birthdayBenefitInr ??
                 700
@@ -193,7 +195,7 @@ export function MemberPrivilegesSection({
                     <span>Membership Discount</span>
                   </span>
                   <span className="font-semibold tabular-nums">
-                    {plan.discountSharePercent}% of MANHAR Discount
+                    {plan.discountSharePercent}% of {business.name} Discount
                   </span>
                 </div>
 

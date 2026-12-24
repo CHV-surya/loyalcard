@@ -11,7 +11,9 @@ import {
   uuid,
   varchar,
 } from "drizzle-orm/pg-core"
+import { MANHAR_BUSINESS_ID } from "@/constants/businesses"
 import { users } from "./auth"
+import { businesses, businessLocations } from "./businesses"
 import { customerProfiles, loyaltyMemberships } from "./customers"
 import {
   staffRoleCodeEnum,
@@ -28,6 +30,13 @@ export const stampTransactions = pgTable(
   "stamp_transactions",
   {
     id: uuid("id").defaultRandom().primaryKey(),
+    businessId: uuid("business_id")
+      .notNull()
+      .default(MANHAR_BUSINESS_ID)
+      .references(() => businesses.id, { onDelete: "restrict" }),
+    locationId: uuid("location_id").references(() => businessLocations.id, {
+      onDelete: "restrict",
+    }),
     transactionCode: varchar("transaction_code", { length: 32 }).notNull(), // e.g. TXN-2026-4902
     customerId: uuid("customer_id")
       .notNull()
@@ -93,6 +102,10 @@ export const stampTransactions = pgTable(
       table.cycleNumber
     ),
     index("stamp_transactions_status_idx").on(table.status),
+    index("stamp_transactions_business_location_idx").on(
+      table.businessId,
+      table.locationId
+    ),
     index("stamp_transactions_issued_at_idx").on(table.issuedAt),
     check("stamp_transactions_issued_positive", sql`${table.stampsIssued} > 0`),
     check(

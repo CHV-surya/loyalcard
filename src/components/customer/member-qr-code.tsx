@@ -5,7 +5,7 @@ import { QRCodeSVG } from "qrcode.react"
 import { Check, Copy, Maximize2, ShieldCheck, X } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { VastraLogo } from "@/components/shared/vastra-logo"
-import { BRAND } from "@/constants/brand"
+import { useCustomerAuth } from "@/hooks/use-customer-auth"
 import { vastraToast } from "@/lib/toast"
 
 interface MemberQrCodeProps {
@@ -23,6 +23,7 @@ export function MemberQrCode({
   fullScreenOpen,
   onFullScreenOpenChange,
 }: MemberQrCodeProps) {
+  const { business } = useCustomerAuth()
   const [copied, setCopied] = React.useState(false)
 
   const handleCopy = async () => {
@@ -47,7 +48,7 @@ export function MemberQrCode({
             Show QR Code at Store Counter
           </h2>
           <p className="text-xs leading-relaxed text-[#5B6662]">
-            Present this pass to your MANHAR associate during checkout to
+            Present this pass to your {business.name} associate during checkout to
             identify your membership and earn stamps.
           </p>
         </div>
@@ -61,11 +62,11 @@ export function MemberQrCode({
               bgColor="#FFFFFF"
               fgColor="#063D2E"
               level="M"
-              title={`MANHAR Membership QR for ${memberName} (${membershipId})`}
+              title={`${business.name} Membership QR for ${memberName} (${membershipId})`}
             />
           </div>
           <p className="mt-2.5 text-[10px] font-medium text-[#5B6662]">
-            Member Identity Pass · {BRAND.name}
+            Member Identity Pass · {business.name}
           </p>
         </div>
 
@@ -116,11 +117,16 @@ export function MemberQrCode({
         <div
           role="dialog"
           aria-modal="true"
-          aria-label="Full-Screen MANHAR Membership QR Code"
+          aria-label={`Full-Screen ${business.name} Membership QR Code`}
           className="fixed inset-0 z-50 flex flex-col items-center justify-between bg-[#063D2E] px-5 py-6 text-[#F8F5EC] animate-in fade-in duration-150"
         >
           <div className="flex w-full max-w-[390px] items-center justify-between">
-            <VastraLogo variant="light" size="sm" />
+            <VastraLogo
+              variant="light"
+              size="sm"
+              brandName={business.name}
+              brandSubtitle={business.subtitle}
+            />
             <button
               type="button"
               onClick={() => onFullScreenOpenChange(false)}
@@ -133,7 +139,7 @@ export function MemberQrCode({
 
           <div className="my-auto w-full max-w-[360px] rounded-[28px] border border-[#D9AD52]/50 bg-white p-6 text-center text-[#1C2321] shadow-vastra-lg">
             <p className="text-[11px] font-semibold tracking-[0.2em] text-[#063D2E] uppercase">
-              {BRAND.name} Member Pass
+              {business.name} Member Pass
             </p>
             <h3 className="mt-1 font-serif text-2xl font-semibold text-[#1C2321]">
               {memberName}
@@ -171,7 +177,7 @@ export function MemberQrCode({
             </div>
 
             <p className="mt-4 text-xs leading-relaxed text-[#5B6662]">
-              Hold your phone toward the MANHAR billing counter scanner. Keep
+              Hold your phone toward the {business.name} billing counter scanner. Keep
               screen brightness high for faster scanning.
             </p>
           </div>

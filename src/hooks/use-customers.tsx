@@ -2,6 +2,7 @@
 
 import * as React from "react"
 import { normalizePhone } from "@/lib/validations/customer"
+import { appendAdminLocationQuery } from "@/hooks/use-admin-location-filter"
 import type {
   CreateCustomerInput,
   Customer,
@@ -27,7 +28,7 @@ export function useCustomers() {
 
   const fetchCustomers = React.useCallback(async () => {
     try {
-      const res = await fetch("/api/admin/customers", {
+      const res = await fetch(appendAdminLocationQuery("/api/admin/customers"), {
         credentials: "include",
         cache: "no-store",
       })

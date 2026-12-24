@@ -29,6 +29,7 @@ import { EmptyState } from "@/components/shared/empty-state"
 import { VastraModal } from "@/components/shared/vastra-modal"
 import { VASTRA_STAMP_RULES } from "@/constants/loyalty-rules"
 import { ROUTES } from "@/constants/routes"
+import { useStoreAuth } from "@/hooks/use-auth"
 import {
   formatCurrencyInr,
   getCustomerInitials,
@@ -59,7 +60,7 @@ interface CustomerVerificationPanelProps {
   birthdayBenefit?: BirthdayBenefitEligibility
   verificationSource: "qr" | "manual" | null
   staffName: string
-  staffRole: "admin" | "staff"
+  staffRole: "admin" | "manager" | "staff"
   lastBillResult: ConfirmedBillSuccess | null
   billError: string | null
   onConfirmBill: (params: {
@@ -103,6 +104,8 @@ export function CustomerVerificationPanel({
   onResetForNewBill,
   onClearCustomer,
 }: CustomerVerificationPanelProps) {
+  const { business } = useStoreAuth()
+  const brandName = business.name
   const [manualBillNumberInput, setManualBillNumberInput] = React.useState("")
   const [regularItemsInput, setRegularItemsInput] = React.useState("")
   const [offerItemsInput, setOfferItemsInput] = React.useState("")
@@ -134,7 +137,7 @@ export function CustomerVerificationPanel({
           icon={<ScanLine className="size-6" />}
           badge="Step 1 · Identify Patron"
           title="Waiting for Customer Scan"
-          description="Scan a patron's MANHAR QR pass using the camera or enter their Membership ID to start category-based counter billing with automatic membership savings and badge tracking."
+          description={`Scan a patron's ${brandName} QR pass using the camera or enter their Membership ID to start category-based counter billing with automatic membership savings and badge tracking.`}
         />
       </SurfaceCard>
     )
@@ -301,7 +304,7 @@ export function CustomerVerificationPanel({
     }
     if (!manharOfferDiscountParsed.valid || !offerItemDiscountParsed.valid) {
       setValidationError(
-        "MANHAR Discount and Offer Discount cannot be negative."
+        `${brandName} Discount and Offer Discount cannot be negative.`
       )
       return
     }
@@ -492,7 +495,7 @@ export function CustomerVerificationPanel({
               </div>
               <div className="flex items-center justify-between py-3">
                 <span className="text-sm font-semibold text-[#1C2321]">
-                  MANHAR Discount
+                  {brandName} Discount
                 </span>
                 <span className="font-serif text-lg font-bold text-[#063D2E] tabular-nums">
                   {formatCurrencyInr(bill.manharOfferDiscountInr)}
@@ -545,7 +548,7 @@ export function CustomerVerificationPanel({
             )}
             {bill.manharOfferDiscountInr > 0 && (
               <div className="flex items-center justify-between">
-                <span>MANHAR Discount</span>
+                <span>{brandName} Discount</span>
                 <span className="tabular-nums">
                   -{formatCurrencyInr(bill.manharOfferDiscountInr)}
                 </span>
@@ -712,7 +715,7 @@ export function CustomerVerificationPanel({
                     </strong>{" "}
                     · Membership Discount:{" "}
                     <strong className="text-[#D9AD52]">
-                      {`${membershipSharePct}% of MANHAR Discount`}
+                      {`${membershipSharePct}% of ${brandName} Discount`}
                     </strong>
                   </p>
                 </div>
@@ -1038,7 +1041,7 @@ export function CustomerVerificationPanel({
                   htmlFor="bill-manhar-offer-discount"
                   className="text-xs font-medium text-[#1C2321]"
                 >
-                  MANHAR Discount (₹){" "}
+                  {brandName} Discount (₹){" "}
                   <span className="font-normal text-[#7A847F]">(Manual)</span>
                 </Label>
                 <div className="relative">
@@ -1252,7 +1255,7 @@ export function CustomerVerificationPanel({
 
                   <div className="flex items-center justify-between py-3">
                     <span className="text-sm font-semibold text-[#1C2321]">
-                      2. MANHAR Discount
+                      2. {brandName} Discount
                     </span>
                     <span className="font-serif text-lg font-bold text-[#063D2E] tabular-nums">
                       {formatCurrencyInr(billPreview.manharOfferDiscountInr)}
@@ -1282,7 +1285,7 @@ export function CustomerVerificationPanel({
                       {effectiveNinthRewardToggle
                         ? `9th-Purchase Reward (${tierConfig.rewardTitle})`
                         : [
-                            "MANHAR Discount + Membership",
+                            `${brandName} Discount + Membership`,
                               billPreview.offerItemDiscountInr > 0
                                 ? "Offer Discount"
                                 : null,
@@ -1327,7 +1330,7 @@ export function CustomerVerificationPanel({
                   </div>
                 )}
                 <div className="flex items-center justify-between">
-                  <span>MANHAR Discount</span>
+                  <span>{brandName} Discount</span>
                   <span className="tabular-nums">
                     -{formatCurrencyInr(billPreview.manharOfferDiscountInr)}
                   </span>
@@ -1440,7 +1443,7 @@ export function CustomerVerificationPanel({
                   </div>
                   <div className="flex items-center justify-between py-2.5">
                     <span className="font-semibold text-[#1C2321]">
-                      MANHAR Discount
+                      {brandName} Discount
                     </span>
                     <span className="font-semibold text-[#063D2E] tabular-nums">
                       {formatCurrencyInr(billPreview.manharOfferDiscountInr)}

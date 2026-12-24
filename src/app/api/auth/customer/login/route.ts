@@ -1,10 +1,14 @@
 import { NextResponse } from "next/server"
-import { eq } from "drizzle-orm"
+import { and, eq } from "drizzle-orm"
 import { z } from "zod"
 import { auth } from "@/lib/auth"
 import { getDb } from "@/db"
 import { customerProfiles, loyaltyMemberships, users } from "@/db/schema"
 import { isCustomerRole } from "@/lib/rbac"
+import {
+  resolveBusinessByCode,
+  resolveLocationForBusiness,
+} from "@/lib/business-scope"
 import {
   copySetCookieHeaders,
   normalizePhone,
@@ -18,6 +22,8 @@ const customerLoginBodySchema = z.object({
     .trim()
     .min(4, "Enter your registered mobile number or email"),
   password: z.string().min(1, "Password is required"),
+  businessCode: z.enum(["MANHAR", "ATTACH"]).optional(),
+  locationCode: z.string().trim().max(64).optional(),
 })
 
 export async function POST(request: Request) {
@@ -45,16 +51,38 @@ export async function POST(request: Request) {
     const identifier = parsed.data.identifier
     const password = parsed.data.password
     const isEmail = identifier.includes("@")
+    const resolvedBiz = await resolveBusinessByCode(
+      parsed.data.businessCode ?? "MANHAR"
+    )
+    const targetBusiness = resolvedBiz.business
+
+    // ATTACH requires an explicit, valid location selection (Vizag or Bobbili)
+    let selectedLocation = null
+    if (targetBusiness.code === "ATTACH") {
+      selectedLocation = await resolveLocationForBusiness(
+        targetBusiness.id,
+        parsed.data.locationCode
+      )
+      if (!selectedLocation) {
+        return NextResponse.json(
+          {
+            error: "Please select your ATTACH location (Vizag or Bobbili).",
+          },
+          { status: 400 }
+        )
+      }
+    }
 
     const db = getDb()
 
     let dbUser:
       | {
           id: string
+          businessId: string
           email: string
           name: string
           fullName: string
-          role: "admin" | "staff" | "customer"
+          role: "admin" | "manager" | "staff" | "customer"
           avatarInitials: string
           isActive: boolean
           deletedAt: Date | null
@@ -65,6 +93,7 @@ export async function POST(request: Request) {
       const [found] = await db
         .select({
           id: users.id,
+          businessId: users.businessId,
           email: users.email,
           name: users.name,
           fullName: users.fullName,
@@ -74,7 +103,12 @@ export async function POST(request: Request) {
           deletedAt: users.deletedAt,
         })
         .from(users)
-        .where(eq(users.email, identifier.toLowerCase()))
+        .where(
+          and(
+            eq(users.businessId, targetBusiness.id),
+            eq(users.email, identifier.toLowerCase())
+          )
+        )
         .limit(1)
       dbUser = found
     } else {
@@ -82,6 +116,7 @@ export async function POST(request: Request) {
       const [foundByUserPhone] = await db
         .select({
           id: users.id,
+          businessId: users.businessId,
           email: users.email,
           name: users.name,
           fullName: users.fullName,
@@ -91,7 +126,12 @@ export async function POST(request: Request) {
           deletedAt: users.deletedAt,
         })
         .from(users)
-        .where(eq(users.phoneNormalized, normalized))
+        .where(
+          and(
+            eq(users.businessId, targetBusiness.id),
+            eq(users.phoneNormalized, normalized)
+          )
+        )
         .limit(1)
 
       if (foundByUserPhone) {
@@ -100,13 +140,19 @@ export async function POST(request: Request) {
         const [profileByPhone] = await db
           .select({ userId: customerProfiles.userId })
           .from(customerProfiles)
-          .where(eq(customerProfiles.phoneNormalized, normalized))
+          .where(
+            and(
+              eq(customerProfiles.businessId, targetBusiness.id),
+              eq(customerProfiles.phoneNormalized, normalized)
+            )
+          )
           .limit(1)
 
         if (profileByPhone?.userId) {
           const [linkedUser] = await db
             .select({
               id: users.id,
+              businessId: users.businessId,
               email: users.email,
               name: users.name,
               fullName: users.fullName,
@@ -116,14 +162,19 @@ export async function POST(request: Request) {
               deletedAt: users.deletedAt,
             })
             .from(users)
-            .where(eq(users.id, profileByPhone.userId))
+            .where(
+              and(
+                eq(users.id, profileByPhone.userId),
+                eq(users.businessId, targetBusiness.id)
+              )
+            )
             .limit(1)
           dbUser = linkedUser
         }
       }
     }
 
-    if (!dbUser || dbUser.deletedAt) {
+    if (!dbUser || dbUser.deletedAt || dbUser.businessId !== targetBusiness.id) {
       return NextResponse.json(
         { error: "Invalid email/mobile number or password." },
         { status: 401 }
@@ -133,8 +184,7 @@ export async function POST(request: Request) {
     if (!dbUser.isActive) {
       return NextResponse.json(
         {
-          error:
-            "Your account is no longer active. Please contact MANHAR Shopping Mall for assistance.",
+          error: `Your account is no longer active. Please contact ${targetBusiness.displayName} for assistance.`,
         },
         { status: 403 }
       )
@@ -161,15 +211,45 @@ export async function POST(request: Request) {
     }
 
     const existingCustomerProfile = await db.query.customerProfiles.findFirst({
-      where: eq(customerProfiles.userId, dbUser.id),
-      columns: { id: true, isArchived: true },
+      where: and(
+        eq(customerProfiles.userId, dbUser.id),
+        eq(customerProfiles.businessId, targetBusiness.id)
+      ),
+      with: { location: true },
     })
 
     if (!existingCustomerProfile || existingCustomerProfile.isArchived) {
       return NextResponse.json(
         {
-          error:
-            "Your account is no longer active. Please contact MANHAR Shopping Mall for assistance.",
+          error: `Your account is no longer active. Please contact ${targetBusiness.displayName} for assistance.`,
+        },
+        { status: 403 }
+      )
+    }
+
+    // Strict location check for ATTACH: verify password first to avoid leaking account location
+    if (
+      targetBusiness.code === "ATTACH" &&
+      selectedLocation &&
+      existingCustomerProfile.locationId !== selectedLocation.id
+    ) {
+      const passwordMatches = await verifyUserCredentialPassword(
+        dbUser.id,
+        password
+      )
+      if (!passwordMatches) {
+        return NextResponse.json(
+          { error: "Invalid email/mobile number or password." },
+          { status: 401 }
+        )
+      }
+      const registeredLocName =
+        existingCustomerProfile.location?.shortName ||
+        existingCustomerProfile.location?.name ||
+        "another location"
+      return NextResponse.json(
+        {
+          error: `This ATTACH account is registered under ${registeredLocName}. Please select ${registeredLocName} to sign in.`,
         },
         { status: 403 }
       )
@@ -203,8 +283,11 @@ export async function POST(request: Request) {
       .where(eq(users.id, dbUser.id))
 
     const profile = await db.query.customerProfiles.findFirst({
-      where: eq(customerProfiles.userId, dbUser.id),
-      with: { loyaltyMembership: true },
+      where: and(
+        eq(customerProfiles.userId, dbUser.id),
+        eq(customerProfiles.businessId, targetBusiness.id)
+      ),
+      with: { loyaltyMembership: true, location: true },
     })
 
     const membership =
@@ -221,8 +304,11 @@ export async function POST(request: Request) {
 
     const response = NextResponse.json({
       authenticated: true,
+      business: targetBusiness,
+      locations: resolvedBiz.locations,
       user: {
         id: dbUser.id,
+        businessId: targetBusiness.id,
         email: dbUser.email,
         name: dbUser.fullName || dbUser.name,
         role: dbUser.role,
@@ -231,6 +317,11 @@ export async function POST(request: Request) {
       customerProfile: profile
         ? {
             id: profile.id,
+            businessId: targetBusiness.id,
+            locationId: profile.locationId ?? null,
+            locationCode: profile.location?.code ?? null,
+            locationName: profile.location?.name ?? null,
+            locationShortName: profile.location?.shortName ?? null,
             fullName: profile.fullName,
             phone: profile.phone,
             email: profile.email,

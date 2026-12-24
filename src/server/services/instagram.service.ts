@@ -2,6 +2,7 @@ import "server-only"
 
 import { and, desc, eq, inArray, sql } from "drizzle-orm"
 import { getDb } from "@/db"
+import { MANHAR_BUSINESS_ID } from "@/constants/businesses"
 import {
   customerNotifications,
   customerProfiles,
@@ -53,21 +54,26 @@ function getContentTypeLabel(contentType: InstagramContentType): string {
 }
 
 export const instagramService = {
-  async listUpdatesWithSummary(): Promise<{
+  async listUpdatesWithSummary(
+    businessId: string = MANHAR_BUSINESS_ID
+  ): Promise<{
     updates: InstagramUpdate[]
     summary: InstagramUpdatesSummary
   }> {
     const db = getDb()
+    const targetBizId = businessId || MANHAR_BUSINESS_ID
     const [rows, activeCountRows] = await Promise.all([
       db
         .select()
         .from(instagramUpdates)
+        .where(eq(instagramUpdates.businessId, targetBizId))
         .orderBy(desc(instagramUpdates.createdAt)),
       db
         .select({ count: sql<number>`count(*)::int` })
         .from(customerProfiles)
         .where(
           and(
+            eq(customerProfiles.businessId, targetBizId),
             eq(customerProfiles.isArchived, false),
             eq(customerProfiles.approvalStatus, "APPROVED"),
             inArray(customerProfiles.status, ["active", "vip"])
@@ -95,18 +101,29 @@ export const instagramService = {
     }
   },
 
-  async getUpdateById(id: string): Promise<InstagramUpdate | null> {
+  async getUpdateById(
+    id: string,
+    businessId?: string
+  ): Promise<InstagramUpdate | null> {
     const db = getDb()
     const [row] = await db
       .select()
       .from(instagramUpdates)
-      .where(eq(instagramUpdates.id, id))
+      .where(
+        businessId
+          ? and(
+              eq(instagramUpdates.id, id),
+              eq(instagramUpdates.businessId, businessId)
+            )
+          : eq(instagramUpdates.id, id)
+      )
       .limit(1)
 
     return row ? mapInstagramUpdateRow(row) : null
   },
 
   async createUpdate(params: {
+    businessId?: string
     title: string
     caption: string
     instagramUrl: string
@@ -126,6 +143,7 @@ export const instagramService = {
     alreadyPublished: boolean
   }> {
     const db = getDb()
+    const targetBizId = params.businessId || MANHAR_BUSINESS_ID
     const cleanThumbnail = params.thumbnailUrl?.trim() || null
     const cleanVideoUrl =
       params.contentType === "reel" ? params.videoPreviewUrl?.trim() || null : null
@@ -148,6 +166,7 @@ export const instagramService = {
       const [created] = await db
         .insert(instagramUpdates)
         .values({
+          businessId: targetBizId,
           title: params.title.trim(),
           caption: params.caption.trim(),
           instagramUrl: params.instagramUrl.trim(),
@@ -178,6 +197,7 @@ export const instagramService = {
       const [created] = await tx
         .insert(instagramUpdates)
         .values({
+          businessId: targetBizId,
           title: params.title.trim(),
           caption: params.caption.trim(),
           instagramUrl: params.instagramUrl.trim(),
@@ -203,6 +223,7 @@ export const instagramService = {
         .from(customerProfiles)
         .where(
           and(
+            eq(customerProfiles.businessId, targetBizId),
             eq(customerProfiles.isArchived, false),
             eq(customerProfiles.approvalStatus, "APPROVED"),
             inArray(customerProfiles.status, ["active", "vip"])
@@ -228,6 +249,7 @@ export const instagramService = {
             .insert(customerNotifications)
             .values(
               eligibleCustomers.map((customer) => ({
+                businessId: targetBizId,
                 customerId: customer.id,
                 instagramUpdateId: created.id,
                 category: "store_announcements" as const,
@@ -286,6 +308,7 @@ export const instagramService = {
    * unique `dedupe_key` (`ig:<updateId>:<customerId>`) inside a PostgreSQL transaction.
    */
   async publishDraftUpdate(params: {
+    businessId?: string
     id: string
     adminUserId: string
     adminName: string
@@ -310,10 +333,16 @@ export const instagramService = {
           updatedAt: now,
         })
         .where(
-          and(
-            eq(instagramUpdates.id, params.id),
-            eq(instagramUpdates.status, "draft")
-          )
+          params.businessId
+            ? and(
+                eq(instagramUpdates.id, params.id),
+                eq(instagramUpdates.businessId, params.businessId),
+                eq(instagramUpdates.status, "draft")
+              )
+            : and(
+                eq(instagramUpdates.id, params.id),
+                eq(instagramUpdates.status, "draft")
+              )
         )
         .returning()
 
@@ -343,6 +372,7 @@ export const instagramService = {
         .from(customerProfiles)
         .where(
           and(
+            eq(customerProfiles.businessId, target.businessId),
             eq(customerProfiles.isArchived, false),
             eq(customerProfiles.approvalStatus, "APPROVED"),
             inArray(customerProfiles.status, ["active", "vip"])
@@ -368,6 +398,7 @@ export const instagramService = {
             .insert(customerNotifications)
             .values(
               eligibleCustomers.map((customer) => ({
+                businessId: target.businessId,
                 customerId: customer.id,
                 instagramUpdateId: target.id,
                 category: "store_announcements" as const,
@@ -425,6 +456,7 @@ export const instagramService = {
    * NEVER triggers new customer notifications or modifies publishing status/counts.
    */
   async editUpdate(params: {
+    businessId?: string
     id: string
     title: string
     caption: string
@@ -471,7 +503,14 @@ export const instagramService = {
         videoPreviewSizeBytes: cleanVideoSize,
         updatedAt: new Date(),
       })
-      .where(eq(instagramUpdates.id, params.id))
+      .where(
+        params.businessId
+          ? and(
+              eq(instagramUpdates.id, params.id),
+              eq(instagramUpdates.businessId, params.businessId)
+            )
+          : eq(instagramUpdates.id, params.id)
+      )
       .returning()
 
     if (!updated) {
@@ -484,12 +523,19 @@ export const instagramService = {
   /**
    * Deletes a saved draft. Published updates are preserved as audit history.
    */
-  async deleteDraft(id: string): Promise<void> {
+  async deleteDraft(id: string, businessId?: string): Promise<void> {
     const db = getDb()
     const [existing] = await db
       .select({ id: instagramUpdates.id, status: instagramUpdates.status })
       .from(instagramUpdates)
-      .where(eq(instagramUpdates.id, id))
+      .where(
+        businessId
+          ? and(
+              eq(instagramUpdates.id, id),
+              eq(instagramUpdates.businessId, businessId)
+            )
+          : eq(instagramUpdates.id, id)
+      )
       .limit(1)
 
     if (!existing) {

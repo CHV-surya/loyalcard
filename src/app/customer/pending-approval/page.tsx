@@ -44,6 +44,10 @@ async function PendingApprovalResolver() {
           registrationRequestedAt: "",
           rejectionReason: null,
           accountInactive: true,
+          businessCode: ctx.business.code,
+          businessName: ctx.business.name,
+          businessDisplayName: ctx.business.displayName,
+          businessSubtitle: ctx.business.subtitle,
         }}
       />
     )
@@ -60,6 +64,11 @@ async function PendingApprovalResolver() {
         registrationRequestedAt: profile.registrationRequestedAt,
         rejectionReason: profile.rejectionReason ?? null,
         accountInactive: false,
+        businessCode: ctx.business.code,
+        businessName: ctx.business.name,
+        businessDisplayName: ctx.business.displayName,
+        businessSubtitle: ctx.business.subtitle,
+        locationShortName: profile.locationShortName ?? null,
       }}
     />
   )

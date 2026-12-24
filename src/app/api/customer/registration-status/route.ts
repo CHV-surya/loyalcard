@@ -29,10 +29,10 @@ export async function GET(request: Request) {
     // Customer profile was deleted/archived — invalidate this session immediately
     const db = getDb()
     await db.delete(sessions).where(eq(sessions.id, ctx.sessionId))
+    const brandDisplayName = ctx.business?.displayName || "MANHAR Shopping Mall"
     return NextResponse.json(
       {
-        error:
-          "Your account is no longer active. Please contact MANHAR Shopping Mall for assistance.",
+        error: `Your account is no longer active. Please contact ${brandDisplayName} for assistance.`,
         code: "ACCOUNT_INACTIVE",
         accountInactive: true,
       },

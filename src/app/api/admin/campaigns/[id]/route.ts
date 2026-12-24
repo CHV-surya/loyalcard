@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server"
-import { eq } from "drizzle-orm"
+import { and, eq } from "drizzle-orm"
 import { z } from "zod"
 import { getDb } from "@/db"
 import { campaigns } from "@/db/schema"
@@ -82,7 +82,12 @@ export async function PATCH(
     const [existing] = await db
       .select()
       .from(campaigns)
-      .where(eq(campaigns.id, id))
+      .where(
+        and(
+          eq(campaigns.id, id),
+          eq(campaigns.businessId, guard.context.business.id)
+        )
+      )
       .limit(1)
 
     if (!existing) {

@@ -14,6 +14,7 @@ import {
 import { Button } from "@/components/ui/button"
 import { SurfaceCard } from "@/components/shared/surface-card"
 import { StatusBadge } from "@/components/shared/status-badge"
+import { useCustomerAuth } from "@/hooks/use-customer-auth"
 import { usePushNotifications } from "@/hooks/use-push-notifications"
 import { vastraToast } from "@/lib/toast"
 
@@ -26,6 +27,7 @@ export function PushSettingsCard({
   notificationsEnabled,
   onDeviceEnabled,
 }: PushSettingsCardProps) {
+  const { business } = useCustomerAuth()
   const {
     status,
     permission,
@@ -144,7 +146,7 @@ export function PushSettingsCard({
                   <strong>Add</strong>.
                 </li>
                 <li>
-                  3. Open <strong>MANHAR</strong> from your Home Screen icon,
+                  3. Open <strong>{business.name}</strong> from your Home Screen icon,
                   then tap <strong>Enable on This Device</strong> below.
                 </li>
               </ol>
@@ -158,8 +160,8 @@ export function PushSettingsCard({
             <div className="flex items-start gap-2 rounded-xl border border-destructive/25 bg-destructive/5 p-3 text-[11px] text-destructive">
               <BellOff className="mt-0.5 size-3.5 shrink-0" />
               <span>
-                Device/browser notification permission is currently denied for
-                MANHAR Shopping Mall. To receive lock-screen alerts, enable
+                Device/browser notification permission is currently denied for{" "}
+                {business.displayName}. To receive lock-screen alerts, enable
                 Notifications in your device or browser settings and reload this
                 page.
               </span>

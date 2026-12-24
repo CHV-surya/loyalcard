@@ -48,7 +48,7 @@ import type {
 interface VoucherRedemptionPanelProps {
   vouchers: RewardVoucher[]
   staffName: string
-  staffRole: "admin" | "staff"
+  staffRole: "admin" | "manager" | "staff"
   lookupVoucher: (code: string) => Promise<{
     voucher: RewardVoucher | null
     customer: Customer | null
@@ -58,7 +58,7 @@ interface VoucherRedemptionPanelProps {
   onRedeemVoucher: (params: {
     voucherCode: string
     staffName: string
-    staffRole: "admin" | "staff"
+    staffRole: "admin" | "manager" | "staff"
     originalPurchaseAmountInr?: number
     notes?: string
   }) => Promise<RedeemVoucherResult>

@@ -82,6 +82,17 @@ export interface CustomerInsightItem {
   badgeText: string
 }
 
+export interface OperationalAreaBreakdown {
+  scope: "MANHAR" | "ATTACH_VIZAG" | "ATTACH_BOBBILI"
+  label: string
+  businessCode: "MANHAR" | "ATTACH"
+  customersCount: number
+  stampsIssued: number
+  billsCount: number
+  salesInr: number
+  rewardsRedeemed: number
+}
+
 export interface DashboardDataset {
   periodLabel: string
   comparisonLabel: string
@@ -91,4 +102,5 @@ export interface DashboardDataset {
   topRewards: TopRewardMetric[]
   recentActivities: DashboardActivityItem[]
   insights: Record<CustomerInsightTab, CustomerInsightItem[]>
+  overallBreakdown?: OperationalAreaBreakdown[]
 }

@@ -11,12 +11,14 @@ import { VastraModal } from "@/components/shared/vastra-modal"
 import { EmptyState } from "@/components/shared/empty-state"
 import { StatusBadge } from "@/components/shared/status-badge"
 import { useCustomerWallet } from "@/hooks/use-customer-wallet"
+import { useCustomerAuth } from "@/hooks/use-customer-auth"
 import { ROUTES } from "@/constants/routes"
 import { vastraToast } from "@/lib/toast"
 import type { CustomerReward } from "@/types/loyalty"
 import { cn } from "@/lib/utils"
 
 export default function CustomerRewardsPage() {
+  const { business } = useCustomerAuth()
   const { loyaltyCard, rewards, birthdayBenefit } = useCustomerWallet()
   const [selectedReward, setSelectedReward] =
     React.useState<CustomerReward | null>(null)
@@ -122,7 +124,7 @@ export default function CustomerRewardsPage() {
               compact
               icon={<Award className="size-5" />}
               title="No eligible vouchers yet"
-              description="Collect stamps on your MANHAR visits to generate unique reward vouchers."
+              description={`Collect stamps on your ${business.name} visits to generate unique reward vouchers.`}
             />
           )}
         </TabsContent>
@@ -142,7 +144,7 @@ export default function CustomerRewardsPage() {
               compact
               icon={<Lock className="size-5" />}
               title="All active rewards unlocked"
-              description="Every active privilege in MANHAR Shopping Mall is currently unlocked for you."
+              description={`Every active privilege in ${business.displayName} is currently unlocked for you.`}
             />
           )}
         </TabsContent>

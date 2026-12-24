@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server"
-import { desc } from "drizzle-orm"
+import { and, desc, eq } from "drizzle-orm"
 import { z } from "zod"
 import { getDb } from "@/db"
 import {
@@ -8,6 +8,7 @@ import {
   rewardVouchers,
 } from "@/db/schema"
 import { requireApiRoles } from "@/lib/server-auth"
+import { resolveAuthorizedLocationFilter } from "@/lib/business-scope"
 import { checkApiRateLimit } from "@/lib/api-rate-limit"
 import {
   mapRedemptionToDto,
@@ -45,17 +46,30 @@ const rewardBodySchema = z.object({
 })
 
 export async function GET(request: Request) {
-  const guard = await requireApiRoles(["admin", "staff"], request.headers)
+  const guard = await requireApiRoles(
+    ["admin", "manager", "staff"],
+    request.headers
+  )
   if (!guard.ok) return guard.response
 
   try {
     const db = getDb()
+    const businessId = guard.context.business.id
+    const { locationId } = resolveAuthorizedLocationFilter(
+      guard.context.locations,
+      request.url
+    )
     const [defs, vouchers, redemptions] = await Promise.all([
       db
         .select()
         .from(rewardDefinitions)
+        .where(eq(rewardDefinitions.businessId, businessId))
         .orderBy(desc(rewardDefinitions.createdAt)),
       db.query.rewardVouchers.findMany({
+        where: and(
+          eq(rewardVouchers.businessId, businessId),
+          locationId ? eq(rewardVouchers.locationId, locationId) : undefined
+        ),
         with: {
           customer: true,
           membership: true,
@@ -66,6 +80,12 @@ export async function GET(request: Request) {
       db
         .select()
         .from(rewardRedemptions)
+        .where(
+          and(
+            eq(rewardRedemptions.businessId, businessId),
+            locationId ? eq(rewardRedemptions.locationId, locationId) : undefined
+          )
+        )
         .orderBy(desc(rewardRedemptions.redeemedAt))
         .limit(200),
     ])
@@ -127,6 +147,7 @@ export async function POST(request: Request) {
     const [created] = await db
       .insert(rewardDefinitions)
       .values({
+        businessId: guard.context.business.id,
         slug,
         name: input.name,
         subtitle: input.subtitle,

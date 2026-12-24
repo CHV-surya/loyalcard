@@ -18,6 +18,7 @@ import { SurfaceCard } from "@/components/shared/surface-card"
 import { StatusBadge } from "@/components/shared/status-badge"
 import { VastraModal } from "@/components/shared/vastra-modal"
 import { Button } from "@/components/ui/button"
+import { useCustomerAuth } from "@/hooks/use-customer-auth"
 import { useCustomerWallet } from "@/hooks/use-customer-wallet"
 import { formatCurrencyInr, formatIsoDate } from "@/lib/customer-utils"
 import {
@@ -30,6 +31,7 @@ import type { LoyaltyStamp } from "@/types/loyalty"
 import { cn } from "@/lib/utils"
 
 export default function CustomerCardPage() {
+  const { business } = useCustomerAuth()
   const { loyaltyCard, birthdayBenefit } = useCustomerWallet()
   const [selectedStamp, setSelectedStamp] = React.useState<LoyaltyStamp | null>(null)
   const [fullScreenQr, setFullScreenQr] = React.useState(false)
@@ -49,6 +51,8 @@ export default function CustomerCardPage() {
       {/* Main Digital Loyalty Card */}
       <LoyaltyStampCard
         card={loyaltyCard}
+        brandName={business.name}
+        brandSubtitle={business.subtitle}
         onSelectStamp={setSelectedStamp}
         onOpenFullScreenQr={() => setFullScreenQr(true)}
       />
@@ -276,7 +280,7 @@ export default function CustomerCardPage() {
                   9th-Purchase Reward Ready: {loyaltyCard.rewardGoalTitle}
                 </p>
                 <p className="text-[11px] text-[#5B6662]">
-                  Present your QR code at the MANHAR billing counter on your
+                  Present your QR code at the {business.name} billing counter on your
                   9th purchase to apply your capped purchase credit.
                 </p>
               </div>
@@ -340,7 +344,7 @@ export default function CustomerCardPage() {
                 }`
             : selectedStamp?.position === loyaltyCard.stampsRequired
               ? `Collect all ${loyaltyCard.stampsRequired} active badges to unlock ${loyaltyCard.rewardGoalTitle} on your 9th purchase.`
-              : `Spend ${formatCurrencyInr(tierConfig.minQualifyingPurchaseInr)} or more and show your MANHAR membership QR at billing to earn this badge.`
+              : `Spend ${formatCurrencyInr(tierConfig.minQualifyingPurchaseInr)} or more and show your ${business.name} membership QR at billing to earn this badge.`
         }
         footer={
           <Button
@@ -389,6 +393,7 @@ export default function CustomerCardPage() {
             {/* Actual Persisted Bill Summary (All 10 Fields) or Recorded First Bill Reference */}
             <BadgeBillSummaryCard
               bill={selectedStamp.billSummary}
+              businessName={business.name}
               badgeSource={selectedStamp.source}
               invoiceNumber={selectedStamp.invoiceNumber}
             />

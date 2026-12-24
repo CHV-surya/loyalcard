@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server"
-import { asc, desc } from "drizzle-orm"
+import { asc, desc, eq } from "drizzle-orm"
 import { z } from "zod"
 import { getDb } from "@/db"
 import { homeContentItems } from "@/db/schema"
@@ -37,6 +37,7 @@ export async function GET(request: Request) {
     const items = await db
       .select()
       .from(homeContentItems)
+      .where(eq(homeContentItems.businessId, guard.context.business.id))
       .orderBy(asc(homeContentItems.sortOrder), desc(homeContentItems.createdAt))
 
     return NextResponse.json({ items })
@@ -93,6 +94,7 @@ export async function POST(request: Request) {
     const [created] = await db
       .insert(homeContentItems)
       .values({
+        businessId: guard.context.business.id,
         contentType: input.contentType,
         badge: input.badge,
         title: input.title,

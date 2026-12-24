@@ -4,6 +4,11 @@ import crypto from "node:crypto"
 import { and, desc, eq, gte, sql } from "drizzle-orm"
 import { getDb } from "@/db"
 import {
+  ATTACH_BUSINESS_ID,
+  BUSINESS_PRESETS,
+  MANHAR_BUSINESS_ID,
+} from "@/constants/businesses"
+import {
   birthdayBenefitRedemptions,
   customerNotifications,
   customerProfiles,
@@ -58,6 +63,7 @@ import {
   dbTierToUi,
   mapEligibleVoucherSummary,
   mapStoreBillToDto,
+  resolveLocationShortNameById,
   toTimeLabel,
 } from "@/server/mappers"
 import type { SearchBillResultDto } from "@/types/billing"
@@ -104,41 +110,99 @@ export class BillingServiceError extends Error {
 }
 
 export const billingService = {
-  async listRecentBills(limit = 100) {
+  async listRecentBills(
+    limit = 100,
+    scope?: { businessId?: string; locationId?: string | null; overall?: boolean }
+  ) {
     const db = getDb()
+    const businessId = scope?.businessId || MANHAR_BUSINESS_ID
+    const locationId = scope?.locationId || null
     const rows = await db
       .select()
       .from(storeBills)
+      .where(
+        scope?.overall
+          ? undefined
+          : and(
+              eq(storeBills.businessId, businessId),
+              locationId ? eq(storeBills.locationId, locationId) : undefined
+            )
+      )
       .orderBy(desc(storeBills.billedAt))
       .limit(limit)
-    return rows.map(mapStoreBillToDto)
+
+    const homeLocationByCust = new Map<string, string | null>()
+    if (rows.length > 0) {
+      const custRows = await db
+        .select({
+          id: customerProfiles.id,
+          locationId: customerProfiles.locationId,
+        })
+        .from(customerProfiles)
+      for (const c of custRows) {
+        homeLocationByCust.set(c.id, c.locationId ?? null)
+      }
+    }
+
+    return rows.map((row) => {
+      const dto = mapStoreBillToDto(row)
+      const homeLocId = row.customerId
+        ? (homeLocationByCust.get(row.customerId) ?? null)
+        : null
+      return {
+        ...dto,
+        customerHomeLocationId: homeLocId,
+        customerHomeLocationShortName: resolveLocationShortNameById(homeLocId),
+        isCrossLocation: Boolean(
+          row.locationId && homeLocId && row.locationId !== homeLocId
+        ),
+      }
+    })
   },
 
   /**
    * Exact-match lookup of a stored bill by its manually entered Bill Number
    * (case-insensitive) or, for preserved historical bills without a manual bill
-   * number, by its system bill code. Returns the exact original stored snapshot
-   * with ZERO recalculation against current membership rules.
+   * number, by its system bill code. Scoped strictly to the authenticated business
+   * (and for location Managers, permits bills transacted at their location OR
+   * cross-location bills of their home customers).
    */
   async searchBillByNumber(
-    rawBillNumber: string
+    rawBillNumber: string,
+    scope?: { businessId?: string; locationId?: string | null; overall?: boolean }
   ): Promise<SearchBillResultDto | null> {
     const trimmed = rawBillNumber.trim()
     if (!trimmed) return null
     const normalized = trimmed.toUpperCase()
+    const businessId = scope?.businessId || MANHAR_BUSINESS_ID
+    const locationId = scope?.locationId || null
     const db = getDb()
 
     let [bill] = await db
       .select()
       .from(storeBills)
-      .where(eq(storeBills.manualBillNumberNormalized, normalized))
+      .where(
+        scope?.overall
+          ? eq(storeBills.manualBillNumberNormalized, normalized)
+          : and(
+              eq(storeBills.businessId, businessId),
+              eq(storeBills.manualBillNumberNormalized, normalized)
+            )
+      )
       .limit(1)
 
     if (!bill) {
       ;[bill] = await db
         .select()
         .from(storeBills)
-        .where(eq(storeBills.billCode, normalized))
+        .where(
+          scope?.overall
+            ? eq(storeBills.billCode, normalized)
+            : and(
+                eq(storeBills.businessId, businessId),
+                eq(storeBills.billCode, normalized)
+              )
+        )
         .limit(1)
     }
 
@@ -149,6 +213,7 @@ export const billingService = {
         ? db
             .select({
               phone: customerProfiles.phone,
+              locationId: customerProfiles.locationId,
             })
             .from(customerProfiles)
             .where(eq(customerProfiles.id, bill.customerId))
@@ -164,9 +229,19 @@ export const billingService = {
       db
         .select({ storeTimezone: storeSettings.storeTimezone })
         .from(storeSettings)
-        .where(eq(storeSettings.storeKey, "vastra_flagship"))
+        .where(eq(storeSettings.businessId, bill.businessId))
         .limit(1),
     ])
+
+    const customerHomeLocationId = customerRows[0]?.locationId ?? null
+
+    if (
+      locationId &&
+      bill.locationId !== locationId &&
+      customerHomeLocationId !== locationId
+    ) {
+      return null
+    }
 
     const storeTimezone =
       settingsRows[0]?.storeTimezone || DEFAULT_STORE_TIMEZONE
@@ -228,6 +303,17 @@ export const billingService = {
       },
       staffName: bill.staffNameSnapshot,
       staffRole: bill.staffRoleSnapshot,
+      locationId: bill.locationId ?? null,
+      transactionLocationShortName: resolveLocationShortNameById(bill.locationId),
+      customerHomeLocationId,
+      customerHomeLocationShortName: resolveLocationShortNameById(
+        customerHomeLocationId
+      ),
+      isCrossLocation: Boolean(
+        bill.locationId &&
+          customerHomeLocationId &&
+          bill.locationId !== customerHomeLocationId
+      ),
     }
   },
 
@@ -260,6 +346,8 @@ export const billingService = {
    *   every bill (including non-qualifying bills) in `store_bills`.
    */
   async confirmBillAtomic(params: {
+    businessId?: string
+    transactionLocationId?: string | null
     customerOrMembershipId: string
     manualBillNumber: string
     regularItemsAmountInr?: number
@@ -274,7 +362,7 @@ export const billingService = {
     isExchangePurchase?: boolean
     staffUserId?: string
     staffName: string
-    staffRole: "admin" | "staff"
+    staffRole: "admin" | "manager" | "staff"
     source?: "qr_scan" | "manual_lookup"
     idempotencyKey?: string
     bypassDuplicateCooldown?: boolean
@@ -344,9 +432,13 @@ export const billingService = {
 
     const rawOfferDiscount = params.manharOfferDiscountInr ?? 0
     if (!Number.isFinite(rawOfferDiscount) || rawOfferDiscount < 0) {
+      const bizName =
+        params.businessId === ATTACH_BUSINESS_ID
+          ? BUSINESS_PRESETS.ATTACH.name
+          : BUSINESS_PRESETS.MANHAR.name
       throw new BillingServiceError(
         "INVALID_DISCOUNT",
-        "MANHAR Discount cannot be negative."
+        `${bizName} Discount cannot be negative.`
       )
     }
     const manharOfferDiscount = roundCurrencyInr(rawOfferDiscount)
@@ -440,35 +532,7 @@ export const billingService = {
         }
       }
 
-      // 1b. Enforce server-side uniqueness on manually entered Bill Number
-      const [duplicateBill] = await tx
-        .select({
-          id: storeBills.id,
-          manualBillNumber: storeBills.manualBillNumber,
-        })
-        .from(storeBills)
-        .where(
-          eq(storeBills.manualBillNumberNormalized, manualBillNumberNormalized)
-        )
-        .limit(1)
-
-      if (duplicateBill) {
-        throw new BillingServiceError(
-          "DUPLICATE_BILL_NUMBER",
-          `Bill Number "${manualBillNumber}" has already been recorded. Enter a unique bill number.`
-        )
-      }
-
-      // 2. Load authoritative store configuration (cooldown, stamp rules, timezone, birthday mode)
-      const settings = await storeSettingsService.getStoreSettings(tx)
-      const cooldownSeconds = settings.duplicateStampCooldownSeconds
-      const configuredStampsPerCard = settings.stampsPerCard
-      const configuredStampsPerPurchase = settings.stampsPerPurchase
-      const storeTimezone = settings.storeTimezone || DEFAULT_STORE_TIMEZONE
-      const birthdayBenefitMode: BirthdayBenefitMode =
-        settings.birthdayBenefitMode
-
-      // 3. Locate & row-lock membership + customer profile
+      // 1b. Locate & row-lock membership + customer profile FIRST so business scope is authoritative
       const trimmedId = params.customerOrMembershipId.trim()
       const isUuid =
         /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(
@@ -479,23 +543,37 @@ export const billingService = {
         .select()
         .from(loyaltyMemberships)
         .where(
-          isUuid
-            ? eq(loyaltyMemberships.customerId, trimmedId)
-            : eq(loyaltyMemberships.membershipCode, trimmedId.toUpperCase())
+          params.businessId
+            ? and(
+                eq(loyaltyMemberships.businessId, params.businessId),
+                isUuid
+                  ? eq(loyaltyMemberships.customerId, trimmedId)
+                  : eq(loyaltyMemberships.membershipCode, trimmedId.toUpperCase())
+              )
+            : isUuid
+              ? eq(loyaltyMemberships.customerId, trimmedId)
+              : eq(loyaltyMemberships.membershipCode, trimmedId.toUpperCase())
         )
         .for("update")
 
       if (!membership) {
         throw new BillingServiceError(
           "UNKNOWN_CUSTOMER",
-          "Customer membership not found. Scan a valid MANHAR QR code or enter a registered Membership ID."
+          "Customer membership not found. Scan a valid membership QR code or enter a registered Membership ID."
         )
       }
 
       const [customer] = await tx
         .select()
         .from(customerProfiles)
-        .where(eq(customerProfiles.id, membership.customerId))
+        .where(
+          params.businessId
+            ? and(
+                eq(customerProfiles.id, membership.customerId),
+                eq(customerProfiles.businessId, params.businessId)
+              )
+            : eq(customerProfiles.id, membership.customerId)
+        )
         .for("update")
 
       if (!customer || customer.isArchived || customer.approvalStatus !== "APPROVED") {
@@ -507,8 +585,49 @@ export const billingService = {
         )
       }
 
+      const effectiveBusinessId = customer.businessId
+      // Actual Transaction Location: server-enforced Manager/branch location when provided;
+      // NEVER overwrites customer.locationId (Customer Home Location).
+      const effectiveLocationId =
+        params.transactionLocationId !== undefined
+          ? params.transactionLocationId
+          : (customer.locationId ?? null)
+
+      // 1c. Enforce server-side uniqueness on manually entered Bill Number within this business
+      const [duplicateBill] = await tx
+        .select({
+          id: storeBills.id,
+          manualBillNumber: storeBills.manualBillNumber,
+        })
+        .from(storeBills)
+        .where(
+          and(
+            eq(storeBills.businessId, effectiveBusinessId),
+            eq(storeBills.manualBillNumberNormalized, manualBillNumberNormalized)
+          )
+        )
+        .limit(1)
+
+      if (duplicateBill) {
+        throw new BillingServiceError(
+          "DUPLICATE_BILL_NUMBER",
+          `Bill Number "${manualBillNumber}" has already been recorded. Enter a unique bill number.`
+        )
+      }
+
+      // 2. Load authoritative business-scoped store configuration
+      const settings = await storeSettingsService.getStoreSettings(
+        tx,
+        effectiveBusinessId
+      )
+      const cooldownSeconds = settings.duplicateStampCooldownSeconds
+      const configuredStampsPerCard = settings.stampsPerCard
+      const configuredStampsPerPurchase = settings.stampsPerPurchase
+      const storeTimezone = settings.storeTimezone || DEFAULT_STORE_TIMEZONE
+      const birthdayBenefitMode: BirthdayBenefitMode =
+        settings.birthdayBenefitMode
+
       // 3b. Check if this manual bill number is reserved as a first-purchase bill reference
-      //     (Scenario B: customer approved before bill entered in billing ledger).
       const [reservedFirstBillOwner] = await tx
         .select({
           id: customerProfiles.id,
@@ -516,9 +635,12 @@ export const billingService = {
         })
         .from(customerProfiles)
         .where(
-          eq(
-            customerProfiles.firstPurchaseBillNumberNormalized,
-            manualBillNumberNormalized
+          and(
+            eq(customerProfiles.businessId, effectiveBusinessId),
+            eq(
+              customerProfiles.firstPurchaseBillNumberNormalized,
+              manualBillNumberNormalized
+            )
           )
         )
         .limit(1)
@@ -603,7 +725,11 @@ export const billingService = {
 
       // 6. Load customer's assigned membership tier config (never auto-upgrades)
       const tierCode = normalizeTierCode(membership.tier)
-      const tierConfig = await membershipService.getTierConfig(tierCode, tx)
+      const tierConfig = await membershipService.getTierConfig(
+        tierCode,
+        tx,
+        effectiveBusinessId
+      )
       const effectiveBadgesRequired = configuredStampsPerCard
 
       // 6a. Enforce individual 1-calendar-year badge expiry under row lock
@@ -670,12 +796,17 @@ export const billingService = {
           )
         }
 
-        await ensureMembershipTierDefaults(tx)
+        await ensureMembershipTierDefaults(tx, effectiveBusinessId)
         const tierRewardSlug = getTierRewardSlug(tierCode)
         const [tierRewardDef] = await tx
           .select()
           .from(rewardDefinitions)
-          .where(eq(rewardDefinitions.slug, tierRewardSlug))
+          .where(
+            and(
+              eq(rewardDefinitions.businessId, effectiveBusinessId),
+              eq(rewardDefinitions.slug, tierRewardSlug)
+            )
+          )
           .limit(1)
 
         if (!tierRewardDef) {
@@ -704,6 +835,8 @@ export const billingService = {
         const insertedVouchers = await tx
           .insert(rewardVouchers)
           .values({
+            businessId: effectiveBusinessId,
+            locationId: effectiveLocationId,
             voucherCode,
             rewardId: tierRewardDef.id,
             customerId: customer.id,
@@ -751,6 +884,8 @@ export const billingService = {
         const [redemptionRow] = await tx
           .insert(rewardRedemptions)
           .values({
+            businessId: effectiveBusinessId,
+            locationId: effectiveLocationId,
             redemptionCode,
             voucherId: ninthVoucher.id,
             voucherCodeSnapshot: ninthVoucher.voucherCode,
@@ -802,6 +937,8 @@ export const billingService = {
         const [billRow] = await tx
           .insert(storeBills)
           .values({
+            businessId: effectiveBusinessId,
+            locationId: effectiveLocationId,
             billCode,
             manualBillNumber,
             manualBillNumberNormalized,
@@ -847,6 +984,7 @@ export const billingService = {
           const insertedRedeemNotif = await tx
             .insert(customerNotifications)
             .values({
+              businessId: effectiveBusinessId,
               customerId: customer.id,
               category: "loyalty_updates",
               categoryLabel: "9th Purchase Reward Redeemed",
@@ -967,6 +1105,8 @@ export const billingService = {
         const [redemptionRow] = await tx
           .insert(rewardRedemptions)
           .values({
+            businessId: effectiveBusinessId,
+            locationId: effectiveLocationId,
             redemptionCode,
             voucherId: voucher.id,
             voucherCodeSnapshot: voucher.voucherCode,
@@ -1025,6 +1165,8 @@ export const billingService = {
         const [billRow] = await tx
           .insert(storeBills)
           .values({
+            businessId: effectiveBusinessId,
+            locationId: effectiveLocationId,
             billCode,
             manualBillNumber,
             manualBillNumberNormalized,
@@ -1070,6 +1212,7 @@ export const billingService = {
           const insertedRedeemNotif = await tx
             .insert(customerNotifications)
             .values({
+              businessId: effectiveBusinessId,
               customerId: customer.id,
               category: "loyalty_updates",
               categoryLabel: "Reward Redeemed",
@@ -1142,9 +1285,13 @@ export const billingService = {
       })
 
       if (categoryCalc.totalSavedInr > originalAmount) {
+        const bizName =
+          customer.businessId === ATTACH_BUSINESS_ID
+            ? BUSINESS_PRESETS.ATTACH.name
+            : BUSINESS_PRESETS.MANHAR.name
         throw new BillingServiceError(
           "DISCOUNT_EXCEEDS_BILL",
-          `Combined discounts (MANHAR Discount ₹${categoryCalc.manharOfferDiscountInr.toLocaleString("en-IN")} + ${tierConfig.displayName} Membership ₹${categoryCalc.membershipDiscountInr.toLocaleString("en-IN")}${categoryCalc.offerItemDiscountInr > 0 ? ` + Offer Discount ₹${categoryCalc.offerItemDiscountInr.toLocaleString("en-IN")}` : ""} = ₹${categoryCalc.totalSavedInr.toLocaleString("en-IN")}) cannot exceed Total Bill (₹${originalAmount.toLocaleString("en-IN")}).`
+          `Combined discounts (${bizName} Discount ₹${categoryCalc.manharOfferDiscountInr.toLocaleString("en-IN")} + ${tierConfig.displayName} Membership ₹${categoryCalc.membershipDiscountInr.toLocaleString("en-IN")}${categoryCalc.offerItemDiscountInr > 0 ? ` + Offer Discount ₹${categoryCalc.offerItemDiscountInr.toLocaleString("en-IN")}` : ""} = ₹${categoryCalc.totalSavedInr.toLocaleString("en-IN")}) cannot exceed Total Bill (₹${originalAmount.toLocaleString("en-IN")}).`
         )
       }
 
@@ -1251,6 +1398,8 @@ export const billingService = {
         const [txnRow] = await tx
           .insert(stampTransactions)
           .values({
+            businessId: effectiveBusinessId,
+            locationId: effectiveLocationId,
             transactionCode,
             customerId: customer.id,
             membershipId: membership.id,
@@ -1318,6 +1467,7 @@ export const billingService = {
           const insertedStampNotif = await tx
             .insert(customerNotifications)
             .values({
+              businessId: effectiveBusinessId,
               customerId: customer.id,
               category: "loyalty_updates",
               categoryLabel: "Loyalty Update",
@@ -1375,6 +1525,8 @@ export const billingService = {
       const [billRow] = await tx
         .insert(storeBills)
         .values({
+          businessId: effectiveBusinessId,
+          locationId: effectiveLocationId,
           billCode,
           manualBillNumber,
           manualBillNumberNormalized,
@@ -1433,6 +1585,8 @@ export const billingService = {
 
       if (birthdayBenefitApplied) {
         await tx.insert(birthdayBenefitRedemptions).values({
+          businessId: effectiveBusinessId,
+          locationId: effectiveLocationId,
           customerId: customer.id,
           membershipId: membership.id,
           billId: billRow.id,
@@ -1450,6 +1604,7 @@ export const billingService = {
           const insertedBdayNotif = await tx
             .insert(customerNotifications)
             .values({
+              businessId: effectiveBusinessId,
               customerId: customer.id,
               category: "birthday_gifts",
               categoryLabel: "Birthday Benefit",

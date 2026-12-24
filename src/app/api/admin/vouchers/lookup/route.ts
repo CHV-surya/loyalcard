@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server"
-import { desc, eq } from "drizzle-orm"
+import { and, desc, eq } from "drizzle-orm"
 import { z } from "zod"
 import { getDb } from "@/db"
 import {
@@ -20,7 +20,10 @@ const lookupSchema = z.object({
 })
 
 export async function POST(request: Request) {
-  const guard = await requireApiRoles(["admin", "staff"], request.headers)
+  const guard = await requireApiRoles(
+    ["admin", "manager", "staff"],
+    request.headers
+  )
   if (!guard.ok) return guard.response
 
   try {
@@ -34,9 +37,13 @@ export async function POST(request: Request) {
     }
 
     const code = parsed.data.voucherCode.toUpperCase()
+    const businessId = guard.context.business.id
     const db = getDb()
     const found = await db.query.rewardVouchers.findFirst({
-      where: eq(rewardVouchers.voucherCode, code),
+      where: and(
+        eq(rewardVouchers.voucherCode, code),
+        eq(rewardVouchers.businessId, businessId)
+      ),
       with: {
         customer: true,
         membership: true,
@@ -62,7 +69,7 @@ export async function POST(request: Request) {
     let customerDto = null
     if (found.customer) {
       const [tierConfig, stamps, vouchers, redemptions] = await Promise.all([
-        membershipService.getTierConfig(found.membership?.tier),
+        membershipService.getTierConfig(found.membership?.tier, db, businessId),
         db
           .select()
           .from(stampTransactions)

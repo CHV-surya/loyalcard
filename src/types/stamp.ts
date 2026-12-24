@@ -16,7 +16,7 @@ export interface StampTransactionRecord {
   newStamps: number
   stampsThreshold: number
   staffName: string
-  staffRole: "admin" | "staff"
+  staffRole: "admin" | "manager" | "staff"
   purchaseAmountInr?: number
   purchaseNote?: string
   invoiceNumber: string
@@ -27,7 +27,7 @@ export interface StampTransactionRecord {
 export interface IssueStampInput {
   customerId: string
   staffName: string
-  staffRole: "admin" | "staff"
+  staffRole: "admin" | "manager" | "staff"
   purchaseAmountInr?: number
   purchaseNote?: string
   bypassDuplicateCooldown?: boolean

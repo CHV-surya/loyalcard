@@ -41,6 +41,7 @@ export async function POST(request: Request) {
     }
 
     const result = await campaignsService.grantBirthdayRewardAtomic({
+      businessId: guard.context.business.id,
       customerId: parsed.data.customerId,
       birthdayYear: parsed.data.birthdayYear,
       staffUserId: guard.context.user.id,

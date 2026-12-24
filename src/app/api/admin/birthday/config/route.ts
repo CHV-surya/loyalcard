@@ -31,7 +31,8 @@ export async function PATCH(request: Request) {
     }
 
     const updated = await storeRepository.upsertSettings({
-      storeKey: "vastra_flagship",
+      businessId: guard.context.business.id,
+      storeKey: guard.context.business.storeKey,
       birthdayCampaignEnabled: parsed.data.enabled,
       birthdayTitle: parsed.data.title,
       birthdayMessage: parsed.data.message,

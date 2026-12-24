@@ -11,7 +11,9 @@ import {
   uuid,
   varchar,
 } from "drizzle-orm/pg-core"
+import { MANHAR_BUSINESS_ID } from "@/constants/businesses"
 import { users } from "./auth"
+import { businesses, businessLocations } from "./businesses"
 import { customerProfiles, loyaltyMemberships } from "./customers"
 import { membershipRewardTypeEnum, membershipTierCodeEnum } from "./enums"
 
@@ -24,6 +26,10 @@ export const membershipTierConfigs = pgTable(
   "membership_tier_configs",
   {
     id: uuid("id").defaultRandom().primaryKey(),
+    businessId: uuid("business_id")
+      .notNull()
+      .default(MANHAR_BUSINESS_ID)
+      .references(() => businesses.id, { onDelete: "restrict" }),
     tierCode: membershipTierCodeEnum("tier_code").notNull(),
     displayName: varchar("display_name", { length: 60 }).notNull(),
     membershipFeeInr: numeric("membership_fee_inr", {
@@ -60,7 +66,11 @@ export const membershipTierConfigs = pgTable(
       .notNull(),
   },
   (table) => [
-    uniqueIndex("membership_tier_configs_tier_code_uidx").on(table.tierCode),
+    uniqueIndex("membership_tier_configs_business_tier_code_uidx").on(
+      table.businessId,
+      table.tierCode
+    ),
+    index("membership_tier_configs_business_id_idx").on(table.businessId),
     check(
       "membership_tier_configs_fee_non_negative",
       sql`${table.membershipFeeInr} >= 0`
@@ -91,6 +101,13 @@ export const membershipTierAssignments = pgTable(
   "membership_tier_assignments",
   {
     id: uuid("id").defaultRandom().primaryKey(),
+    businessId: uuid("business_id")
+      .notNull()
+      .default(MANHAR_BUSINESS_ID)
+      .references(() => businesses.id, { onDelete: "restrict" }),
+    locationId: uuid("location_id").references(() => businessLocations.id, {
+      onDelete: "restrict",
+    }),
     customerId: uuid("customer_id")
       .notNull()
       .references(() => customerProfiles.id, { onDelete: "restrict" }),
@@ -138,6 +155,13 @@ export const membershipUpgradeRequests = pgTable(
   "membership_upgrade_requests",
   {
     id: uuid("id").defaultRandom().primaryKey(),
+    businessId: uuid("business_id")
+      .notNull()
+      .default(MANHAR_BUSINESS_ID)
+      .references(() => businesses.id, { onDelete: "restrict" }),
+    locationId: uuid("location_id").references(() => businessLocations.id, {
+      onDelete: "restrict",
+    }),
     requestCode: varchar("request_code", { length: 32 }).notNull(),
     customerId: uuid("customer_id")
       .notNull()
@@ -197,6 +221,10 @@ export const membershipUpgradeRequests = pgTable(
     index("membership_upgrade_requests_customer_idx").on(
       table.customerId,
       table.createdAt
+    ),
+    index("membership_upgrade_requests_business_location_idx").on(
+      table.businessId,
+      table.locationId
     ),
     index("membership_upgrade_requests_status_idx").on(
       table.status,

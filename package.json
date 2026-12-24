@@ -30,7 +30,8 @@
     "first-bill:verify": "tsx --conditions=react-server src/db/verify-first-purchase-approval.ts",
     "delete:verify": "tsx --conditions=react-server src/db/verify-permanent-delete.ts",
     "birthday-config:verify": "tsx --conditions=react-server src/db/verify-birthday-config.ts",
-    "notif-prefs:verify": "tsx --conditions=react-server src/db/verify-notification-preferences.ts"
+    "notif-prefs:verify": "tsx --conditions=react-server src/db/verify-notification-preferences.ts",
+    "multi-business:verify": "tsx --conditions=react-server src/db/verify-multi-business.ts"
   },
   "dependencies": {
     "@aws-sdk/client-s3": "^3.1189.0",

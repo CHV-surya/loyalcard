@@ -1,6 +1,7 @@
 import { ROUTES } from "@/constants/routes"
 
-export type AppRole = "admin" | "staff" | "customer"
+export type AppRole = "admin" | "manager" | "staff" | "customer"
+export type StoreAppRole = "admin" | "manager" | "staff"
 
 export const STAFF_PERMITTED_ADMIN_ROUTES: readonly string[] = [
   ROUTES.admin.dashboard,
@@ -19,6 +20,7 @@ export const ADMIN_ONLY_ROUTES: readonly string[] = [
 export const ROLE_PERMISSIONS: Record<AppRole, readonly string[]> = {
   admin: [
     "admin:dashboard",
+    "admin:overall_overview",
     "customers:read",
     "customers:write",
     "customers:delete",
@@ -31,6 +33,13 @@ export const ROLE_PERMISSIONS: Record<AppRole, readonly string[]> = {
     "reports:view",
     "settings:manage",
     "staff:manage",
+    "managers:manage",
+  ],
+  manager: [
+    "admin:dashboard",
+    "customers:read",
+    "stamps:issue",
+    "rewards:redeem",
   ],
   staff: [
     "admin:dashboard",
@@ -46,15 +55,31 @@ export const ROLE_PERMISSIONS: Record<AppRole, readonly string[]> = {
   ],
 }
 
-export function isStoreRole(role: string | undefined | null): role is "admin" | "staff" {
-  return role === "admin" || role === "staff"
+export function isStoreRole(
+  role: string | undefined | null
+): role is StoreAppRole {
+  return role === "admin" || role === "manager" || role === "staff"
 }
 
 export function isAdminRole(role: string | undefined | null): role is "admin" {
   return role === "admin"
 }
 
-export function isCustomerRole(role: string | undefined | null): role is "customer" {
+export function isSuperAdminRole(
+  role: string | undefined | null
+): role is "admin" {
+  return role === "admin"
+}
+
+export function isManagerRole(
+  role: string | undefined | null
+): role is "manager" {
+  return role === "manager"
+}
+
+export function isCustomerRole(
+  role: string | undefined | null
+): role is "customer" {
   return role === "customer"
 }
 
@@ -63,12 +88,12 @@ export function hasPermission(role: AppRole, permission: string): boolean {
 }
 
 /**
- * Checks whether an authenticated store user (`admin` or `staff`) may access
- * a given `/admin/*` pathname.
+ * Checks whether an authenticated store user (`admin`, `manager`, or `staff`) may
+ * access a given `/admin/*` pathname.
  */
 export function canAccessAdminPath(role: AppRole, pathname: string): boolean {
   if (role === "admin") return true
-  if (role !== "staff") return false
+  if (role !== "manager" && role !== "staff") return false
 
   if (pathname === ROUTES.admin.dashboard) return true
   if (

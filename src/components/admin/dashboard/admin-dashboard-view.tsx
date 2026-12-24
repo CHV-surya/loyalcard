@@ -1,8 +1,17 @@
 "use client"
 
 import * as React from "react"
-import { AlertCircle, RefreshCw } from "lucide-react"
+import Link from "next/link"
+import {
+  AlertCircle,
+  ArrowUpRight,
+  Building2,
+  MapPin,
+  RefreshCw,
+  UserCog,
+} from "lucide-react"
 import { PageHeader } from "@/components/shared/page-header"
+import { SurfaceCard } from "@/components/shared/surface-card"
 import { Button } from "@/components/ui/button"
 import { DashboardFilters } from "@/components/admin/dashboard/dashboard-filters"
 import { KpiCard } from "@/components/admin/dashboard/kpi-card"
@@ -13,6 +22,10 @@ import { CustomerInsightsCard } from "@/components/admin/dashboard/customer-insi
 import { RecentActivityCard } from "@/components/admin/dashboard/recent-activity-card"
 import { DashboardSkeleton } from "@/components/admin/dashboard/dashboard-skeleton"
 import { useStoreSettings } from "@/hooks/use-store-settings"
+import { useStoreAuth } from "@/hooks/use-auth"
+import { useAdminLocationFilter } from "@/hooks/use-admin-location-filter"
+import { ROUTES } from "@/constants/routes"
+import { formatCurrencyInr } from "@/lib/customer-utils"
 import { vastraToast } from "@/lib/toast"
 import type {
   ChartGranularity,
@@ -28,6 +41,13 @@ const DEFAULT_CUSTOM_RANGE: CustomDateRange = {
 
 export function AdminDashboardView() {
   const { storeInfo } = useStoreSettings()
+  const {
+    user,
+    isOverallOverview,
+    selectedLocation,
+    switchScope,
+  } = useStoreAuth()
+  const { selectedLocation: filterLocation } = useAdminLocationFilter()
   const [preset, setPreset] = React.useState<DateRangePreset>("30d")
   const [customRange, setCustomRange] =
     React.useState<CustomDateRange>(DEFAULT_CUSTOM_RANGE)
@@ -47,6 +67,9 @@ export function AdminDashboardView() {
         if (targetPreset === "custom") {
           params.set("from", targetRange.from)
           params.set("to", targetRange.to)
+        }
+        if (filterLocation && filterLocation !== "all") {
+          params.set("location", filterLocation)
         }
         const res = await fetch(`/api/admin/dashboard?${params.toString()}`, {
           credentials: "include",
@@ -70,7 +93,7 @@ export function AdminDashboardView() {
         }
       }
     },
-    []
+    [filterLocation]
   )
 
   React.useEffect(() => {
@@ -124,22 +147,51 @@ export function AdminDashboardView() {
     setIsLoading(false)
   }
 
+  const headerEyebrow = isOverallOverview
+    ? "Super Admin · Combined Platform Pulse"
+    : selectedLocation
+      ? `ATTACH · ${selectedLocation.shortName} Branch`
+      : `${storeInfo.storeTitle} · Live Loyalty Pulse`
+
+  const headerTitle = isOverallOverview
+    ? "Overall Overview"
+    : selectedLocation
+      ? `ATTACH ${selectedLocation.shortName} Overview`
+      : "Store Overview"
+
+  const headerDesc = isOverallOverview
+    ? `${dataset?.periodLabel ?? "Loading period…"} · Combined metrics across MANHAR, ATTACH Vizag & ATTACH Bobbili`
+    : `${dataset?.periodLabel ?? "Loading period…"} · ${
+        selectedLocation ? selectedLocation.name : storeInfo.location
+      }`
+
   return (
     <div className="space-y-6">
       <PageHeader
-        eyebrow={`${storeInfo.storeTitle} · Live Loyalty Pulse`}
-        title="Store Overview"
-        description={`${dataset?.periodLabel ?? "Loading period…"} · ${storeInfo.location}`}
+        eyebrow={headerEyebrow}
+        title={headerTitle}
+        description={headerDesc}
         actions={
-          <DashboardFilters
-            preset={preset}
-            customRange={customRange}
-            periodLabel={dataset?.periodLabel ?? "Last 30 Days"}
-            isRefreshing={isLoading}
-            onSelectPreset={handleSelectPreset}
-            onApplyCustomRange={handleApplyCustomRange}
-            onRefresh={() => void handleRefresh()}
-          />
+          <div className="flex flex-wrap items-center gap-2">
+            {user.role === "admin" && (
+              <Link
+                href={`${ROUTES.admin.settings}#managers`}
+                className="inline-flex h-9 items-center gap-1.5 rounded-xl border border-[#D6B15E]/60 bg-[#FBF4E4] px-3 text-xs font-semibold text-[#0D1F36] transition-colors hover:bg-[#F3E8CE]"
+              >
+                <UserCog className="size-3.5" />
+                <span>Managers</span>
+              </Link>
+            )}
+            <DashboardFilters
+              preset={preset}
+              customRange={customRange}
+              periodLabel={dataset?.periodLabel ?? "Last 30 Days"}
+              isRefreshing={isLoading}
+              onSelectPreset={handleSelectPreset}
+              onApplyCustomRange={handleApplyCustomRange}
+              onRefresh={() => void handleRefresh()}
+            />
+          </div>
         }
       />
 
@@ -176,6 +228,110 @@ export function AdminDashboardView() {
               <KpiCard key={metric.id} metric={metric} />
             ))}
           </section>
+
+          {/* Super Admin Overall Overview: Separate Business & Location Breakdown */}
+          {dataset.overallBreakdown && dataset.overallBreakdown.length > 0 && (
+            <section
+              aria-label="Business and Location Performance Breakdown"
+              className="space-y-3"
+            >
+              <div className="flex items-center justify-between gap-2">
+                <div>
+                  <p className="text-[11px] font-semibold tracking-[0.16em] text-[#142B4A] uppercase">
+                    Operational Areas
+                  </p>
+                  <h2 className="font-serif text-lg font-semibold text-[#202833]">
+                    Business &amp; Location Breakdown
+                  </h2>
+                </div>
+                <span className="text-xs text-[#687386]">
+                  Select any card to focus on that operational area
+                </span>
+              </div>
+              <div className="grid grid-cols-1 gap-4 md:grid-cols-3">
+                {dataset.overallBreakdown.map((area) => {
+                  const isManharArea = area.businessCode === "MANHAR"
+                  return (
+                    <button
+                      key={area.scope}
+                      type="button"
+                      onClick={() => void switchScope(area.scope)}
+                      className="cursor-pointer text-left focus:outline-none"
+                    >
+                      <SurfaceCard
+                        tone="white"
+                        padding="md"
+                        hoverable
+                        className="h-full space-y-3"
+                      >
+                        <div className="flex items-center justify-between gap-2">
+                          <div className="flex items-center gap-2.5">
+                            <span
+                              className={
+                                isManharArea
+                                  ? "flex size-9 items-center justify-center rounded-xl bg-[#063D2E] text-[#D9AD52]"
+                                  : "flex size-9 items-center justify-center rounded-xl bg-[#142B4A] text-[#D6B15E]"
+                              }
+                            >
+                              {isManharArea ? (
+                                <Building2 className="size-4" />
+                              ) : (
+                                <MapPin className="size-4" />
+                              )}
+                            </span>
+                            <div>
+                              <p className="font-serif text-base font-semibold text-[#202833]">
+                                {area.label}
+                              </p>
+                              <p className="text-[11px] text-[#687386]">
+                                {isManharArea ? "Flagship Business" : "ATTACH Branch"}
+                              </p>
+                            </div>
+                          </div>
+                          <ArrowUpRight className="size-4 text-[#687386]" />
+                        </div>
+
+                        <div className="grid grid-cols-2 gap-2 border-t border-[#E4E8ED] pt-3 text-xs">
+                          <div>
+                            <p className="text-[10px] text-[#687386] uppercase">
+                              Customers
+                            </p>
+                            <p className="font-serif text-base font-semibold text-[#202833] tabular-nums">
+                              {area.customersCount.toLocaleString("en-IN")}
+                            </p>
+                          </div>
+                          <div>
+                            <p className="text-[10px] text-[#687386] uppercase">
+                              Stamps Issued
+                            </p>
+                            <p className="font-serif text-base font-semibold text-[#202833] tabular-nums">
+                              {area.stampsIssued.toLocaleString("en-IN")}
+                            </p>
+                          </div>
+                          <div>
+                            <p className="text-[10px] text-[#687386] uppercase">
+                              Bills Recorded
+                            </p>
+                            <p className="font-semibold text-[#202833] tabular-nums">
+                              {area.billsCount.toLocaleString("en-IN")}
+                            </p>
+                          </div>
+                          <div>
+                            <p className="text-[10px] text-[#687386] uppercase">
+                              Net Sales
+                            </p>
+                            <p className="font-semibold text-[#142B4A] tabular-nums">
+                              {formatCurrencyInr(area.salesInr)}
+                            </p>
+                          </div>
+                        </div>
+                      </SurfaceCard>
+                    </button>
+                  )
+                })}
+              </div>
+            </section>
+          )}
 
           <section className="grid grid-cols-1 gap-6 xl:grid-cols-12">
             <div className="xl:col-span-8">

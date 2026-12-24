@@ -5,9 +5,18 @@ export const userAccountTypeEnum = pgEnum("user_account_type", [
   "customer",
 ])
 
-export const appRoleEnum = pgEnum("app_role", ["admin", "staff", "customer"])
+export const appRoleEnum = pgEnum("app_role", [
+  "admin",
+  "manager",
+  "staff",
+  "customer",
+])
 
-export const staffRoleCodeEnum = pgEnum("staff_role_code", ["admin", "staff"])
+export const staffRoleCodeEnum = pgEnum("staff_role_code", [
+  "admin",
+  "manager",
+  "staff",
+])
 
 export const customerStatusEnum = pgEnum("customer_status", [
   "active",

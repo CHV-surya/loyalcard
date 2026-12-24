@@ -55,6 +55,7 @@ export function copySetCookieHeaders(
 
 export async function ensureStoreRolesAndSettings(): Promise<{
   adminRoleId: string
+  managerRoleId: string
   staffRoleId: string
 }> {
   const db = getDb()
@@ -64,10 +65,17 @@ export async function ensureStoreRolesAndSettings(): Promise<{
     .values([
       {
         code: "admin",
-        name: "Store Administrator",
+        name: "Super Administrator",
         description:
-          "Full access to MANHAR store administration, staff management, campaigns, reports, and settings.",
+          "Global Super Admin access across MANHAR, ATTACH Vizag, ATTACH Bobbili, manager provisioning, campaigns, and settings.",
         permissions: [...ROLE_PERMISSIONS.admin],
+      },
+      {
+        code: "manager",
+        name: "Location Manager",
+        description:
+          "Location-scoped operational access for an assigned ATTACH branch (customer lookup, Scan & Stamp, billing, and local transaction visibility).",
+        permissions: [...ROLE_PERMISSIONS.manager],
       },
       {
         code: "staff",
@@ -88,14 +96,16 @@ export async function ensureStoreRolesAndSettings(): Promise<{
 
   const allRoles = await db.select().from(roles)
   const adminRole = allRoles.find((r) => r.code === "admin")
+  const managerRole = allRoles.find((r) => r.code === "manager")
   const staffRole = allRoles.find((r) => r.code === "staff")
 
-  if (!adminRole || !staffRole) {
+  if (!adminRole || !managerRole || !staffRole) {
     throw new Error("Failed to initialize store roles in PostgreSQL.")
   }
 
   return {
     adminRoleId: adminRole.id,
+    managerRoleId: managerRole.id,
     staffRoleId: staffRole.id,
   }
 }
@@ -138,28 +148,39 @@ export async function generateNextMembershipCode(): Promise<string> {
 }
 
 export interface ProvisionStoreUserParams {
+  businessId?: string
+  locationId?: string | null
+  createdByUserId?: string | null
   fullName: string
+  username?: string
   email: string
   password: string
-  role: "admin" | "staff"
+  role: "admin" | "manager" | "staff"
   designation: string
   phone?: string | null
 }
 
 /**
- * Atomically provisions an Admin or Staff user using Better Auth's official
- * password hasher without creating a session or overwriting the caller's cookie.
+ * Atomically provisions a Super Admin, Location Manager, or Staff user using Better Auth's
+ * official password hasher without creating a session or overwriting the caller's cookie.
  */
 export async function provisionStoreAccount(params: ProvisionStoreUserParams) {
   const db = getDb()
   const normalizedEmail = params.email.trim().toLowerCase()
   const cleanName = params.fullName.trim()
+  const loginName = (params.username?.trim() || cleanName).trim()
   const normalizedPhone = params.phone?.trim()
     ? normalizePhone(params.phone)
     : null
 
-  const { adminRoleId, staffRoleId } = await ensureStoreRolesAndSettings()
-  const roleId = params.role === "admin" ? adminRoleId : staffRoleId
+  const { adminRoleId, managerRoleId, staffRoleId } =
+    await ensureStoreRolesAndSettings()
+  const roleId =
+    params.role === "admin"
+      ? adminRoleId
+      : params.role === "manager"
+        ? managerRoleId
+        : staffRoleId
 
   const ctx = await auth.$context
   const passwordHash = await ctx.password.hash(params.password)
@@ -169,7 +190,8 @@ export async function provisionStoreAccount(params: ProvisionStoreUserParams) {
     const [createdUser] = await tx
       .insert(users)
       .values({
-        name: cleanName,
+        ...(params.businessId ? { businessId: params.businessId } : {}),
+        name: loginName,
         fullName: cleanName,
         email: normalizedEmail,
         emailVerified: true,
@@ -181,6 +203,7 @@ export async function provisionStoreAccount(params: ProvisionStoreUserParams) {
       })
       .returning({
         id: users.id,
+        businessId: users.businessId,
         email: users.email,
         name: users.name,
         fullName: users.fullName,
@@ -200,6 +223,9 @@ export async function provisionStoreAccount(params: ProvisionStoreUserParams) {
     const [createdStaff] = await tx
       .insert(staffProfiles)
       .values({
+        ...(params.businessId ? { businessId: params.businessId } : {}),
+        locationId: params.locationId ?? null,
+        createdByUserId: params.createdByUserId ?? null,
         userId: createdUser.id,
         roleId,
         designation: params.designation.trim(),
@@ -209,10 +235,14 @@ export async function provisionStoreAccount(params: ProvisionStoreUserParams) {
       })
       .returning({
         id: staffProfiles.id,
+        businessId: staffProfiles.businessId,
+        locationId: staffProfiles.locationId,
+        createdByUserId: staffProfiles.createdByUserId,
         designation: staffProfiles.designation,
         phone: staffProfiles.phone,
         joinedAt: staffProfiles.joinedAt,
         isActive: staffProfiles.isActive,
+        createdAt: staffProfiles.createdAt,
       })
 
     return {
@@ -220,6 +250,21 @@ export async function provisionStoreAccount(params: ProvisionStoreUserParams) {
       staffProfile: createdStaff,
     }
   })
+}
+
+export async function resetUserCredentialPassword(
+  userId: string,
+  newPlainPassword: string
+): Promise<void> {
+  const db = getDb()
+  const ctx = await auth.$context
+  const passwordHash = await ctx.password.hash(newPlainPassword)
+  await db
+    .update(accounts)
+    .set({ password: passwordHash, updatedAt: new Date() })
+    .where(
+      sql`${accounts.userId} = ${userId} AND ${accounts.providerId} = 'credential'`
+    )
 }
 
 export async function verifyUserCredentialPassword(

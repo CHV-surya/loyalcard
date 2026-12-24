@@ -15,7 +15,10 @@ const redeemVoucherBodySchema = z.object({
 })
 
 export async function POST(request: Request) {
-  const guard = await requireApiRoles(["admin", "staff"], request.headers)
+  const guard = await requireApiRoles(
+    ["admin", "manager", "staff"],
+    request.headers
+  )
   if (!guard.ok) return guard.response
 
   const rate = await checkApiRateLimit({
@@ -42,6 +45,7 @@ export async function POST(request: Request) {
 
     const staffRole = guard.context.user.role === "admin" ? "admin" : "staff"
     const result = await loyaltyTransactionService.redeemVoucherAtomic({
+      businessId: guard.context.business.id,
       voucherCode: parsed.data.voucherCode,
       staffUserId: guard.context.user.id,
       staffName: guard.context.user.name,

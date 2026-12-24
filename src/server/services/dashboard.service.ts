@@ -3,15 +3,23 @@ import "server-only"
 import { and, desc, eq } from "drizzle-orm"
 import { getDb } from "@/db"
 import {
+  ATTACH_BOBBILI_LOCATION_ID,
+  ATTACH_BUSINESS_ID,
+  ATTACH_VIZAG_LOCATION_ID,
+  MANHAR_BUSINESS_ID,
+} from "@/constants/businesses"
+import {
   customerProfiles,
   rewardDefinitions,
   rewardRedemptions,
   rewardVouchers,
   stampTransactions,
+  storeBills,
 } from "@/db/schema"
 import {
   dbRewardCategoryToUi,
   dbTierToUi,
+  resolveLocationShortNameById,
   toIsoDate,
   toRelativeTimestamp,
 } from "@/server/mappers"
@@ -22,6 +30,7 @@ import type {
   DashboardActivityItem,
   DashboardDataset,
   DateRangePreset,
+  OperationalAreaBreakdown,
   TopRewardMetric,
   VisitTrendPoint,
 } from "@/types/dashboard"
@@ -220,35 +229,107 @@ function buildVisitSeries(
 export const dashboardService = {
   async getLiveDashboardData(
     preset: DateRangePreset,
-    customRange?: CustomDateRange
+    customRange?: CustomDateRange,
+    scope?: {
+      businessId?: string
+      locationId?: string | null
+      overall?: boolean
+    }
   ): Promise<DashboardDataset> {
     const db = getDb()
+    const isOverall = Boolean(scope?.overall)
+    const businessId = scope?.businessId || MANHAR_BUSINESS_ID
+    const locationId = isOverall ? null : (scope?.locationId || null)
     const { start, end, prevStart, periodLabel, comparisonLabel } = resolveWindow(
       preset,
       customRange
     )
 
-    const [profiles, allStamps, allRewards, allVouchers, allRedemptions] =
-      await Promise.all([
-        db.query.customerProfiles.findMany({
-          where: and(
-            eq(customerProfiles.isArchived, false),
-            eq(customerProfiles.approvalStatus, "APPROVED")
-          ),
-          with: { loyaltyMembership: true },
-          orderBy: [desc(customerProfiles.createdAt)],
-        }),
-        db
-          .select()
-          .from(stampTransactions)
-          .orderBy(desc(stampTransactions.issuedAt)),
-        db.select().from(rewardDefinitions),
-        db.select().from(rewardVouchers),
-        db
-          .select()
-          .from(rewardRedemptions)
-          .orderBy(desc(rewardRedemptions.redeemedAt)),
-      ])
+    const [
+      profiles,
+      allStamps,
+      allRewards,
+      allVouchers,
+      allRedemptions,
+      allBills,
+    ] = await Promise.all([
+      db.query.customerProfiles.findMany({
+        where: and(
+          isOverall ? undefined : eq(customerProfiles.businessId, businessId),
+          locationId ? eq(customerProfiles.locationId, locationId) : undefined,
+          eq(customerProfiles.isArchived, false),
+          eq(customerProfiles.approvalStatus, "APPROVED")
+        ),
+        with: { loyaltyMembership: true },
+        orderBy: [desc(customerProfiles.createdAt)],
+      }),
+      db
+        .select()
+        .from(stampTransactions)
+        .where(
+          isOverall
+            ? undefined
+            : and(
+                eq(stampTransactions.businessId, businessId),
+                locationId
+                  ? eq(stampTransactions.locationId, locationId)
+                  : undefined
+              )
+        )
+        .orderBy(desc(stampTransactions.issuedAt)),
+      db
+        .select()
+        .from(rewardDefinitions)
+        .where(isOverall ? undefined : eq(rewardDefinitions.businessId, businessId)),
+      db
+        .select()
+        .from(rewardVouchers)
+        .where(
+          isOverall
+            ? undefined
+            : and(
+                eq(rewardVouchers.businessId, businessId),
+                locationId
+                  ? eq(rewardVouchers.locationId, locationId)
+                  : undefined
+              )
+        ),
+      db
+        .select()
+        .from(rewardRedemptions)
+        .where(
+          isOverall
+            ? undefined
+            : and(
+                eq(rewardRedemptions.businessId, businessId),
+                locationId
+                  ? eq(rewardRedemptions.locationId, locationId)
+                  : undefined
+              )
+        )
+        .orderBy(desc(rewardRedemptions.redeemedAt)),
+      isOverall
+        ? db.select().from(storeBills)
+        : Promise.resolve([] as (typeof storeBills.$inferSelect)[]),
+    ])
+
+    const homeLocByCustomerId = new Map<string, string | null>()
+    if (locationId) {
+      const bizCustRows = await db
+        .select({
+          id: customerProfiles.id,
+          locationId: customerProfiles.locationId,
+        })
+        .from(customerProfiles)
+        .where(eq(customerProfiles.businessId, businessId))
+      for (const c of bizCustRows) {
+        homeLocByCustomerId.set(c.id, c.locationId ?? null)
+      }
+    } else {
+      for (const p of profiles) {
+        homeLocByCustomerId.set(p.id, p.locationId ?? null)
+      }
+    }
 
     const inCurrent = (dt: Date | string) => {
       const ms = new Date(dt).getTime()
@@ -346,16 +427,30 @@ export const dashboardService = {
 
     // Recent activities merged from stamps, redemptions, and new registrations
     const recentActivities: DashboardActivityItem[] = [
-      ...allStamps.slice(0, 12).map((s) => ({
-        id: `st-${s.id}`,
-        customerName: s.customerNameSnapshot,
-        customerInitials: getInitials(s.customerNameSnapshot),
-        memberCode: s.membershipCodeSnapshot,
-        type: "stamp" as const,
-        summary: `${s.stampsIssued} stamp issued (${s.newStamps}/${s.stampsThresholdSnapshot}) · ${s.purchaseNote ?? "Boutique Purchase"}`,
-        timestamp: toRelativeTimestamp(s.issuedAt),
-        status: s.status === "card_completed" ? ("verified" as const) : ("completed" as const),
-      })),
+      ...allStamps.slice(0, 12).map((s) => {
+        const homeLocId = homeLocByCustomerId.get(s.customerId) ?? null
+        const txnLocName = resolveLocationShortNameById(s.locationId)
+        const homeLocName = resolveLocationShortNameById(homeLocId)
+        const crossLocTag =
+          txnLocName && homeLocName && s.locationId !== homeLocId
+            ? ` · Home: ${homeLocName} → Purchased at ${txnLocName}`
+            : txnLocName
+              ? ` · ${txnLocName}`
+              : ""
+        return {
+          id: `st-${s.id}`,
+          customerName: s.customerNameSnapshot,
+          customerInitials: getInitials(s.customerNameSnapshot),
+          memberCode: s.membershipCodeSnapshot,
+          type: "stamp" as const,
+          summary: `${s.stampsIssued} stamp issued (${s.newStamps}/${s.stampsThresholdSnapshot}) · ${s.purchaseNote ?? "Store Purchase"}${crossLocTag}`,
+          timestamp: toRelativeTimestamp(s.issuedAt),
+          status:
+            s.status === "card_completed"
+              ? ("verified" as const)
+              : ("completed" as const),
+        }
+      }),
       ...allRedemptions.slice(0, 10).map((r) => ({
         id: `rdm-${r.id}`,
         customerName: r.customerNameSnapshot,
@@ -366,16 +461,23 @@ export const dashboardService = {
         timestamp: toRelativeTimestamp(r.redeemedAt),
         status: "redeemed" as const,
       })),
-      ...profiles.slice(0, 8).map((p) => ({
-        id: `reg-${p.id}`,
-        customerName: p.fullName,
-        customerInitials: getInitials(p.fullName),
-        memberCode: p.loyaltyMembership?.membershipCode ?? "VST-NEW",
-        type: "registration" as const,
-        summary: `Joined MANHAR Atelier Circle (${dbTierToUi(p.loyaltyMembership?.tier)} Tier)`,
-        timestamp: toRelativeTimestamp(p.createdAt),
-        status: "new" as const,
-      })),
+      ...profiles.slice(0, 8).map((p) => {
+        const locLabel = resolveLocationShortNameById(p.locationId)
+        const bizLabel =
+          p.businessId === ATTACH_BUSINESS_ID
+            ? `ATTACH${locLabel ? ` ${locLabel}` : ""}`
+            : "MANHAR"
+        return {
+          id: `reg-${p.id}`,
+          customerName: p.fullName,
+          customerInitials: getInitials(p.fullName),
+          memberCode: p.loyaltyMembership?.membershipCode ?? "VST-NEW",
+          type: "registration" as const,
+          summary: `Joined ${bizLabel} (${dbTierToUi(p.loyaltyMembership?.tier)} Tier)`,
+          timestamp: toRelativeTimestamp(p.createdAt),
+          status: "new" as const,
+        }
+      }),
     ].slice(0, 16)
 
     // Customer insight segments
@@ -459,9 +561,75 @@ export const dashboardService = {
         )
       )
 
+    let overallBreakdown: OperationalAreaBreakdown[] | undefined
+    if (isOverall) {
+      const computeBreakdown = (
+        targetScope: OperationalAreaBreakdown["scope"],
+        label: string,
+        bizCode: "MANHAR" | "ATTACH",
+        targetBizId: string,
+        targetLocId: string | null
+      ): OperationalAreaBreakdown => {
+        const custCount = profiles.filter(
+          (p) =>
+            p.businessId === targetBizId &&
+            (targetLocId ? p.locationId === targetLocId : true)
+        ).length
+        const areaStamps = allStamps.filter(
+          (s) =>
+            s.businessId === targetBizId &&
+            (targetLocId ? s.locationId === targetLocId : true)
+        )
+        const areaBills = allBills.filter(
+          (b) =>
+            b.businessId === targetBizId &&
+            (targetLocId ? b.locationId === targetLocId : true)
+        )
+        const areaRedemptions = allRedemptions.filter(
+          (r) =>
+            r.businessId === targetBizId &&
+            (targetLocId ? r.locationId === targetLocId : true)
+        )
+        return {
+          scope: targetScope,
+          label,
+          businessCode: bizCode,
+          customersCount: custCount,
+          stampsIssued: areaStamps.reduce((sum, s) => sum + s.stampsIssued, 0),
+          billsCount: areaBills.length,
+          salesInr: Math.round(
+            areaBills.reduce(
+              (sum, b) => sum + Number(b.finalPayableAmountInr ?? 0),
+              0
+            )
+          ),
+          rewardsRedeemed: areaRedemptions.length,
+        }
+      }
+
+      overallBreakdown = [
+        computeBreakdown("MANHAR", "MANHAR Shopping Mall", "MANHAR", MANHAR_BUSINESS_ID, null),
+        computeBreakdown(
+          "ATTACH_VIZAG",
+          "ATTACH · Vizag",
+          "ATTACH",
+          ATTACH_BUSINESS_ID,
+          ATTACH_VIZAG_LOCATION_ID
+        ),
+        computeBreakdown(
+          "ATTACH_BOBBILI",
+          "ATTACH · Bobbili",
+          "ATTACH",
+          ATTACH_BUSINESS_ID,
+          ATTACH_BOBBILI_LOCATION_ID
+        ),
+      ]
+    }
+
     return {
       periodLabel,
       comparisonLabel,
+      overallBreakdown,
       kpis: [
         {
           id: "total-customers",

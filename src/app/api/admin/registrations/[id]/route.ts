@@ -40,11 +40,13 @@ export async function PATCH(
     }
 
     const updated = await registrationApprovalService.reviewRegistrationAtomic({
+      businessId: guard.context.business.id,
       customerId: id,
       decision: parsed.data.decision,
       manualBillNumber: parsed.data.manualBillNumber,
       adminUserId: guard.context.user.id,
-      adminName: guard.context.user.name || "MANHAR Admin",
+      adminName:
+        guard.context.user.name || `${guard.context.business.name} Admin`,
       rejectionReason: parsed.data.rejectionReason,
     })
 

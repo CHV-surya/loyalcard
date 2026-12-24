@@ -14,6 +14,10 @@ import {
 } from "@/db/schema"
 import { requireApiRoles } from "@/lib/server-auth"
 import {
+  resolveLocationForBusiness,
+  resolveSessionLocationScope,
+} from "@/lib/business-scope"
+import {
   generateNextMembershipCode,
   normalizePhone,
 } from "@/lib/server-auth-helpers"
@@ -54,10 +58,15 @@ const createCustomerBodySchema = z.object({
   tier: z
     .enum(["Silver", "Gold", "Platinum", "silver", "gold", "platinum"])
     .optional(),
+  locationCode: z.string().trim().max(64).optional(),
+  locationId: z.string().trim().max(64).optional(),
 })
 
 export async function GET(request: Request) {
-  const guard = await requireApiRoles(["admin", "staff"], request.headers)
+  const guard = await requireApiRoles(
+    ["admin", "manager", "staff"],
+    request.headers
+  )
   if (!guard.ok) return guard.response
 
   try {
@@ -65,38 +74,82 @@ export async function GET(request: Request) {
     const url = new URL(request.url)
     const search = (url.searchParams.get("search") || "").trim().toLowerCase()
     const statusFilter = (url.searchParams.get("status") || "").trim().toLowerCase()
+    const isOverall = guard.context.isOverallOverview
+    const businessId = guard.context.business.id
+    const { locationId } = resolveSessionLocationScope(
+      guard.context,
+      request.url
+    )
 
     const db = getDb()
+    // Fetch approved customers within the business (or all businesses for Super Admin Overall).
+    // For ATTACH locations:
+    // - Active search queries across BOTH ATTACH locations so a Vizag Manager can find a visiting Bobbili customer (never MANHAR).
+    // - Default view shows Home customers of this location PLUS cross-location ATTACH customers who transacted here.
+    // - Every customer keeps their full continuous ATTACH stamp/bill history (with actual transaction location labels).
     const [
       tierMap,
       settings,
-      profiles,
+      allBusinessProfiles,
       allStamps,
       allVouchers,
       allRedemptions,
       allBills,
     ] = await Promise.all([
-      ensureMembershipTierDefaults(db),
-      storeSettingsService.getStoreSettings(db),
+      ensureMembershipTierDefaults(db, businessId),
+      storeSettingsService.getStoreSettings(db, businessId),
       db.query.customerProfiles.findMany({
         where: and(
+          isOverall ? undefined : eq(customerProfiles.businessId, businessId),
           eq(customerProfiles.isArchived, false),
           eq(customerProfiles.approvalStatus, "APPROVED")
         ),
-        with: { loyaltyMembership: true },
+        with: { loyaltyMembership: true, location: true },
         orderBy: [desc(customerProfiles.createdAt)],
       }),
       db
         .select()
         .from(stampTransactions)
+        .where(isOverall ? undefined : eq(stampTransactions.businessId, businessId))
         .orderBy(desc(stampTransactions.issuedAt)),
-      db.select().from(rewardVouchers),
+      db
+        .select()
+        .from(rewardVouchers)
+        .where(isOverall ? undefined : eq(rewardVouchers.businessId, businessId)),
       db
         .select()
         .from(rewardRedemptions)
+        .where(isOverall ? undefined : eq(rewardRedemptions.businessId, businessId))
         .orderBy(desc(rewardRedemptions.redeemedAt)),
-      db.select().from(storeBills).orderBy(desc(storeBills.billedAt)),
+      db
+        .select()
+        .from(storeBills)
+        .where(isOverall ? undefined : eq(storeBills.businessId, businessId))
+        .orderBy(desc(storeBills.billedAt)),
     ])
+
+    const transactedAtLocationCustomerIds = new Set<string>()
+    if (locationId) {
+      for (const b of allBills) {
+        if (b.customerId && b.locationId === locationId) {
+          transactedAtLocationCustomerIds.add(b.customerId)
+        }
+      }
+      for (const s of allStamps) {
+        if (s.locationId === locationId) {
+          transactedAtLocationCustomerIds.add(s.customerId)
+        }
+      }
+    }
+
+    const profiles =
+      !isOverall && locationId && !search
+        ? allBusinessProfiles.filter(
+            (p) =>
+              p.locationId === locationId ||
+              transactedAtLocationCustomerIds.has(p.id)
+          )
+        : allBusinessProfiles
 
     const stampsByCust = new Map<string, (typeof allStamps)[number][]>()
     for (const s of allStamps) {
@@ -136,7 +189,7 @@ export async function GET(request: Request) {
             stampsPerCard: settings.stampsPerCard,
           }
         : profile.loyaltyMembership
-      return mapCustomerToDto({
+      const dto = mapCustomerToDto({
         profile,
         membership: effectiveMembership,
         stamps: stampsByCust.get(profile.id) ?? [],
@@ -145,6 +198,17 @@ export async function GET(request: Request) {
         bills: billsByCust.get(profile.id) ?? [],
         tierConfig: tierMap.get(code) ?? DEFAULT_MEMBERSHIP_TIER_CONFIGS[code],
       })
+      return {
+        ...dto,
+        businessId: profile.businessId,
+        locationId: profile.locationId ?? null,
+        locationCode: profile.location?.code ?? null,
+        locationName: profile.location?.name ?? null,
+        locationShortName: profile.location?.shortName ?? null,
+        isCrossLocationVisitor: Boolean(
+          locationId && profile.locationId && profile.locationId !== locationId
+        ),
+      }
     })
 
     if (search) {
@@ -204,6 +268,16 @@ export async function POST(request: Request) {
       )
     }
 
+    const businessId = guard.context.business.id
+    let resolvedLocation = null
+    if (guard.context.locations.length > 0) {
+      const requestedLoc = input.locationId || input.locationCode
+      resolvedLocation =
+        (requestedLoc
+          ? await resolveLocationForBusiness(businessId, requestedLoc)
+          : null) ?? guard.context.locations[0]
+    }
+
     const db = getDb()
     const [existingPhone] = await db
       .select({
@@ -211,7 +285,12 @@ export async function POST(request: Request) {
         fullName: customerProfiles.fullName,
       })
       .from(customerProfiles)
-      .where(eq(customerProfiles.phoneNormalized, phoneNormalized))
+      .where(
+        and(
+          eq(customerProfiles.businessId, businessId),
+          eq(customerProfiles.phoneNormalized, phoneNormalized)
+        )
+      )
       .limit(1)
 
     if (existingPhone) {
@@ -240,8 +319,8 @@ export async function POST(request: Request) {
     }
 
     const [tierMap, settings] = await Promise.all([
-      ensureMembershipTierDefaults(db),
-      storeSettingsService.getStoreSettings(db),
+      ensureMembershipTierDefaults(db, businessId),
+      storeSettingsService.getStoreSettings(db, businessId),
     ])
     const tierConfig =
       tierMap.get(requestedTierCode) ??
@@ -256,6 +335,8 @@ export async function POST(request: Request) {
       const [profile] = await tx
         .insert(customerProfiles)
         .values({
+          businessId,
+          locationId: resolvedLocation?.id ?? null,
           fullName: input.fullName,
           phone: input.phone,
           phoneNormalized,
@@ -270,13 +351,16 @@ export async function POST(request: Request) {
           approvalStatus: "APPROVED",
           approvedAt: now,
           approvedByUserId: guard.context.user.id,
-          approvedByNameSnapshot: guard.context.user.name || "MANHAR Admin",
+          approvedByNameSnapshot:
+            guard.context.user.name || `${guard.context.business.name} Admin`,
         })
         .returning()
 
       const [membership] = await tx
         .insert(loyaltyMemberships)
         .values({
+          businessId,
+          locationId: resolvedLocation?.id ?? null,
           customerId: profile.id,
           membershipCode,
           qrPayload: `vastra:member:${membershipCode}`,
@@ -294,6 +378,8 @@ export async function POST(request: Request) {
       const [assignment] = await tx
         .insert(membershipTierAssignments)
         .values({
+          businessId,
+          locationId: resolvedLocation?.id ?? null,
           customerId: profile.id,
           membershipId: membership.id,
           previousTier: null,
@@ -302,7 +388,8 @@ export async function POST(request: Request) {
           minQualifyingPurchaseSnapshotInr:
             tierConfig.minQualifyingPurchaseInr.toFixed(2),
           assignedByUserId: guard.context.user.id,
-          assignedByNameSnapshot: guard.context.user.name || "MANHAR Admin",
+          assignedByNameSnapshot:
+            guard.context.user.name || `${guard.context.business.name} Admin`,
           notes: "Initial membership assignment at registration",
           assignedAt: now,
         })

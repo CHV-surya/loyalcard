@@ -24,6 +24,7 @@ import { EmptyState } from "@/components/shared/empty-state"
 import { ROUTES } from "@/constants/routes"
 import { formatCurrencyInr } from "@/lib/customer-utils"
 import { getTierBadgeStyle } from "@/lib/membership-rules"
+import { useCustomerAuth } from "@/hooks/use-customer-auth"
 import { notifyCustomerWalletRefresh } from "@/hooks/use-customer-wallet"
 import { vastraToast } from "@/lib/toast"
 import {
@@ -214,6 +215,7 @@ function getPaymentTheme(tier: MembershipTierCode): PaymentThemeTokens {
 }
 
 export default function CustomerPaymentPage() {
+  const { business } = useCustomerAuth()
   const [ctx, setCtx] = React.useState<UpgradeContextPayload | null>(null)
   const [selectedPlan, setSelectedPlan] = React.useState<
     MembershipTierCode | null
@@ -411,7 +413,7 @@ export default function CustomerPaymentPage() {
     return (
       <div className="flex min-h-[260px] items-center justify-center text-xs text-[#5B6662]">
         <Loader2 className="mr-2 size-4 animate-spin text-[#063D2E]" />
-        <span>Loading MANHAR Shopping Mall payment options…</span>
+        <span>Loading {business.displayName} payment options…</span>
       </div>
     )
   }
@@ -475,7 +477,7 @@ export default function CustomerPaymentPage() {
                 theme.accentText
               )}
             >
-              MANHAR Shopping Mall · Current Membership
+              {business.displayName} · Current Membership
             </p>
             <h1 className="mt-0.5 font-serif text-xl font-semibold">
               {ctx.currentTierLabel} Membership
@@ -487,7 +489,7 @@ export default function CustomerPaymentPage() {
         </div>
         {currentPlanDetails && (
           <p className={cn("text-xs", theme.mutedText)}>
-            {currentPlanDetails.discountSharePercent}% of MANHAR Discount ·{" "}
+            {currentPlanDetails.discountSharePercent}% of {business.name} Discount ·{" "}
             {currentPlanDetails.birthdayBenefitInr > 0
               ? `₹${currentPlanDetails.birthdayBenefitInr} Birthday Benefit`
               : "No Birthday Benefit"}
@@ -528,7 +530,7 @@ export default function CustomerPaymentPage() {
               </p>
               <p className="text-xs leading-relaxed text-[#5B6662]">
                 Online tier upgrades require an active membership. Please
-                contact MANHAR Store Admin ({ctx.adminWhatsappNumber}) regarding
+                contact {business.name} Store Admin ({ctx.adminWhatsappNumber}) regarding
                 membership reactivation.
               </p>
             </div>
@@ -557,7 +559,7 @@ export default function CustomerPaymentPage() {
               <p className={cn("text-xs", theme.mutedText)}>
                 You already hold our highest tier —{" "}
                 <strong className={theme.strongText}>Platinum Membership</strong>{" "}
-                with 100% of the MANHAR Discount and ₹700 annual birthday
+                with 100% of the {business.name} Discount and ₹700 annual birthday
                 benefit.
               </p>
             </div>
@@ -588,7 +590,7 @@ export default function CustomerPaymentPage() {
               </h2>
               <p className={cn("text-[11px]", theme.mutedText)}>
                 Upgrade via PhonePe / UPI QR and share your payment screenshot
-                on WhatsApp for MANHAR Admin verification.
+                on WhatsApp for {business.name} Admin verification.
               </p>
             </div>
             {selectedPlan && !activePendingRequest && (
@@ -743,7 +745,7 @@ export default function CustomerPaymentPage() {
                       <strong>
                         manually attach your PhonePe payment screenshot
                       </strong>{" "}
-                      and send it to MANHAR Admin. Your membership will be
+                      and send it to {business.name} Admin. Your membership will be
                       upgraded once verified.
                     </div>
 
@@ -887,8 +889,8 @@ export default function CustomerPaymentPage() {
                   </p>
                   <ul className={cn("mt-1.5 space-y-1 text-[11px]", theme.listText)}>
                     <li>
-                      • {currentPlanDetails?.discountSharePercent ?? 50}% of
-                      MANHAR Discount
+                      • {currentPlanDetails?.discountSharePercent ?? 50}% of{" "}
+                      {business.name} Discount
                     </li>
                     <li>
                       •{" "}
@@ -921,8 +923,8 @@ export default function CustomerPaymentPage() {
                     )}
                   >
                     <li>
-                      • {targetPlanDetails.discountSharePercent}% of MANHAR
-                      Discount
+                      • {targetPlanDetails.discountSharePercent}% of{" "}
+                      {business.name} Discount
                     </li>
                     <li>
                       • ₹{targetPlanDetails.birthdayBenefitInr} annual birthday
@@ -957,7 +959,7 @@ export default function CustomerPaymentPage() {
                         {/* eslint-disable-next-line @next/next/no-img-element */}
                         <img
                           src={ctx.phonepeQrImageUrl}
-                          alt="MANHAR Shopping Mall PhonePe UPI QR Code"
+                          alt={`${business.displayName} PhonePe UPI QR Code`}
                           className="size-48 object-contain"
                         />
                       </div>

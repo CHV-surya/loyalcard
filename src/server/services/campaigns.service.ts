@@ -3,6 +3,11 @@ import "server-only"
 import { and, eq, inArray, lte, gt, sql } from "drizzle-orm"
 import { getDb } from "@/db"
 import {
+  ATTACH_BUSINESS_ID,
+  BUSINESS_PRESETS,
+  MANHAR_BUSINESS_ID,
+} from "@/constants/businesses"
+import {
   birthdayRewardGrants,
   campaignAudiences,
   campaignExecutionLogs,
@@ -53,11 +58,13 @@ function isPreferenceAllowed(
 
 export async function resolveAudienceCustomerIds(
   audience: CampaignAudience,
-  birthdayDaysWindow = 35
+  birthdayDaysWindow = 35,
+  businessId: string = MANHAR_BUSINESS_ID
 ): Promise<string[]> {
   const db = getDb()
   const profiles = await db.query.customerProfiles.findMany({
     where: and(
+      eq(customerProfiles.businessId, businessId),
       eq(customerProfiles.isArchived, false),
       eq(customerProfiles.approvalStatus, "APPROVED")
     ),
@@ -178,12 +185,13 @@ export const campaignsService = {
     const [settings] = await db
       .select()
       .from(storeSettings)
-      .where(eq(storeSettings.storeKey, "vastra_flagship"))
+      .where(eq(storeSettings.businessId, campaign.businessId))
       .limit(1)
 
     const targetIds = await resolveAudienceCustomerIds(
       campaign.audienceType,
-      settings?.birthdayLookaheadDays ?? 35
+      settings?.birthdayLookaheadDays ?? 35,
+      campaign.businessId
     )
 
     if (targetIds.length === 0) {
@@ -255,6 +263,7 @@ export const campaignsService = {
         const inserted = await tx
           .insert(customerNotifications)
           .values({
+            businessId: campaign.businessId,
             customerId: row.customerId,
             campaignId: campaign.id,
             category: notifCategory,
@@ -338,11 +347,12 @@ export const campaignsService = {
    * PostgreSQL duplicate prevention, optional +1 bonus stamp, and preference-aware notification.
    */
   async grantBirthdayRewardAtomic(params: {
+    businessId?: string
     customerId: string
     birthdayYear: number
     staffUserId?: string
     staffName: string
-    staffRole: "admin" | "staff"
+    staffRole: "admin" | "manager" | "staff"
   }) {
     const db = getDb()
     const txResult = await db.transaction(async (tx) => {
@@ -350,7 +360,14 @@ export const campaignsService = {
       const [customer] = await tx
         .select()
         .from(customerProfiles)
-        .where(eq(customerProfiles.id, params.customerId))
+        .where(
+          params.businessId
+            ? and(
+                eq(customerProfiles.id, params.customerId),
+                eq(customerProfiles.businessId, params.businessId)
+              )
+            : eq(customerProfiles.id, params.customerId)
+        )
         .for("update")
 
       if (!customer || customer.isArchived) {
@@ -387,12 +404,16 @@ export const campaignsService = {
       const [settings] = await tx
         .select()
         .from(storeSettings)
-        .where(eq(storeSettings.storeKey, "vastra_flagship"))
+        .where(eq(storeSettings.businessId, customer.businessId))
         .limit(1)
 
+      const biz =
+        customer.businessId === ATTACH_BUSINESS_ID
+          ? BUSINESS_PRESETS.ATTACH
+          : BUSINESS_PRESETS.MANHAR
       const grantBonusStamp = settings?.birthdayGrantBonusStamp ?? true
       const title =
-        settings?.birthdayTitle ?? "Happy Birthday from MANHAR Atelier!"
+        settings?.birthdayTitle ?? `Happy Birthday from ${biz.name}!`
       const message =
         settings?.birthdayMessage ??
         "Wishing you a joyful birthday month. Visit our flagship boutique for a complimentary artisanal silk care gift and celebrate in style."
@@ -409,6 +430,8 @@ export const campaignsService = {
         const [txn] = await tx
           .insert(stampTransactions)
           .values({
+            businessId: customer.businessId,
+            locationId: customer.locationId,
             transactionCode: txnCode,
             customerId: customer.id,
             membershipId: membership.id,
@@ -470,6 +493,7 @@ export const campaignsService = {
         const [notif] = await tx
           .insert(customerNotifications)
           .values({
+            businessId: customer.businessId,
             customerId: customer.id,
             category: "birthday_gifts",
             categoryLabel: "Birthday Rewards",
@@ -479,7 +503,7 @@ export const campaignsService = {
               : message.slice(0, 110),
             details: `${message}${
               bonusStampAwarded
-                ? " We also credited +1 complimentary Birthday Bonus Stamp to your MANHAR digital loyalty card!"
+                ? ` We also credited +1 complimentary Birthday Bonus Stamp to your ${biz.name} digital loyalty card!`
                 : ""
             }`,
             actionLabel: bonusStampAwarded
@@ -504,6 +528,8 @@ export const campaignsService = {
       const [grant] = await tx
         .insert(birthdayRewardGrants)
         .values({
+          businessId: customer.businessId,
+          locationId: customer.locationId,
           customerId: customer.id,
           membershipId: membership.id,
           birthdayYear: params.birthdayYear,

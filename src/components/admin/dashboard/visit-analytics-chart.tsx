@@ -15,6 +15,7 @@ import { SurfaceCard } from "@/components/shared/surface-card"
 import { EmptyState } from "@/components/shared/empty-state"
 import { Skeleton } from "@/components/ui/skeleton"
 import { useMounted } from "@/hooks/use-mounted"
+import { useStoreAuth } from "@/hooks/use-auth"
 import type { ChartGranularity, VisitTrendPoint } from "@/types/dashboard"
 import { cn } from "@/lib/utils"
 
@@ -100,6 +101,13 @@ export function VisitAnalyticsChart({
   periodLabel,
 }: VisitAnalyticsChartProps) {
   const mounted = useMounted()
+  const { business } = useStoreAuth()
+  const isAttach = business.code === "ATTACH"
+  const primaryColor = isAttach ? "#142B4A" : "#063D2E"
+  const deepColor = isAttach ? "#0D1F36" : "#022B20"
+  const goldColor = isAttach ? "#D6B15E" : "#D9AD52"
+  const gridColor = isAttach ? "#E4E8ED" : "#E5DFCF"
+  const tickColor = isAttach ? "#687386" : "#5B6662"
   const data = seriesByGranularity[granularity] ?? []
 
   const totalVisitsInSeries = data.reduce((sum, pt) => sum + pt.totalVisits, 0)
@@ -204,47 +212,47 @@ export function VisitAnalyticsChart({
             >
               <defs>
                 <linearGradient id="vastraTotalFill" x1="0" y1="0" x2="0" y2="1">
-                  <stop offset="5%" stopColor="#063D2E" stopOpacity={0.18} />
-                  <stop offset="95%" stopColor="#063D2E" stopOpacity={0.01} />
+                  <stop offset="5%" stopColor={primaryColor} stopOpacity={0.18} />
+                  <stop offset="95%" stopColor={primaryColor} stopOpacity={0.01} />
                 </linearGradient>
                 <linearGradient id="vastraRepeatFill" x1="0" y1="0" x2="0" y2="1">
-                  <stop offset="5%" stopColor="#D9AD52" stopOpacity={0.22} />
-                  <stop offset="95%" stopColor="#D9AD52" stopOpacity={0.02} />
+                  <stop offset="5%" stopColor={goldColor} stopOpacity={0.22} />
+                  <stop offset="95%" stopColor={goldColor} stopOpacity={0.02} />
                 </linearGradient>
               </defs>
 
               <CartesianGrid
                 strokeDasharray="3 4"
                 vertical={false}
-                stroke="#E5DFCF"
+                stroke={gridColor}
               />
               <XAxis
                 dataKey="label"
                 axisLine={false}
                 tickLine={false}
-                tick={{ fill: "#5B6662", fontSize: 11 }}
+                tick={{ fill: tickColor, fontSize: 11 }}
                 dy={8}
               />
               <YAxis
                 axisLine={false}
                 tickLine={false}
-                tick={{ fill: "#5B6662", fontSize: 11 }}
+                tick={{ fill: tickColor, fontSize: 11 }}
                 allowDecimals={false}
               />
               <Tooltip
                 content={<VisitTooltip />}
-                cursor={{ stroke: "#063D2E", strokeOpacity: 0.25, strokeWidth: 1.5 }}
+                cursor={{ stroke: primaryColor, strokeOpacity: 0.25, strokeWidth: 1.5 }}
               />
               <Area
                 type="monotone"
                 dataKey="totalVisits"
                 name="Total Visits"
-                stroke="#063D2E"
+                stroke={primaryColor}
                 strokeWidth={2.4}
                 fill="url(#vastraTotalFill)"
                 activeDot={{
                   r: 5,
-                  fill: "#063D2E",
+                  fill: primaryColor,
                   stroke: "#FFFFFF",
                   strokeWidth: 2,
                 }}
@@ -253,13 +261,13 @@ export function VisitAnalyticsChart({
                 type="monotone"
                 dataKey="repeatVisits"
                 name="Repeat Visits"
-                stroke="#D9AD52"
+                stroke={goldColor}
                 strokeWidth={2.2}
                 fill="url(#vastraRepeatFill)"
                 activeDot={{
                   r: 5,
-                  fill: "#D9AD52",
-                  stroke: "#022B20",
+                  fill: goldColor,
+                  stroke: deepColor,
                   strokeWidth: 2,
                 }}
               />

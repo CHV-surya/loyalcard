@@ -4,9 +4,20 @@ import { z } from "zod"
 import { auth } from "@/lib/auth"
 import { getDb } from "@/db"
 import { staffProfiles, users } from "@/db/schema"
-import { isStoreRole } from "@/lib/rbac"
+import {
+  ATTACH_BOBBILI_LOCATION_ID,
+  ATTACH_BUSINESS_ID,
+  type AdminWorkspaceScope,
+} from "@/constants/businesses"
+import {
+  ADMIN_BUSINESS_COOKIE_NAME,
+  getAdminBusinessCookieOptions,
+} from "@/lib/admin-business-cookie"
+import { resolveBusinessById } from "@/lib/business-scope"
+import { isAdminRole, isManagerRole, isStoreRole } from "@/lib/rbac"
 import {
   copySetCookieHeaders,
+  normalizePhone,
   verifyUserCredentialPassword,
 } from "@/lib/server-auth-helpers"
 import { checkApiRateLimit, getClientIp } from "@/lib/api-rate-limit"
@@ -15,7 +26,7 @@ const storeLoginBodySchema = z.object({
   email: z
     .string()
     .trim()
-    .min(1, "Please enter your username or work email"),
+    .min(1, "Please enter your username, mobile number, or work email"),
   password: z.string().min(1, "Password is required"),
 })
 
@@ -42,12 +53,16 @@ export async function POST(request: Request) {
     }
 
     const identifier = parsed.data.email.trim().toLowerCase()
+    const maybeDigits = parsed.data.email.replace(/\D/g, "")
+    const normalizedMobile =
+      maybeDigits.length >= 10 ? normalizePhone(maybeDigits) : null
     const password = parsed.data.password
 
     const db = getDb()
     const [dbUser] = await db
       .select({
         id: users.id,
+        businessId: users.businessId,
         email: users.email,
         name: users.name,
         fullName: users.fullName,
@@ -58,11 +73,18 @@ export async function POST(request: Request) {
       })
       .from(users)
       .where(
-        or(
-          eq(users.email, identifier),
-          sql`lower(${users.name}) = ${identifier}`,
-          sql`lower(${users.fullName}) = ${identifier}`
-        )
+        normalizedMobile
+          ? or(
+              eq(users.email, identifier),
+              sql`lower(${users.name}) = ${identifier}`,
+              sql`lower(${users.fullName}) = ${identifier}`,
+              eq(users.phoneNormalized, normalizedMobile)
+            )
+          : or(
+              eq(users.email, identifier),
+              sql`lower(${users.name}) = ${identifier}`,
+              sql`lower(${users.fullName}) = ${identifier}`
+            )
       )
       .limit(1)
 
@@ -79,7 +101,7 @@ export async function POST(request: Request) {
       return NextResponse.json(
         {
           error:
-            "This account has been deactivated. Contact your MANHAR Store Administrator.",
+            "This account has been deactivated. Contact your Super Administrator.",
         },
         { status: 403 }
       )
@@ -93,14 +115,29 @@ export async function POST(request: Request) {
       )
       if (!passwordMatches) {
         return NextResponse.json(
-          { error: "Invalid email or password." },
+          { error: "Invalid username/email or password." },
           { status: 401 }
         )
       }
       return NextResponse.json(
         {
           error:
-            "Store Admin or Staff access required. Customers should sign in via the Customer Portal.",
+            "Store Admin, Manager, or Staff access required. Customers should sign in via the Customer Portal.",
+        },
+        { status: 403 }
+      )
+    }
+
+    const staff = await db.query.staffProfiles.findFirst({
+      where: eq(staffProfiles.userId, dbUser.id),
+      with: { role: true, location: true },
+    })
+
+    if (staff && !staff.isActive) {
+      return NextResponse.json(
+        {
+          error:
+            "This store account has been deactivated. Contact your Super Administrator.",
         },
         { status: 403 }
       )
@@ -123,7 +160,7 @@ export async function POST(request: Request) {
           error:
             status === 429
               ? "Too many login attempts. Please wait a minute and try again."
-              : errData?.message || "Invalid email or password.",
+              : errData?.message || "Invalid username/email or password.",
         },
         { status }
       )
@@ -134,15 +171,51 @@ export async function POST(request: Request) {
       .set({ lastLoginAt: new Date(), updatedAt: new Date() })
       .where(eq(users.id, dbUser.id))
 
-    const staff = await db.query.staffProfiles.findFirst({
-      where: eq(staffProfiles.userId, dbUser.id),
-      with: { role: true },
-    })
+    const resolvedBiz = await resolveBusinessById(
+      staff?.businessId || dbUser.businessId
+    )
+    const canSwitchBusiness = isAdminRole(dbUser.role)
+    const assignedLocation = staff?.locationId
+      ? (resolvedBiz.locations.find((l) => l.id === staff.locationId) ?? null)
+      : null
+
+    let activeScope: AdminWorkspaceScope = "MANHAR"
+    if (canSwitchBusiness) {
+      activeScope = "OVERALL"
+    } else if (isManagerRole(dbUser.role) && assignedLocation) {
+      activeScope =
+        assignedLocation.id === ATTACH_BOBBILI_LOCATION_ID
+          ? "ATTACH_BOBBILI"
+          : "ATTACH_VIZAG"
+    } else if (resolvedBiz.business.id === ATTACH_BUSINESS_ID) {
+      activeScope =
+        staff?.locationId === ATTACH_BOBBILI_LOCATION_ID
+          ? "ATTACH_BOBBILI"
+          : "ATTACH_VIZAG"
+    }
+
+    const selectedLocation = assignedLocation
+    const allowedBusinesses = canSwitchBusiness
+      ? (["MANHAR", "ATTACH"] as const)
+      : ([resolvedBiz.business.code] as const)
+    const allowedScopes: AdminWorkspaceScope[] = canSwitchBusiness
+      ? ["OVERALL", "MANHAR", "ATTACH_VIZAG", "ATTACH_BOBBILI"]
+      : [activeScope]
 
     const response = NextResponse.json({
       authenticated: true,
+      activeScope,
+      isOverallOverview: activeScope === "OVERALL",
+      business: resolvedBiz.business,
+      locations: resolvedBiz.locations,
+      assignedLocation,
+      selectedLocation,
+      canSwitchBusiness,
+      allowedBusinesses,
+      allowedScopes,
       user: {
         id: dbUser.id,
+        businessId: resolvedBiz.business.id,
         email: dbUser.email,
         name: dbUser.fullName || dbUser.name,
         role: dbUser.role,
@@ -151,6 +224,11 @@ export async function POST(request: Request) {
       staffProfile: staff
         ? {
             id: staff.id,
+            businessId: resolvedBiz.business.id,
+            locationId: staff.locationId ?? null,
+            locationCode: staff.location?.code ?? null,
+            locationName: staff.location?.name ?? null,
+            locationShortName: staff.location?.shortName ?? null,
             designation: staff.designation,
             phone: staff.phone,
             joinedAt: staff.joinedAt,
@@ -160,6 +238,18 @@ export async function POST(request: Request) {
     })
 
     copySetCookieHeaders(authResponse, response)
+
+    // Initialize Super Admin cookie to OVERALL; clear for Managers & Staff
+    if (canSwitchBusiness) {
+      response.cookies.set(
+        ADMIN_BUSINESS_COOKIE_NAME,
+        activeScope,
+        getAdminBusinessCookieOptions()
+      )
+    } else {
+      response.cookies.delete(ADMIN_BUSINESS_COOKIE_NAME)
+    }
+
     return response
   } catch (error) {
     console.error("[POST /api/auth/store/login] Failed:", error)

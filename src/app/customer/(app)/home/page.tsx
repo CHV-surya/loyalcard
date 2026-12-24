@@ -25,13 +25,13 @@ function getTimeGreeting(): string {
 
 export default function CustomerHomePage() {
   const mounted = useMounted()
-  const { customer } = useCustomerAuth()
+  const { customer, business } = useCustomerAuth()
   const { loyaltyCard, birthdayBenefit, memberPrivileges, storeInfo } =
     useCustomerWallet()
 
   const greeting = mounted ? getTimeGreeting() : "Welcome Back"
   const firstName = customer.name.split(" ")[0] ?? customer.name
-  const storeTitle = storeInfo?.storeTitle ?? "MANHAR Shopping Mall"
+  const storeTitle = storeInfo?.storeTitle ?? business.displayName
 
   return (
     <div className="space-y-6">
@@ -64,7 +64,12 @@ export default function CustomerHomePage() {
 
       {/* 2. Digital Loyalty Card Preview + QR Code Access */}
       <section className="space-y-3">
-        <LoyaltyStampCard card={loyaltyCard} compact />
+        <LoyaltyStampCard
+          card={loyaltyCard}
+          compact
+          brandName={business.name}
+          brandSubtitle={business.subtitle}
+        />
 
         <Link
           href={ROUTES.customer.card}

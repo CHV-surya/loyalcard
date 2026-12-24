@@ -13,6 +13,11 @@ import {
   storeSettings,
 } from "@/db/schema"
 import {
+  ATTACH_BUSINESS_ID,
+  BUSINESS_PRESETS,
+  MANHAR_BUSINESS_ID,
+} from "@/constants/businesses"
+import {
   buildMemberPrivilegesList,
   buildUpgradeWhatsAppUrl,
   calculateUpgradePricing,
@@ -55,10 +60,17 @@ function formatPaymentDateIst(date: Date): string {
   })
 }
 
+function getBusinessPresetById(businessId?: string | null) {
+  return businessId === ATTACH_BUSINESS_ID
+    ? BUSINESS_PRESETS.ATTACH
+    : BUSINESS_PRESETS.MANHAR
+}
+
 function mapUpgradeRequestRow(
   row: typeof membershipUpgradeRequests.$inferSelect,
   adminWhatsappNumber: string
 ): MembershipUpgradeRequestDto {
+  const business = getBusinessPresetById(row.businessId)
   const currentTier = normalizeTierCode(row.currentTier)
   const requestedTier = normalizeTierCode(row.requestedTier)
   const amountInr = Number(row.amountInr)
@@ -106,6 +118,7 @@ function mapUpgradeRequestRow(
       existingFeePaidInr,
       paymentDateFormatted: formatPaymentDateIst(row.createdAt),
       requestCode: row.requestCode,
+      businessName: business.name,
     }),
   }
 }
@@ -129,21 +142,29 @@ export class UpgradeRequestError extends Error {
 export const upgradeRequestsService = {
   async getCustomerUpgradeContext(customerId: string) {
     const db = getDb()
-    const [profile, membershipRows, tierMap, settingsRows, requestRows] =
+    const profile = await db.query.customerProfiles.findFirst({
+      where: eq(customerProfiles.id, customerId),
+    })
+
+    if (!profile || profile.isArchived) {
+      throw new UpgradeRequestError(
+        "CUSTOMER_NOT_FOUND",
+        "Active customer membership not found."
+      )
+    }
+
+    const [membershipRows, tierMap, settingsRows, requestRows] =
       await Promise.all([
-        db.query.customerProfiles.findFirst({
-          where: eq(customerProfiles.id, customerId),
-        }),
         db
           .select()
           .from(loyaltyMemberships)
           .where(eq(loyaltyMemberships.customerId, customerId))
           .limit(1),
-        ensureMembershipTierDefaults(db),
+        ensureMembershipTierDefaults(db, profile.businessId),
         db
           .select()
           .from(storeSettings)
-          .where(eq(storeSettings.storeKey, "vastra_flagship"))
+          .where(eq(storeSettings.businessId, profile.businessId))
           .limit(1),
         db
           .select()
@@ -153,7 +174,7 @@ export const upgradeRequestsService = {
           .limit(30),
       ])
 
-    if (!profile || profile.isArchived || !membershipRows[0]) {
+    if (!membershipRows[0]) {
       throw new UpgradeRequestError(
         "CUSTOMER_NOT_FOUND",
         "Active customer membership not found."
@@ -305,6 +326,8 @@ export const upgradeRequestsService = {
         )
       }
 
+      const business = getBusinessPresetById(customer.businessId)
+
       const activitySync =
         await membershipInactivityService.evaluateAndSyncForCustomer({
           customerId: customer.id,
@@ -314,7 +337,7 @@ export const upgradeRequestsService = {
       if (activitySync && !activitySync.isMembershipActive) {
         throw new UpgradeRequestError(
           "MEMBERSHIP_INACTIVE",
-          "Your membership is currently inactive due to more than 6 months without qualifying activity. Please contact MANHAR Store Admin for reactivation assistance."
+          `Your membership is currently inactive due to more than 6 months without qualifying activity. Please contact ${business.name} Store Admin for reactivation assistance.`
         )
       }
 
@@ -331,7 +354,7 @@ export const upgradeRequestsService = {
       const [settings] = await tx
         .select()
         .from(storeSettings)
-        .where(eq(storeSettings.storeKey, "vastra_flagship"))
+        .where(eq(storeSettings.businessId, customer.businessId))
         .limit(1)
       const storeTimezone = settings?.storeTimezone || DEFAULT_STORE_TIMEZONE
 
@@ -380,11 +403,11 @@ export const upgradeRequestsService = {
       if (existingPending.length > 0) {
         throw new UpgradeRequestError(
           "DUPLICATE_PENDING_REQUEST",
-          `You already have a pending upgrade request (${existingPending[0].requestCode} for ${tierCodeToLabel(existingPending[0].requestedTier)}). Please wait for MANHAR Admin verification.`
+          `You already have a pending upgrade request (${existingPending[0].requestCode} for ${tierCodeToLabel(existingPending[0].requestedTier)}). Please wait for ${business.name} Admin verification.`
         )
       }
 
-      const tierMap = await ensureMembershipTierDefaults(tx)
+      const tierMap = await ensureMembershipTierDefaults(tx, customer.businessId)
       const currentConfig =
         tierMap.get(currentTier) ?? DEFAULT_MEMBERSHIP_TIER_CONFIGS[currentTier]
       const targetConfig =
@@ -409,7 +432,7 @@ export const upgradeRequestsService = {
       if (pricing.finalUpgradeAmountPayableInr <= 0) {
         throw new UpgradeRequestError(
           "INVALID_UPGRADE_TIER",
-          `Recorded membership fee paid (₹${pricing.existingFeePaidInr}) already covers ${targetConfig.displayName} (₹${pricing.newMembershipFeeInr}). Please contact MANHAR Store Admin.`
+          `Recorded membership fee paid (₹${pricing.existingFeePaidInr}) already covers ${targetConfig.displayName} (₹${pricing.newMembershipFeeInr}). Please contact ${business.name} Store Admin.`
         )
       }
 
@@ -419,6 +442,8 @@ export const upgradeRequestsService = {
       const [created] = await tx
         .insert(membershipUpgradeRequests)
         .values({
+          businessId: customer.businessId,
+          locationId: customer.locationId,
           requestCode: buildUpgradeRequestCode(),
           customerId: customer.id,
           membershipId: membership.id,
@@ -440,18 +465,31 @@ export const upgradeRequestsService = {
     })
   },
 
-  async listAdminUpgradeRequests() {
+  async listAdminUpgradeRequests(scope?: {
+    businessId?: string
+    locationId?: string | null
+  }) {
     const db = getDb()
+    const businessId = scope?.businessId || MANHAR_BUSINESS_ID
+    const locationId = scope?.locationId || null
     const [rows, settingsRows] = await Promise.all([
       db
         .select()
         .from(membershipUpgradeRequests)
+        .where(
+          and(
+            eq(membershipUpgradeRequests.businessId, businessId),
+            locationId
+              ? eq(membershipUpgradeRequests.locationId, locationId)
+              : undefined
+          )
+        )
         .orderBy(desc(membershipUpgradeRequests.createdAt))
         .limit(200),
       db
         .select()
         .from(storeSettings)
-        .where(eq(storeSettings.storeKey, "vastra_flagship"))
+        .where(eq(storeSettings.businessId, businessId))
         .limit(1),
     ])
 
@@ -469,6 +507,7 @@ export const upgradeRequestsService = {
   },
 
   async reviewUpgradeRequestAtomic(params: {
+    businessId?: string
     requestId: string
     decision: "approve" | "reject"
     adminUserId: string
@@ -482,7 +521,14 @@ export const upgradeRequestsService = {
       const [reqRow] = await tx
         .select()
         .from(membershipUpgradeRequests)
-        .where(eq(membershipUpgradeRequests.id, params.requestId))
+        .where(
+          params.businessId
+            ? and(
+                eq(membershipUpgradeRequests.id, params.requestId),
+                eq(membershipUpgradeRequests.businessId, params.businessId)
+              )
+            : eq(membershipUpgradeRequests.id, params.requestId)
+        )
         .for("update")
 
       if (!reqRow) {
@@ -499,10 +545,11 @@ export const upgradeRequestsService = {
         )
       }
 
+      const business = getBusinessPresetById(reqRow.businessId)
       const [settings] = await tx
         .select()
         .from(storeSettings)
-        .where(eq(storeSettings.storeKey, "vastra_flagship"))
+        .where(eq(storeSettings.businessId, reqRow.businessId))
         .limit(1)
       const adminWhatsappNumber =
         settings?.adminWhatsappNumber || settings?.supportPhone || "+918041289400"
@@ -540,7 +587,7 @@ export const upgradeRequestsService = {
           )
         }
 
-        const tierMap = await ensureMembershipTierDefaults(tx)
+        const tierMap = await ensureMembershipTierDefaults(tx, reqRow.businessId)
         const targetConfig =
           tierMap.get(requestedTier) ??
           DEFAULT_MEMBERSHIP_TIER_CONFIGS[requestedTier]
@@ -591,12 +638,13 @@ export const upgradeRequestsService = {
           const inserted = await tx
             .insert(customerNotifications)
             .values({
+              businessId: reqRow.businessId,
               customerId: reqRow.customerId,
               category: "loyalty_updates",
               categoryLabel: "Membership Upgraded",
               title: `Welcome to ${requestedLabel} Membership!`,
               preview: `Your upgrade request ${reqRow.requestCode} was verified and approved. Your ${requestedLabel} privileges are now active.`,
-              details: `MANHAR Shopping Mall Admin verified your ₹${Number(reqRow.amountInr).toLocaleString("en-IN")} payment (${reqRow.requestCode}) and upgraded your membership from ${tierCodeToLabel(currentTier)} to ${requestedLabel}. Open your loyalty card to view your updated benefits.`,
+              details: `${business.displayName} Admin verified your ₹${Number(reqRow.amountInr).toLocaleString("en-IN")} payment (${reqRow.requestCode}) and upgraded your membership from ${tierCodeToLabel(currentTier)} to ${requestedLabel}. Open your loyalty card to view your updated benefits.`,
               actionLabel: "Open Loyalty Card",
               actionHref: "/customer/card",
               isRead: false,
@@ -633,12 +681,13 @@ export const upgradeRequestsService = {
         const inserted = await tx
           .insert(customerNotifications)
           .values({
+            businessId: reqRow.businessId,
             customerId: reqRow.customerId,
             category: "loyalty_updates",
             categoryLabel: "Upgrade Update",
             title: `Upgrade Request ${reqRow.requestCode} Not Approved`,
             preview: `Your ${requestedLabel} upgrade request could not be verified.${reason}`,
-            details: `Your payment verification for ${requestedLabel} membership (${reqRow.requestCode}) was not approved by MANHAR Shopping Mall Admin.${reason} Please contact our store WhatsApp support or retry from the Payment tab.`,
+            details: `Your payment verification for ${requestedLabel} membership (${reqRow.requestCode}) was not approved by ${business.displayName} Admin.${reason} Please contact our store WhatsApp support or retry from the Payment tab.`,
             actionLabel: "Open Payment Tab",
             actionHref: "/customer/payment",
             isRead: false,

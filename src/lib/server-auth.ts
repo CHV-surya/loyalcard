@@ -13,9 +13,22 @@ import {
   users,
 } from "@/db/schema"
 import {
+  ATTACH_BOBBILI_LOCATION_ID,
+  ATTACH_BUSINESS_ID,
+  ATTACH_VIZAG_LOCATION_ID,
+  MANHAR_BUSINESS_ID,
+  type AdminWorkspaceScope,
+  type BusinessCode,
+  type BusinessIdentity,
+  type BusinessLocationSummary,
+} from "@/constants/businesses"
+import { parseAdminScopeCookie } from "@/lib/admin-business-cookie"
+import { resolveBusinessById } from "@/lib/business-scope"
+import {
   canAccessAdminPath,
   isAdminRole,
   isCustomerRole,
+  isManagerRole,
   isStoreRole,
   type AppRole,
 } from "@/lib/rbac"
@@ -23,8 +36,18 @@ import { ROUTES } from "@/constants/routes"
 
 export interface VerifiedSessionContext {
   sessionId: string
+  activeScope: AdminWorkspaceScope
+  isOverallOverview: boolean
+  business: BusinessIdentity
+  locations: BusinessLocationSummary[]
+  assignedLocation: BusinessLocationSummary | null
+  selectedLocation: BusinessLocationSummary | null
+  canSwitchBusiness: boolean
+  allowedBusinesses: BusinessCode[]
+  allowedScopes: AdminWorkspaceScope[]
   user: {
     id: string
+    businessId: string
     email: string
     name: string
     role: AppRole
@@ -33,13 +56,23 @@ export interface VerifiedSessionContext {
   }
   staffProfile: {
     id: string
+    businessId: string
+    locationId: string | null
+    locationCode: string | null
+    locationName: string | null
+    locationShortName: string | null
     designation: string
     phone: string | null
     joinedAt: string
-    roleCode: "admin" | "staff"
+    roleCode: "admin" | "manager" | "staff"
   } | null
   customerProfile: {
     id: string
+    businessId: string
+    locationId: string | null
+    locationCode: string | null
+    locationName: string | null
+    locationShortName: string | null
     fullName: string
     phone: string
     email: string
@@ -80,6 +113,7 @@ export async function getVerifiedServerSession(
   const [dbUser] = await db
     .select({
       id: users.id,
+      businessId: users.businessId,
       email: users.email,
       name: users.name,
       fullName: users.fullName,
@@ -99,27 +133,100 @@ export async function getVerifiedServerSession(
   const role = dbUser.role as AppRole
   let staffInfo: VerifiedSessionContext["staffProfile"] = null
   let customerInfo: VerifiedSessionContext["customerProfile"] = null
+  let authoritativeBusinessId = dbUser.businessId
+
+  let canSwitchBusiness = false
+  let activeScope: AdminWorkspaceScope = "MANHAR"
+  let isOverallOverview = false
+  let assignedLocationId: string | null = null
+  let selectedLocationId: string | null = null
 
   if (isStoreRole(role)) {
     const staff = await db.query.staffProfiles.findFirst({
       where: eq(staffProfiles.userId, dbUser.id),
-      with: { role: true },
+      with: { role: true, location: true },
     })
     if (staff && staff.isActive) {
+      authoritativeBusinessId = staff.businessId || dbUser.businessId
+      assignedLocationId = staff.locationId ?? null
       staffInfo = {
         id: staff.id,
+        businessId: authoritativeBusinessId,
+        locationId: staff.locationId ?? null,
+        locationCode: staff.location?.code ?? null,
+        locationName: staff.location?.name ?? null,
+        locationShortName: staff.location?.shortName ?? null,
         designation: staff.designation,
         phone: staff.phone,
         joinedAt: staff.joinedAt,
         roleCode: staff.role.code,
       }
     }
+
+    // Super Admin (`admin`): global multi-scope access across Overall Overview,
+    // MANHAR, ATTACH Vizag, and ATTACH Bobbili via server-validated HTTP-only cookie.
+    if (isAdminRole(role)) {
+      canSwitchBusiness = true
+      const requestedScope = parseAdminScopeCookie(reqHeaders.get("cookie"))
+      if (requestedScope === "OVERALL") {
+        activeScope = "OVERALL"
+        isOverallOverview = true
+        authoritativeBusinessId = MANHAR_BUSINESS_ID
+        selectedLocationId = null
+      } else if (requestedScope === "ATTACH_VIZAG") {
+        activeScope = "ATTACH_VIZAG"
+        authoritativeBusinessId = ATTACH_BUSINESS_ID
+        selectedLocationId = ATTACH_VIZAG_LOCATION_ID
+      } else if (requestedScope === "ATTACH_BOBBILI") {
+        activeScope = "ATTACH_BOBBILI"
+        authoritativeBusinessId = ATTACH_BUSINESS_ID
+        selectedLocationId = ATTACH_BOBBILI_LOCATION_ID
+      } else if (requestedScope === "MANHAR") {
+        activeScope = "MANHAR"
+        authoritativeBusinessId = MANHAR_BUSINESS_ID
+        selectedLocationId = null
+      } else if (authoritativeBusinessId === ATTACH_BUSINESS_ID) {
+        activeScope = "ATTACH_VIZAG"
+        selectedLocationId = ATTACH_VIZAG_LOCATION_ID
+      } else {
+        activeScope = "MANHAR"
+        selectedLocationId = null
+      }
+    } else if (isManagerRole(role)) {
+      // Location Manager (`manager`): strictly locked to their assigned business & location.
+      // Any cookie or client scope param is ignored.
+      canSwitchBusiness = false
+      isOverallOverview = false
+      selectedLocationId = assignedLocationId
+      if (assignedLocationId === ATTACH_BOBBILI_LOCATION_ID) {
+        activeScope = "ATTACH_BOBBILI"
+      } else if (assignedLocationId === ATTACH_VIZAG_LOCATION_ID) {
+        activeScope = "ATTACH_VIZAG"
+      } else {
+        activeScope =
+          authoritativeBusinessId === ATTACH_BUSINESS_ID
+            ? "ATTACH_VIZAG"
+            : "MANHAR"
+      }
+    } else {
+      // Store Staff (`staff`): strictly locked to their assigned business (and location if set).
+      canSwitchBusiness = false
+      isOverallOverview = false
+      selectedLocationId = assignedLocationId
+      activeScope =
+        authoritativeBusinessId === ATTACH_BUSINESS_ID
+          ? assignedLocationId === ATTACH_BOBBILI_LOCATION_ID
+            ? "ATTACH_BOBBILI"
+            : "ATTACH_VIZAG"
+          : "MANHAR"
+    }
   } else if (isCustomerRole(role)) {
     const profile = await db.query.customerProfiles.findFirst({
       where: eq(customerProfiles.userId, dbUser.id),
-      with: { loyaltyMembership: true },
+      with: { loyaltyMembership: true, location: true },
     })
     if (profile && !profile.isArchived) {
+      authoritativeBusinessId = profile.businessId || dbUser.businessId
       const membership =
         profile.loyaltyMembership ??
         (
@@ -132,6 +239,11 @@ export async function getVerifiedServerSession(
 
       customerInfo = {
         id: profile.id,
+        businessId: authoritativeBusinessId,
+        locationId: profile.locationId ?? null,
+        locationCode: profile.location?.code ?? null,
+        locationName: profile.location?.name ?? null,
+        locationShortName: profile.location?.shortName ?? null,
         fullName: profile.fullName,
         phone: profile.phone,
         email: profile.email,
@@ -155,10 +267,39 @@ export async function getVerifiedServerSession(
     }
   }
 
+  const { business, locations } = await resolveBusinessById(
+    authoritativeBusinessId
+  )
+  const assignedLocation =
+    assignedLocationId
+      ? (locations.find((l) => l.id === assignedLocationId) ?? null)
+      : null
+  const selectedLocation =
+    selectedLocationId
+      ? (locations.find((l) => l.id === selectedLocationId) ?? null)
+      : assignedLocation
+
+  const allowedBusinesses: BusinessCode[] = canSwitchBusiness
+    ? ["MANHAR", "ATTACH"]
+    : [business.code]
+  const allowedScopes: AdminWorkspaceScope[] = canSwitchBusiness
+    ? ["OVERALL", "MANHAR", "ATTACH_VIZAG", "ATTACH_BOBBILI"]
+    : [activeScope]
+
   return {
     sessionId: session.session.id,
+    activeScope,
+    isOverallOverview,
+    business,
+    locations,
+    assignedLocation,
+    selectedLocation,
+    canSwitchBusiness,
+    allowedBusinesses,
+    allowedScopes,
     user: {
       id: dbUser.id,
+      businessId: business.id,
       email: dbUser.email,
       name: dbUser.fullName || dbUser.name,
       role,
@@ -274,7 +415,7 @@ export async function requireApiRoles(
         response: NextResponse.json(
           {
             error: isRejected
-              ? "Your registration was not approved by MANHAR Shopping Mall Admin."
+              ? `Your registration was not approved by ${ctx.business.displayName} Admin.`
               : "Your registration is currently pending Admin approval.",
             code: isRejected
               ? "REGISTRATION_REJECTED"

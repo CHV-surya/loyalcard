@@ -66,6 +66,7 @@ export async function PATCH(request: Request) {
       .from(customerProfiles)
       .where(
         and(
+          eq(customerProfiles.businessId, guard.context.business.id),
           eq(customerProfiles.phoneNormalized, nextPhoneNormalized),
           ne(customerProfiles.id, customerProfile.id)
         )

@@ -27,14 +27,23 @@ import { vastraToast } from "@/lib/toast"
 
 export function UserProfileMenu() {
   const router = useRouter()
-  const { user, logout } = useStoreAuth()
+  const { user, business, assignedLocation, logout } = useStoreAuth()
+  const isAttach = business.code === "ATTACH"
+  const roleDisplayLabel =
+    user.role === "admin"
+      ? "Super Admin"
+      : user.role === "manager"
+        ? assignedLocation
+          ? `${assignedLocation.shortName} Manager`
+          : "Location Manager"
+        : "Store Staff"
   const [confirmSignOut, setConfirmSignOut] = React.useState(false)
 
   const handleLogout = async () => {
     await logout()
     vastraToast.success(
       "Signed out",
-      "Your MANHAR Store Portal session has been securely ended."
+      `Your ${business.name} Store Portal session has been securely ended.`
     )
     router.push(ROUTES.auth.login)
     router.refresh()
@@ -62,7 +71,7 @@ export function UserProfileMenu() {
               {user.name}
             </p>
             <p className="text-[10px] font-medium tracking-wide text-[#5B6662] uppercase">
-              {user.role === "admin" ? "Store Admin" : "Store Staff"}
+              {roleDisplayLabel}
             </p>
           </div>
 
@@ -104,7 +113,9 @@ export function UserProfileMenu() {
           )}
 
           <DropdownMenuItem
-            onClick={() => router.push(ROUTES.customer.welcome)}
+            onClick={() =>
+              router.push(isAttach ? "/login/attach" : ROUTES.customer.welcome)
+            }
             className="cursor-pointer rounded-lg px-2.5 py-2 text-xs font-medium"
           >
             <Smartphone className="size-4 text-[#5B6662]" />
@@ -127,7 +138,7 @@ export function UserProfileMenu() {
       <ConfirmModal
         open={confirmSignOut}
         onOpenChange={setConfirmSignOut}
-        title="Sign out of MANHAR?"
+        title={`Sign out of ${business.name}?`}
         description="Your server session will be invalidated and you will be returned to the Store Sign In screen."
         confirmLabel="Sign Out"
         variant="destructive"

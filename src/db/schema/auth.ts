@@ -12,6 +12,8 @@ import {
   uuid,
   varchar,
 } from "drizzle-orm/pg-core"
+import { MANHAR_BUSINESS_ID } from "@/constants/businesses"
+import { businesses, businessLocations } from "./businesses"
 import {
   appRoleEnum,
   staffRoleCodeEnum,
@@ -48,6 +50,10 @@ export const users = pgTable(
   "users",
   {
     id: uuid("id").defaultRandom().primaryKey(),
+    businessId: uuid("business_id")
+      .notNull()
+      .default(MANHAR_BUSINESS_ID)
+      .references(() => businesses.id, { onDelete: "restrict" }),
     name: varchar("name", { length: 120 }).notNull().default(""),
     email: varchar("email", { length: 255 }).notNull(),
     emailVerified: boolean("email_verified").notNull().default(false),
@@ -73,7 +79,11 @@ export const users = pgTable(
   },
   (table) => [
     uniqueIndex("users_email_uidx").on(table.email),
-    uniqueIndex("users_phone_normalized_uidx").on(table.phoneNormalized),
+    uniqueIndex("users_business_phone_normalized_uidx").on(
+      table.businessId,
+      table.phoneNormalized
+    ),
+    index("users_business_id_idx").on(table.businessId),
     index("users_account_type_idx").on(table.accountType),
     index("users_role_idx").on(table.role),
   ]
@@ -187,6 +197,10 @@ export const authIdentities = pgTable(
   "auth_identities",
   {
     id: uuid("id").defaultRandom().primaryKey(),
+    businessId: uuid("business_id")
+      .notNull()
+      .default(MANHAR_BUSINESS_ID)
+      .references(() => businesses.id, { onDelete: "restrict" }),
     userId: uuid("user_id")
       .notNull()
       .references(() => users.id, { onDelete: "restrict" }),
@@ -212,18 +226,28 @@ export const authIdentities = pgTable(
 )
 
 /**
- * 7. Staff Profiles (binds store users to their Admin or Staff role)
+ * 7. Staff & Manager Profiles (binds store users to their Super Admin, Location Manager, or Staff role)
  */
 export const staffProfiles = pgTable(
   "staff_profiles",
   {
     id: uuid("id").defaultRandom().primaryKey(),
+    businessId: uuid("business_id")
+      .notNull()
+      .default(MANHAR_BUSINESS_ID)
+      .references(() => businesses.id, { onDelete: "restrict" }),
+    locationId: uuid("location_id").references(() => businessLocations.id, {
+      onDelete: "restrict",
+    }),
     userId: uuid("user_id")
       .notNull()
       .references(() => users.id, { onDelete: "restrict" }),
     roleId: uuid("role_id")
       .notNull()
       .references(() => roles.id, { onDelete: "restrict" }),
+    createdByUserId: uuid("created_by_user_id").references(() => users.id, {
+      onDelete: "set null",
+    }),
     designation: varchar("designation", { length: 120 }).notNull(),
     phone: varchar("phone", { length: 32 }),
     joinedAt: date("joined_at").notNull(),
@@ -237,6 +261,8 @@ export const staffProfiles = pgTable(
   },
   (table) => [
     uniqueIndex("staff_profiles_user_id_uidx").on(table.userId),
+    index("staff_profiles_business_id_idx").on(table.businessId),
+    index("staff_profiles_location_id_idx").on(table.locationId),
     index("staff_profiles_role_id_idx").on(table.roleId),
   ]
 )

@@ -23,12 +23,15 @@ import { SurfaceCard } from "@/components/shared/surface-card"
 import { StatusBadge } from "@/components/shared/status-badge"
 import { EmptyState } from "@/components/shared/empty-state"
 import { ROUTES } from "@/constants/routes"
+import { useStoreAuth } from "@/hooks/use-auth"
+import { appendAdminLocationQuery } from "@/hooks/use-admin-location-filter"
 import { formatCurrencyInr, formatIsoDate } from "@/lib/customer-utils"
 import { getTierBadgeStyle } from "@/lib/membership-rules"
 import type { SearchBillResultDto } from "@/types/billing"
 import { cn } from "@/lib/utils"
 
 export function SearchBillView() {
+  const { business } = useStoreAuth()
   const [query, setQuery] = React.useState("")
   const [searchedQuery, setSearchedQuery] = React.useState<string | null>(null)
   const [bill, setBill] = React.useState<SearchBillResultDto | null>(null)
@@ -48,7 +51,9 @@ export function SearchBillView() {
     setSearchedQuery(trimmed)
     try {
       const res = await fetch(
-        `/api/admin/billing/search?billNumber=${encodeURIComponent(trimmed)}`,
+        appendAdminLocationQuery(
+          `/api/admin/billing/search?billNumber=${encodeURIComponent(trimmed)}`
+        ),
         {
           credentials: "include",
           cache: "no-store",
@@ -317,6 +322,25 @@ export function SearchBillView() {
                 )}
               </div>
 
+              {(bill.transactionLocationShortName ||
+                bill.customerHomeLocationShortName) && (
+                <div className="flex items-center justify-between gap-3 py-2.5">
+                  <dt className="text-[#5B6662]">Location Attribution</dt>
+                  <dd className="flex flex-wrap items-center justify-end gap-1.5">
+                    {bill.customerHomeLocationShortName && (
+                      <StatusBadge tone="neutral">
+                        Home: {bill.customerHomeLocationShortName}
+                      </StatusBadge>
+                    )}
+                    {bill.transactionLocationShortName && (
+                      <StatusBadge tone={bill.isCrossLocation ? "gold" : "forest"}>
+                        Purchased at: {bill.transactionLocationShortName}
+                      </StatusBadge>
+                    )}
+                  </dd>
+                </div>
+              )}
+
               <div className="flex items-center justify-between gap-3 py-2.5">
                 <dt className="text-[#5B6662]">Processed By</dt>
                 <dd className="font-medium text-[#1C2321]">
@@ -354,7 +378,7 @@ export function SearchBillView() {
                 </div>
 
                 <div className="flex items-center justify-between py-3">
-                  <span className="text-[#5B6662]">MANHAR Discount</span>
+                  <span className="text-[#5B6662]">{business.name} Discount</span>
                   <span className="font-semibold text-[#063D2E] tabular-nums">
                     {formatCurrencyInr(bill.manharOfferDiscountInr)}
                   </span>

@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server"
 import { requireApiRoles } from "@/lib/server-auth"
+import { resolveSessionLocationScope } from "@/lib/business-scope"
 import { checkApiRateLimit } from "@/lib/api-rate-limit"
 import { billingService } from "@/server/services/billing.service"
 
@@ -9,7 +10,10 @@ import { billingService } from "@/server/services/billing.service"
  * Returns the original stored snapshot without recalculating historical values.
  */
 export async function GET(request: Request) {
-  const guard = await requireApiRoles(["admin", "staff"], request.headers)
+  const guard = await requireApiRoles(
+    ["admin", "manager", "staff"],
+    request.headers
+  )
   if (!guard.ok) return guard.response
 
   const rate = await checkApiRateLimit({
@@ -37,7 +41,16 @@ export async function GET(request: Request) {
       )
     }
 
-    const bill = await billingService.searchBillByNumber(billNumber)
+    const { locationId } = resolveSessionLocationScope(
+      guard.context,
+      request.url
+    )
+
+    const bill = await billingService.searchBillByNumber(billNumber, {
+      businessId: guard.context.business.id,
+      locationId,
+      overall: guard.context.isOverallOverview,
+    })
     return NextResponse.json({
       found: Boolean(bill),
       bill,

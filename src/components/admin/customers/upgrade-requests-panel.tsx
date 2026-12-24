@@ -23,6 +23,7 @@ import {
   useAdminUpgradeNotifications,
 } from "@/hooks/use-admin-upgrade-notifications"
 import { vastraToast } from "@/lib/toast"
+import { appendAdminLocationQuery } from "@/hooks/use-admin-location-filter"
 import type { MembershipUpgradeRequestDto } from "@/types/upgrade"
 import { cn } from "@/lib/utils"
 
@@ -45,7 +46,7 @@ export function UpgradeRequestsPanel() {
 
   const fetchRequests = React.useCallback(async () => {
     try {
-      const res = await fetch("/api/admin/upgrades", {
+      const res = await fetch(appendAdminLocationQuery("/api/admin/upgrades"), {
         credentials: "include",
         cache: "no-store",
       })

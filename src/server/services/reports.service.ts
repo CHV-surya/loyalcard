@@ -2,6 +2,7 @@ import "server-only"
 
 import { and, desc, eq } from "drizzle-orm"
 import { getDb } from "@/db"
+import { MANHAR_BUSINESS_ID } from "@/constants/businesses"
 import {
   campaigns,
   customerNotifications,
@@ -143,11 +144,15 @@ export function buildCsvDocument(headers: string[], rows: unknown[][]): string {
 
 export const reportsService = {
   async generateReport(params: {
+    businessId?: string
+    locationId?: string | null
     preset: ReportDatePreset
     from?: string
     to?: string
   }): Promise<StoreReportData> {
     const db = getDb()
+    const businessId = params.businessId || MANHAR_BUSINESS_ID
+    const locationId = params.locationId || null
     const window = resolveReportWindow(params.preset, params.from, params.to)
 
     const inWindow = (dt: Date | string | null | undefined): boolean => {
@@ -170,6 +175,8 @@ export const reportsService = {
     ] = await Promise.all([
       db.query.customerProfiles.findMany({
         where: and(
+          eq(customerProfiles.businessId, businessId),
+          locationId ? eq(customerProfiles.locationId, locationId) : undefined,
           eq(customerProfiles.isArchived, false),
           eq(customerProfiles.approvalStatus, "APPROVED")
         ),
@@ -179,17 +186,41 @@ export const reportsService = {
       db
         .select()
         .from(stampTransactions)
+        .where(
+          and(
+            eq(stampTransactions.businessId, businessId),
+            locationId ? eq(stampTransactions.locationId, locationId) : undefined
+          )
+        )
         .orderBy(desc(stampTransactions.issuedAt)),
-      db.select().from(rewardVouchers),
+      db
+        .select()
+        .from(rewardVouchers)
+        .where(
+          and(
+            eq(rewardVouchers.businessId, businessId),
+            locationId ? eq(rewardVouchers.locationId, locationId) : undefined
+          )
+        ),
       db
         .select()
         .from(rewardRedemptions)
+        .where(
+          and(
+            eq(rewardRedemptions.businessId, businessId),
+            locationId ? eq(rewardRedemptions.locationId, locationId) : undefined
+          )
+        )
         .orderBy(desc(rewardRedemptions.redeemedAt)),
       db.query.campaigns.findMany({
+        where: eq(campaigns.businessId, businessId),
         with: { audiences: true },
         orderBy: [desc(campaigns.createdAt)],
       }),
-      db.select().from(customerNotifications),
+      db
+        .select()
+        .from(customerNotifications)
+        .where(eq(customerNotifications.businessId, businessId)),
     ])
 
     const filteredStamps = allStamps.filter((s) => inWindow(s.issuedAt))
@@ -328,12 +359,16 @@ export const reportsService = {
   },
 
   async generateCsv(params: {
+    businessId?: string
+    locationId?: string | null
     dataset: ReportCsvDataset
     preset: ReportDatePreset
     from?: string
     to?: string
   }): Promise<{ filename: string; csv: string }> {
     const db = getDb()
+    const businessId = params.businessId || MANHAR_BUSINESS_ID
+    const locationId = params.locationId || null
     const window = resolveReportWindow(params.preset, params.from, params.to)
     const stamp = new Date().toISOString().slice(0, 10)
     const inWindow = (dt: Date | string | null | undefined): boolean => {
@@ -394,6 +429,8 @@ export const reportsService = {
     if (params.dataset === "customers") {
       const profiles = await db.query.customerProfiles.findMany({
         where: and(
+          eq(customerProfiles.businessId, businessId),
+          locationId ? eq(customerProfiles.locationId, locationId) : undefined,
           eq(customerProfiles.isArchived, false),
           eq(customerProfiles.approvalStatus, "APPROVED")
         ),
@@ -440,6 +477,12 @@ export const reportsService = {
         await db
           .select()
           .from(stampTransactions)
+          .where(
+            and(
+              eq(stampTransactions.businessId, businessId),
+              locationId ? eq(stampTransactions.locationId, locationId) : undefined
+            )
+          )
           .orderBy(desc(stampTransactions.issuedAt))
       ).filter((s) => inWindow(s.issuedAt))
 
@@ -483,6 +526,12 @@ export const reportsService = {
         await db
           .select()
           .from(rewardRedemptions)
+          .where(
+            and(
+              eq(rewardRedemptions.businessId, businessId),
+              locationId ? eq(rewardRedemptions.locationId, locationId) : undefined
+            )
+          )
           .orderBy(desc(rewardRedemptions.redeemedAt))
       ).filter((r) => inWindow(r.redeemedAt))
 

@@ -7,6 +7,8 @@ interface VastraLogoProps {
   size?: "sm" | "md" | "lg"
   showTagline?: boolean
   iconOnly?: boolean
+  brandName?: string
+  brandSubtitle?: string
   className?: string
 }
 
@@ -15,8 +17,14 @@ export function VastraLogo({
   size = "md",
   showTagline = false,
   iconOnly = false,
+  brandName,
+  brandSubtitle,
   className,
 }: VastraLogoProps) {
+  const displayTitle = brandName?.trim() || BRAND.name
+  const displaySubtitle =
+    brandSubtitle !== undefined ? brandSubtitle : BRAND.subtitle
+  const isAttach = displayTitle.toUpperCase() === "ATTACH"
   const iconBoxSize = {
     sm: "size-8 rounded-lg",
     md: "size-9.5 rounded-xl",
@@ -36,21 +44,27 @@ export function VastraLogo({
   }[size]
 
   const textColor = {
-    dark: "text-[#063D2E]",
-    light: "text-[#F8F5EC]",
-    gold: "text-[#D9AD52]",
+    dark: isAttach ? "text-[#142B4A]" : "text-[#063D2E]",
+    light: isAttach ? "text-[#FFFFFF]" : "text-[#F8F5EC]",
+    gold: isAttach ? "text-[#D6B15E]" : "text-[#D9AD52]",
   }[variant]
 
   const taglineColor = {
-    dark: "text-[#5B6662]",
-    light: "text-[#F8F5EC]/70",
-    gold: "text-[#F8F5EC]/75",
+    dark: isAttach ? "text-[#687386]" : "text-[#5B6662]",
+    light: isAttach ? "text-white/70" : "text-[#F8F5EC]/70",
+    gold: isAttach ? "text-white/75" : "text-[#F8F5EC]/75",
   }[variant]
 
   const emblemStyle = {
-    dark: "bg-[#063D2E] text-[#D9AD52] border-[#063D2E]",
-    light: "bg-[#022B20] text-[#D9AD52] border-[#D9AD52]/30",
-    gold: "bg-[#D9AD52]/15 text-[#D9AD52] border-[#D9AD52]/40",
+    dark: isAttach
+      ? "bg-[#142B4A] text-[#D6B15E] border-[#142B4A]"
+      : "bg-[#063D2E] text-[#D9AD52] border-[#063D2E]",
+    light: isAttach
+      ? "bg-[#142B4A] text-[#D6B15E] border-[#D6B15E]/35"
+      : "bg-[#022B20] text-[#D9AD52] border-[#D9AD52]/30",
+    gold: isAttach
+      ? "bg-[#D6B15E]/15 text-[#D6B15E] border-[#D6B15E]/40"
+      : "bg-[#D9AD52]/15 text-[#D9AD52] border-[#D9AD52]/40",
   }[variant]
 
   return (
@@ -74,13 +88,31 @@ export function VastraLogo({
             strokeWidth="1.25"
             strokeOpacity="0.55"
           />
-          <path
-            d="M9 18.2V10.6L14 15.2L19 10.6V18.2"
-            stroke="currentColor"
-            strokeWidth="2"
-            strokeLinecap="round"
-            strokeLinejoin="round"
-          />
+          {isAttach ? (
+            <>
+              <path
+                d="M9.5 18.5L14 9.5L18.5 18.5"
+                stroke="currentColor"
+                strokeWidth="2"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+              />
+              <path
+                d="M11.3 15.4H16.7"
+                stroke="currentColor"
+                strokeWidth="1.8"
+                strokeLinecap="round"
+              />
+            </>
+          ) : (
+            <path
+              d="M9 18.2V10.6L14 15.2L19 10.6V18.2"
+              stroke="currentColor"
+              strokeWidth="2"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+            />
+          )}
           <circle cx="14" cy="7.2" r="1.2" fill="currentColor" />
         </svg>
       </div>
@@ -88,11 +120,11 @@ export function VastraLogo({
       {!iconOnly && (
         <div className="flex flex-col leading-none">
           <span className={cn("font-serif font-semibold uppercase", titleSize, textColor)}>
-            {BRAND.name}
+            {displayTitle}
           </span>
-          {showTagline && (
+          {showTagline && displaySubtitle && (
             <span className={cn("mt-1 uppercase font-medium", taglineSize, taglineColor)}>
-              {BRAND.subtitle}
+              {displaySubtitle}
             </span>
           )}
         </div>

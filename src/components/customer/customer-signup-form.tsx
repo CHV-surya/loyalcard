@@ -13,15 +13,32 @@ import {
   type CustomerSignupValues,
 } from "@/lib/validations/auth"
 import { useCustomerAuth } from "@/hooks/use-customer-auth"
+import type { BusinessCode } from "@/constants/businesses"
 import { ROUTES } from "@/constants/routes"
 import { toStoreCalendarDateIso } from "@/lib/badge-expiry"
 import { DEFAULT_STORE_TIMEZONE } from "@/lib/manhar-benefits"
 import { vastraToast } from "@/lib/toast"
 
-export function CustomerSignupForm() {
+interface CustomerSignupFormProps {
+  businessCode?: BusinessCode
+  locationCode?: string
+  brandDisplayName?: string
+  onSwitchToLogin?: () => void
+}
+
+export function CustomerSignupForm({
+  businessCode = "MANHAR",
+  locationCode,
+  brandDisplayName,
+  onSwitchToLogin,
+}: CustomerSignupFormProps = {}) {
   const router = useRouter()
   const { signup, isLoading } = useCustomerAuth()
   const [authError, setAuthError] = React.useState<string | null>(null)
+  const displayBrand =
+    brandDisplayName ??
+    (businessCode === "ATTACH" ? "ATTACH" : "MANHAR Shopping Mall")
+  const shortBrand = businessCode === "ATTACH" ? "ATTACH" : "MANHAR"
 
   const {
     register,
@@ -39,16 +56,25 @@ export function CustomerSignupForm() {
 
   const onSubmit = async (values: CustomerSignupValues) => {
     setAuthError(null)
+    if (businessCode === "ATTACH" && !locationCode) {
+      const msg =
+        "Please select your ATTACH location (Vizag or Bobbili) to register."
+      setAuthError(msg)
+      vastraToast.error("Select location", msg)
+      return
+    }
     try {
       await signup({
         name: values.fullName,
         phone: values.phone,
         birthday: values.birthday,
         password: values.password,
+        businessCode,
+        locationCode,
       })
       vastraToast.success(
         "Registration submitted",
-        "Your MANHAR Shopping Mall registration is awaiting Admin approval."
+        `Your ${displayBrand} registration is awaiting Admin approval.`
       )
       router.push(ROUTES.customer.pendingApproval)
       router.refresh()
@@ -108,7 +134,7 @@ export function CustomerSignupForm() {
         }}
         autoComplete="bday"
         leftIcon={<Cake className="size-4" />}
-        hint="Used to unlock your annual MANHAR birthday benefit."
+        hint={`Used to unlock your annual ${shortBrand} birthday benefit.`}
         error={errors.birthday?.message}
         required
         {...register("birthday")}
@@ -138,19 +164,29 @@ export function CustomerSignupForm() {
               <span>Creating your card...</span>
             </>
           ) : (
-            <span>Create MANHAR Account</span>
+            <span>Create {shortBrand} Account</span>
           )}
         </Button>
       </div>
 
       <p className="pt-1 text-center text-xs text-[#5B6662]">
         Already a member?{" "}
-        <Link
-          href={ROUTES.customer.login}
-          className="font-semibold text-[#063D2E] underline-offset-4 hover:underline"
-        >
-          Sign in
-        </Link>
+        {onSwitchToLogin ? (
+          <button
+            type="button"
+            onClick={onSwitchToLogin}
+            className="cursor-pointer font-semibold text-[#063D2E] underline-offset-4 hover:underline"
+          >
+            Sign in
+          </button>
+        ) : (
+          <Link
+            href={ROUTES.customer.login}
+            className="font-semibold text-[#063D2E] underline-offset-4 hover:underline"
+          >
+            Sign in
+          </Link>
+        )}
       </p>
     </form>
   )

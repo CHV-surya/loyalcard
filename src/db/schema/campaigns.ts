@@ -11,7 +11,9 @@ import {
   uuid,
   varchar,
 } from "drizzle-orm/pg-core"
+import { MANHAR_BUSINESS_ID } from "@/constants/businesses"
 import { users } from "./auth"
+import { businesses, businessLocations } from "./businesses"
 import { customerProfiles, loyaltyMemberships } from "./customers"
 import {
   campaignAudienceTypeEnum,
@@ -30,6 +32,10 @@ export const campaigns = pgTable(
   "campaigns",
   {
     id: uuid("id").defaultRandom().primaryKey(),
+    businessId: uuid("business_id")
+      .notNull()
+      .default(MANHAR_BUSINESS_ID)
+      .references(() => businesses.id, { onDelete: "restrict" }),
     name: varchar("name", { length: 120 }).notNull(),
     title: varchar("title", { length: 160 }).notNull(),
     message: text("message").notNull(),
@@ -66,6 +72,7 @@ export const campaigns = pgTable(
       .notNull(),
   },
   (table) => [
+    index("campaigns_business_id_idx").on(table.businessId),
     index("campaigns_status_idx").on(table.status),
     index("campaigns_category_idx").on(table.category),
     index("campaigns_starts_at_idx").on(table.startsAt),
@@ -113,6 +120,10 @@ export const customerNotifications = pgTable(
   "customer_notifications",
   {
     id: uuid("id").defaultRandom().primaryKey(),
+    businessId: uuid("business_id")
+      .notNull()
+      .default(MANHAR_BUSINESS_ID)
+      .references(() => businesses.id, { onDelete: "restrict" }),
     customerId: uuid("customer_id").references(() => customerProfiles.id, {
       onDelete: "restrict",
     }),
@@ -151,6 +162,7 @@ export const customerNotifications = pgTable(
     index("customer_notifications_instagram_update_id_idx").on(
       table.instagramUpdateId
     ),
+    index("customer_notifications_business_id_idx").on(table.businessId),
     index("customer_notifications_category_idx").on(table.category),
   ]
 )
@@ -197,6 +209,13 @@ export const birthdayRewardGrants = pgTable(
   "birthday_reward_grants",
   {
     id: uuid("id").defaultRandom().primaryKey(),
+    businessId: uuid("business_id")
+      .notNull()
+      .default(MANHAR_BUSINESS_ID)
+      .references(() => businesses.id, { onDelete: "restrict" }),
+    locationId: uuid("location_id").references(() => businessLocations.id, {
+      onDelete: "restrict",
+    }),
     customerId: uuid("customer_id")
       .notNull()
       .references(() => customerProfiles.id, { onDelete: "restrict" }),

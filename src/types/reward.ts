@@ -63,7 +63,7 @@ export interface RewardVoucher {
   redeemedTime?: string
   redeemedAtIso?: string
   redeemedByStaff?: string
-  redeemedByRole?: "admin" | "staff"
+  redeemedByRole?: "admin" | "manager" | "staff"
 }
 
 export interface RewardRedemption {
@@ -85,7 +85,7 @@ export interface RewardRedemption {
   redeemedTime: string
   timestampIso: string
   staffName: string
-  staffRole: "admin" | "staff"
+  staffRole: "admin" | "manager" | "staff"
   notes?: string
 }
 

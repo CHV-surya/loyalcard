@@ -47,7 +47,12 @@ export interface StoreBillRecord {
   isExchangePurchase: boolean
   badgeEarned: boolean
   staffName: string
-  staffRole: "admin" | "staff"
+  staffRole: "admin" | "manager" | "staff"
+  locationId?: string | null
+  transactionLocationShortName?: string | null
+  customerHomeLocationId?: string | null
+  customerHomeLocationShortName?: string | null
+  isCrossLocation?: boolean
   date: string
   time: string
   timestampIso: string
@@ -156,5 +161,10 @@ export interface SearchBillResultDto {
   isExchangePurchase: boolean
   badgeInfo: SearchBillBadgeInfo
   staffName: string
-  staffRole: "admin" | "staff"
+  staffRole: "admin" | "manager" | "staff"
+  locationId?: string | null
+  transactionLocationShortName?: string | null
+  customerHomeLocationId?: string | null
+  customerHomeLocationShortName?: string | null
+  isCrossLocation?: boolean
 }

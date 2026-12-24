@@ -32,6 +32,10 @@ export interface PurchaseRecord {
   category: string
   amountInr: number
   stampsEarned: number
+  locationId?: string | null
+  transactionLocationShortName?: string | null
+  customerHomeLocationShortName?: string | null
+  isCrossLocation?: boolean
 }
 
 export interface StampTransaction {
@@ -49,6 +53,10 @@ export interface StampTransaction {
   balanceAfter: number
   reason: string
   staffName: string
+  locationId?: string | null
+  transactionLocationShortName?: string | null
+  customerHomeLocationShortName?: string | null
+  isCrossLocation?: boolean
 }
 
 export interface RewardRedemption {
@@ -84,6 +92,12 @@ export interface CustomerActivity {
 export interface Customer {
   id: string
   customerId: string
+  businessId?: string
+  locationId?: string | null
+  locationCode?: string | null
+  locationName?: string | null
+  locationShortName?: string | null
+  isCrossLocationVisitor?: boolean
   fullName: string
   phone: string
   email: string

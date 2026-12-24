@@ -12,7 +12,9 @@ import {
   uuid,
   varchar,
 } from "drizzle-orm/pg-core"
+import { MANHAR_BUSINESS_ID } from "@/constants/businesses"
 import { users } from "./auth"
+import { businesses } from "./businesses"
 
 /**
  * 16. Store Settings & Loyalty Configuration (single-store MANHAR flagship config)
@@ -21,6 +23,10 @@ export const storeSettings = pgTable(
   "store_settings",
   {
     id: uuid("id").defaultRandom().primaryKey(),
+    businessId: uuid("business_id")
+      .notNull()
+      .default(MANHAR_BUSINESS_ID)
+      .references(() => businesses.id, { onDelete: "restrict" }),
     storeKey: varchar("store_key", { length: 32 })
       .notNull()
       .default("vastra_flagship"),
@@ -111,6 +117,7 @@ export const storeSettings = pgTable(
       .notNull(),
   },
   (table) => [
+    uniqueIndex("store_settings_business_id_uidx").on(table.businessId),
     uniqueIndex("store_settings_store_key_uidx").on(table.storeKey),
     check(
       "store_settings_stamps_per_purchase_positive",
@@ -151,6 +158,10 @@ export const mediaAssets = pgTable(
   "media_assets",
   {
     id: uuid("id").defaultRandom().primaryKey(),
+    businessId: uuid("business_id")
+      .notNull()
+      .default(MANHAR_BUSINESS_ID)
+      .references(() => businesses.id, { onDelete: "restrict" }),
     bucket: varchar("bucket", { length: 120 }).notNull(),
     objectKey: varchar("object_key", { length: 255 }).notNull(),
     publicUrl: text("public_url").notNull(),
@@ -167,6 +178,7 @@ export const mediaAssets = pgTable(
   },
   (table) => [
     uniqueIndex("media_assets_object_key_uidx").on(table.objectKey),
+    index("media_assets_business_id_idx").on(table.businessId),
     index("media_assets_entity_type_idx").on(table.entityType),
     index("media_assets_created_at_idx").on(table.createdAt),
     check("media_assets_size_positive", sql`${table.sizeBytes} > 0`),
@@ -180,6 +192,10 @@ export const homeContentItems = pgTable(
   "home_content_items",
   {
     id: uuid("id").defaultRandom().primaryKey(),
+    businessId: uuid("business_id")
+      .notNull()
+      .default(MANHAR_BUSINESS_ID)
+      .references(() => businesses.id, { onDelete: "restrict" }),
     contentType: varchar("content_type", { length: 32 }).notNull(), // "collection" | "announcement" | "banner"
     badge: varchar("badge", { length: 64 }).notNull(),
     title: varchar("title", { length: 160 }).notNull(),
@@ -204,6 +220,7 @@ export const homeContentItems = pgTable(
       .notNull(),
   },
   (table) => [
+    index("home_content_items_business_id_idx").on(table.businessId),
     index("home_content_items_type_active_idx").on(
       table.contentType,
       table.isActive,

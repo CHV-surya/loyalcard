@@ -38,10 +38,12 @@ export async function PATCH(
     }
 
     const updated = await upgradeRequestsService.reviewUpgradeRequestAtomic({
+      businessId: guard.context.business.id,
       requestId: id,
       decision: parsed.data.decision,
       adminUserId: guard.context.user.id,
-      adminName: guard.context.user.name || "MANHAR Admin",
+      adminName:
+        guard.context.user.name || `${guard.context.business.name} Admin`,
       reviewNote: parsed.data.reviewNote,
     })
 

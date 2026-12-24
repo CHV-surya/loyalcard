@@ -1,7 +1,8 @@
 import "server-only"
 
-import { eq } from "drizzle-orm"
+import { and, eq } from "drizzle-orm"
 import { getDb } from "@/db"
+import { MANHAR_BUSINESS_ID } from "@/constants/businesses"
 import {
   customerProfiles,
   loyaltyMemberships,
@@ -69,9 +70,11 @@ function buildTierRewardTerms(config: MembershipTierConfig): string[] {
 }
 
 export async function ensureMembershipTierDefaults(
-  dbOrTx?: DbOrTx
+  dbOrTx?: DbOrTx,
+  businessId: string = MANHAR_BUSINESS_ID
 ): Promise<Map<MembershipTierCode, MembershipTierConfig>> {
   const db = dbOrTx ?? getDb()
+  const targetBizId = businessId || MANHAR_BUSINESS_ID
 
   // 1. Seed default tier configs if missing
   for (const tierCode of MEMBERSHIP_TIER_ORDER) {
@@ -79,6 +82,7 @@ export async function ensureMembershipTierDefaults(
     await db
       .insert(membershipTierConfigs)
       .values({
+        businessId: targetBizId,
         tierCode: def.tierCode,
         displayName: def.displayName,
         membershipFeeInr: def.membershipFeeInr.toFixed(2),
@@ -95,10 +99,18 @@ export async function ensureMembershipTierDefaults(
         rewardTitle: def.rewardTitle,
         rewardValidityDays: def.rewardValidityDays,
       })
-      .onConflictDoNothing({ target: membershipTierConfigs.tierCode })
+      .onConflictDoNothing({
+        target: [
+          membershipTierConfigs.businessId,
+          membershipTierConfigs.tierCode,
+        ],
+      })
   }
 
-  const rows = await db.select().from(membershipTierConfigs)
+  const rows = await db
+    .select()
+    .from(membershipTierConfigs)
+    .where(eq(membershipTierConfigs.businessId, targetBizId))
   const map = new Map<MembershipTierCode, MembershipTierConfig>()
   for (const r of rows) {
     map.set(r.tierCode, mapTierConfigRow(r))
@@ -111,6 +123,7 @@ export async function ensureMembershipTierDefaults(
     await db
       .insert(rewardDefinitions)
       .values({
+        businessId: targetBizId,
         slug,
         name: `${cfg.displayName} Membership · ${cfg.rewardTitle}`,
         subtitle: `Complete ${cfg.badgesRequired} ${cfg.displayName} badges`,
@@ -130,15 +143,19 @@ export async function ensureMembershipTierDefaults(
               : "linen-shirt",
         terms: buildTierRewardTerms(cfg),
       })
-      .onConflictDoNothing({ target: rewardDefinitions.slug })
+      .onConflictDoNothing({
+        target: [rewardDefinitions.businessId, rewardDefinitions.slug],
+      })
   }
 
   return map
 }
 
 export const membershipService = {
-  async getAllTierConfigs(): Promise<MembershipTierConfig[]> {
-    const map = await ensureMembershipTierDefaults()
+  async getAllTierConfigs(
+    businessId: string = MANHAR_BUSINESS_ID
+  ): Promise<MembershipTierConfig[]> {
+    const map = await ensureMembershipTierDefaults(undefined, businessId)
     return MEMBERSHIP_TIER_ORDER.map(
       (code) => map.get(code) ?? DEFAULT_MEMBERSHIP_TIER_CONFIGS[code]
     )
@@ -146,10 +163,11 @@ export const membershipService = {
 
   async getTierConfig(
     tier: string | null | undefined,
-    dbOrTx?: DbOrTx
+    dbOrTx?: DbOrTx,
+    businessId: string = MANHAR_BUSINESS_ID
   ): Promise<MembershipTierConfig> {
     const code = normalizeTierCode(tier)
-    const map = await ensureMembershipTierDefaults(dbOrTx)
+    const map = await ensureMembershipTierDefaults(dbOrTx, businessId)
     return map.get(code) ?? DEFAULT_MEMBERSHIP_TIER_CONFIGS[code]
   },
 
@@ -159,6 +177,7 @@ export const membershipService = {
    * Never mutates historical stamp transactions, already-issued vouchers, or redemptions.
    */
   async updateTierConfig(params: {
+    businessId?: string
     tierCode: MembershipTierCode
     membershipFeeInr: number
     minQualifyingPurchaseInr: number
@@ -172,7 +191,8 @@ export const membershipService = {
     updatedByUserId: string
   }): Promise<MembershipTierConfig> {
     const db = getDb()
-    const existingMap = await ensureMembershipTierDefaults(db)
+    const targetBizId = params.businessId || MANHAR_BUSINESS_ID
+    const existingMap = await ensureMembershipTierDefaults(db, targetBizId)
     const existingTier =
       existingMap.get(params.tierCode) ??
       DEFAULT_MEMBERSHIP_TIER_CONFIGS[params.tierCode]
@@ -216,7 +236,12 @@ export const membershipService = {
           updatedByUserId: params.updatedByUserId,
           updatedAt: now,
         })
-        .where(eq(membershipTierConfigs.tierCode, params.tierCode))
+        .where(
+          and(
+            eq(membershipTierConfigs.businessId, targetBizId),
+            eq(membershipTierConfigs.tierCode, params.tierCode)
+          )
+        )
         .returning()
 
       const mapped = mapTierConfigRow(row)
@@ -233,7 +258,12 @@ export const membershipService = {
           terms: buildTierRewardTerms(mapped),
           updatedAt: now,
         })
-        .where(eq(rewardDefinitions.slug, getTierRewardSlug(params.tierCode)))
+        .where(
+          and(
+            eq(rewardDefinitions.businessId, targetBizId),
+            eq(rewardDefinitions.slug, getTierRewardSlug(params.tierCode))
+          )
+        )
 
       return mapped
     })
@@ -247,6 +277,7 @@ export const membershipService = {
    * `membership_tier_assignments`. Preserves historical stamp & redemption records.
    */
   async assignCustomerTier(params: {
+    businessId?: string
     customerId: string
     newTier: MembershipTierCode
     assignedByUserId: string
@@ -255,20 +286,27 @@ export const membershipService = {
   }) {
     const db = getDb()
     return db.transaction(async (tx) => {
-      const tierMap = await ensureMembershipTierDefaults(tx)
-      const nextConfig =
-        tierMap.get(params.newTier) ??
-        DEFAULT_MEMBERSHIP_TIER_CONFIGS[params.newTier]
-
       const [profile] = await tx
         .select()
         .from(customerProfiles)
-        .where(eq(customerProfiles.id, params.customerId))
+        .where(
+          params.businessId
+            ? and(
+                eq(customerProfiles.id, params.customerId),
+                eq(customerProfiles.businessId, params.businessId)
+              )
+            : eq(customerProfiles.id, params.customerId)
+        )
         .for("update")
 
       if (!profile || profile.isArchived) {
         throw new Error("CUSTOMER_NOT_FOUND")
       }
+
+      const tierMap = await ensureMembershipTierDefaults(tx, profile.businessId)
+      const nextConfig =
+        tierMap.get(params.newTier) ??
+        DEFAULT_MEMBERSHIP_TIER_CONFIGS[params.newTier]
 
       const [membership] = await tx
         .select()
@@ -306,6 +344,8 @@ export const membershipService = {
       const [assignment] = await tx
         .insert(membershipTierAssignments)
         .values({
+          businessId: profile.businessId,
+          locationId: profile.locationId,
           customerId: profile.id,
           membershipId: membership.id,
           previousTier,

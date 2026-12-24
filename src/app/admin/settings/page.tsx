@@ -4,6 +4,7 @@ import { RequireAdminGuard } from "@/components/auth/server-route-guards"
 import { PageHeader } from "@/components/shared/page-header"
 import { StatusBadge } from "@/components/shared/status-badge"
 import { StoreSettingsPanel } from "@/components/admin/settings/store-settings-panel"
+import { CustomerEntryQrPanel } from "@/components/admin/settings/customer-entry-qr-panel"
 import { BirthdayBenefitConfigPanel } from "@/components/admin/settings/birthday-benefit-config-panel"
 import { ManharDiscountPaymentPanel } from "@/components/admin/settings/manhar-discount-payment-panel"
 import { MembershipTiersPanel } from "@/components/admin/settings/membership-tiers-panel"
@@ -30,6 +31,9 @@ export default function AdminSettingsPage() {
             </StatusBadge>
           }
         />
+
+        {/* Live Customer Entry QR Code (/login/attach for ATTACH, /customer for MANHAR) */}
+        <CustomerEntryQrPanel />
 
         {/* MANHAR Base Discount, Birthday Benefit Mode, PhonePe QR & WhatsApp */}
         <ManharDiscountPaymentPanel />

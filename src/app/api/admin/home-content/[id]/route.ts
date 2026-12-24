@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server"
-import { eq } from "drizzle-orm"
+import { and, eq } from "drizzle-orm"
 import { z } from "zod"
 import { getDb } from "@/db"
 import { homeContentItems } from "@/db/schema"
@@ -37,7 +37,12 @@ export async function PATCH(
         ...parsed.data,
         updatedAt: new Date(),
       })
-      .where(eq(homeContentItems.id, id))
+      .where(
+        and(
+          eq(homeContentItems.id, id),
+          eq(homeContentItems.businessId, guard.context.business.id)
+        )
+      )
       .returning()
 
     if (!updated) {
@@ -66,7 +71,12 @@ export async function DELETE(
     const db = getDb()
     const deleted = await db
       .delete(homeContentItems)
-      .where(eq(homeContentItems.id, id))
+      .where(
+        and(
+          eq(homeContentItems.id, id),
+          eq(homeContentItems.businessId, guard.context.business.id)
+        )
+      )
       .returning({ id: homeContentItems.id })
 
     if (deleted.length === 0) {

@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server"
 import { requireApiRoles } from "@/lib/server-auth"
+import { resolveAuthorizedLocationFilter } from "@/lib/business-scope"
 import { checkApiRateLimit } from "@/lib/api-rate-limit"
 import {
   reportsService,
@@ -43,6 +44,11 @@ export async function GET(request: Request) {
     const to = url.searchParams.get("to") || undefined
     const format = url.searchParams.get("format") || "json"
 
+    const { locationId } = resolveAuthorizedLocationFilter(
+      guard.context.locations,
+      request.url
+    )
+
     if (format === "csv") {
       const rawDataset = (url.searchParams.get("dataset") ||
         "summary") as ReportCsvDataset
@@ -51,6 +57,8 @@ export async function GET(request: Request) {
         : "summary"
 
       const { filename, csv } = await reportsService.generateCsv({
+        businessId: guard.context.business.id,
+        locationId,
         dataset,
         preset,
         from,
@@ -67,7 +75,13 @@ export async function GET(request: Request) {
       })
     }
 
-    const report = await reportsService.generateReport({ preset, from, to })
+    const report = await reportsService.generateReport({
+      businessId: guard.context.business.id,
+      locationId,
+      preset,
+      from,
+      to,
+    })
     return NextResponse.json({ report })
   } catch (error) {
     console.error("[GET /api/admin/reports] Failed:", error)

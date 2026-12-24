@@ -27,6 +27,8 @@ import { cn } from "@/lib/utils"
 interface LoyaltyStampCardProps {
   card: CustomerLoyaltyCard
   compact?: boolean
+  brandName?: string
+  brandSubtitle?: string
   onSelectStamp?: (stamp: LoyaltyStamp) => void
   onOpenFullScreenQr?: () => void
 }
@@ -51,6 +53,8 @@ const NINE_POSITION_GRID_SLOTS: readonly (number | "center")[] = [
 export function LoyaltyStampCard({
   card,
   compact = false,
+  brandName,
+  brandSubtitle,
   onSelectStamp,
   onOpenFullScreenQr,
 }: LoyaltyStampCardProps) {
@@ -137,7 +141,8 @@ export function LoyaltyStampCard({
                   Your previous {tierConfig.displayName} membership became
                   inactive after more than 6 calendar months without a
                   qualifying store transaction. All past bills and history are
-                  safely preserved — please contact MANHAR Shopping Mall staff
+                  safely preserved — please contact{" "}
+                  {brandName?.trim() || "MANHAR Shopping Mall"} staff
                   for assistance.
                 </p>
               </div>
@@ -369,7 +374,12 @@ export function LoyaltyStampCard({
         {/* Card Header: MANHAR Logo + Tier / Mini QR */}
         <div className="flex items-start justify-between gap-3">
           <div className="min-w-0">
-            <VastraLogo variant={cardTheme.logoVariant} size="sm" />
+            <VastraLogo
+              variant={cardTheme.logoVariant}
+              size="sm"
+              brandName={brandName}
+              brandSubtitle={brandSubtitle}
+            />
             <p
               className={cn(
                 "mt-2 text-[10px] font-semibold tracking-[0.2em] uppercase",

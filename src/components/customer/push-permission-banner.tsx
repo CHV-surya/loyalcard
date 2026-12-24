@@ -4,6 +4,7 @@ import * as React from "react"
 import { BellRing, Share, Smartphone, X } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { SurfaceCard } from "@/components/shared/surface-card"
+import { useCustomerAuth } from "@/hooks/use-customer-auth"
 import { usePushNotifications } from "@/hooks/use-push-notifications"
 import { vastraToast } from "@/lib/toast"
 
@@ -14,6 +15,7 @@ interface PushPermissionBannerProps {
 export function PushPermissionBanner({
   compact = false,
 }: PushPermissionBannerProps) {
+  const { business } = useCustomerAuth()
   const {
     shouldShowPrompt,
     needsIosInstall,
@@ -61,13 +63,13 @@ export function PushPermissionBanner({
           <div>
             <p className="text-xs font-semibold text-[#1C2321]">
               {needsIosInstall
-                ? "Add MANHAR to Home Screen for iPhone Alerts"
-                : "Get MANHAR Alerts on Your Device"}
+                ? `Add ${business.name} to Home Screen for iPhone Alerts`
+                : `Get ${business.name} Alerts on Your Device`}
             </p>
             <p className="mt-0.5 text-[11px] leading-relaxed text-[#5B6662]">
               {needsIosInstall
-                ? "iPhone & iPad (iOS 16.4+) require installing MANHAR to your Home Screen before browser push notifications can be enabled."
-                : "Receive instant lock-screen updates for new collections, Instagram Reels, badge progress, unlocked rewards, and birthday gifts — even when MANHAR is closed."}
+                ? `iPhone & iPad (iOS 16.4+) require installing ${business.name} to your Home Screen before browser push notifications can be enabled.`
+                : `Receive instant lock-screen updates for new collections, Instagram Reels, badge progress, unlocked rewards, and birthday gifts — even when ${business.name} is closed.`}
             </p>
           </div>
 
@@ -84,7 +86,7 @@ export function PushPermissionBanner({
                 <strong>Add</strong>.
               </li>
               <li>
-                3. Open <strong>MANHAR</strong> from your Home Screen and enable
+                3. Open <strong>{business.name}</strong> from your Home Screen and enable
                 notifications in Profile.
               </li>
             </ol>

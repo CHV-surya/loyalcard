@@ -17,6 +17,10 @@ import type {
   storeSettings,
 } from "@/db/schema"
 import {
+  ATTACH_BOBBILI_LOCATION_ID,
+  ATTACH_VIZAG_LOCATION_ID,
+} from "@/constants/businesses"
+import {
   DEFAULT_MEMBERSHIP_TIER_CONFIGS,
   normalizeTierCode,
   tierCodeToLabel,
@@ -236,6 +240,15 @@ export function mapStampTransactionToDto(
   }
 }
 
+export function resolveLocationShortNameById(
+  locationId?: string | null
+): string | null {
+  if (!locationId) return null
+  if (locationId === ATTACH_VIZAG_LOCATION_ID) return "Vizag"
+  if (locationId === ATTACH_BOBBILI_LOCATION_ID) return "Bobbili"
+  return null
+}
+
 export function mapStoreBillToDto(
   row: typeof storeBills.$inferSelect
 ): StoreBillRecord {
@@ -284,6 +297,8 @@ export function mapStoreBillToDto(
     badgeEarned: row.badgeEarned,
     staffName: row.staffNameSnapshot,
     staffRole: row.staffRoleSnapshot,
+    locationId: row.locationId ?? null,
+    transactionLocationShortName: resolveLocationShortNameById(row.locationId),
     date: toIsoDate(billedAt),
     time: toTimeLabel(billedAt),
     timestampIso: billedAt.toISOString(),
@@ -338,20 +353,30 @@ export function mapCustomerToDto(params: {
     (v) => v.status === "eligible"
   ).length
 
+  const customerHomeLocName = resolveLocationShortNameById(profile.locationId)
   const purchases: PurchaseRecord[] = stamps
     .filter((st) => st.source !== "REGISTRATION_APPROVAL")
-    .map((st) => ({
-      id: st.id,
-      invoiceNumber: st.invoiceNumber ?? `INV-${st.transactionCode.slice(-4)}`,
-      date: toIsoDate(st.issuedAt),
-      itemsSummary: st.purchaseNote ?? "Flagship Boutique Purchase",
-      category:
-        st.source === "birthday_bonus"
-          ? "Birthday Privilege"
-          : "Boutique Purchase",
-      amountInr: st.purchaseAmountInr !== null ? Number(st.purchaseAmountInr) : 0,
-      stampsEarned: st.stampsIssued,
-    }))
+    .map((st) => {
+      const txnLocName = resolveLocationShortNameById(st.locationId)
+      return {
+        id: st.id,
+        invoiceNumber: st.invoiceNumber ?? `INV-${st.transactionCode.slice(-4)}`,
+        date: toIsoDate(st.issuedAt),
+        itemsSummary: st.purchaseNote ?? "Flagship Boutique Purchase",
+        category:
+          st.source === "birthday_bonus"
+            ? "Birthday Privilege"
+            : "Boutique Purchase",
+        amountInr: st.purchaseAmountInr !== null ? Number(st.purchaseAmountInr) : 0,
+        stampsEarned: st.stampsIssued,
+        locationId: st.locationId ?? null,
+        transactionLocationShortName: txnLocName,
+        customerHomeLocationShortName: customerHomeLocName,
+        isCrossLocation: Boolean(
+          st.locationId && profile.locationId && st.locationId !== profile.locationId
+        ),
+      }
+    })
 
   const bills = params.bills ?? []
   const now = new Date()
@@ -407,6 +432,8 @@ export function mapCustomerToDto(params: {
         ? billByCode.get(st.invoiceNumber.trim().toUpperCase())
         : undefined)
     const summary = toBillSummary(linkedBill)
+    const txnLocationId = st.locationId ?? linkedBill?.locationId ?? null
+    const txnLocName = resolveLocationShortNameById(txnLocationId)
     return {
       id: st.id,
       date: expiryEval.earnedDateIso,
@@ -422,6 +449,12 @@ export function mapCustomerToDto(params: {
       balanceAfter: st.newStamps,
       reason: st.purchaseNote ?? "Flagship Boutique Purchase",
       staffName: st.staffNameSnapshot,
+      locationId: txnLocationId,
+      transactionLocationShortName: txnLocName,
+      customerHomeLocationShortName: customerHomeLocName,
+      isCrossLocation: Boolean(
+        txnLocationId && profile.locationId && txnLocationId !== profile.locationId
+      ),
     }
   })
 

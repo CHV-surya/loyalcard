@@ -49,22 +49,38 @@ const updateCustomerBodySchema = z.object({
     .optional(),
 })
 
-async function findCustomerProfile(idOrCode: string) {
+async function findCustomerProfile(
+  idOrCode: string,
+  businessId: string,
+  allowAllBusinesses = false
+) {
   const db = getDb()
   if (UUID_REGEX.test(idOrCode)) {
     return db.query.customerProfiles.findFirst({
       where: and(
         eq(customerProfiles.id, idOrCode),
+        allowAllBusinesses ? undefined : eq(customerProfiles.businessId, businessId),
         eq(customerProfiles.isArchived, false)
       ),
-      with: { loyaltyMembership: true },
+      with: { loyaltyMembership: true, location: true },
     })
   }
   const membership = await db.query.loyaltyMemberships.findFirst({
-    where: eq(loyaltyMemberships.membershipCode, idOrCode.trim().toUpperCase()),
-    with: { customer: true },
+    where: and(
+      eq(loyaltyMemberships.membershipCode, idOrCode.trim().toUpperCase()),
+      allowAllBusinesses
+        ? undefined
+        : eq(loyaltyMemberships.businessId, businessId)
+    ),
+    with: { customer: { with: { location: true } } },
   })
-  if (!membership?.customer || membership.customer.isArchived) return undefined
+  if (
+    !membership?.customer ||
+    membership.customer.isArchived ||
+    (!allowAllBusinesses && membership.customer.businessId !== businessId)
+  ) {
+    return undefined
+  }
   return {
     ...membership.customer,
     loyaltyMembership: membership,
@@ -75,12 +91,20 @@ export async function GET(
   request: Request,
   context: { params: Promise<{ id: string }> }
 ) {
-  const guard = await requireApiRoles(["admin", "staff"], request.headers)
+  const guard = await requireApiRoles(
+    ["admin", "manager", "staff"],
+    request.headers
+  )
   if (!guard.ok) return guard.response
 
   try {
     const { id } = await context.params
-    const profile = await findCustomerProfile(id)
+    const businessId = guard.context.business.id
+    const profile = await findCustomerProfile(
+      id,
+      businessId,
+      guard.context.isOverallOverview
+    )
     if (!profile) {
       return NextResponse.json(
         { error: "Customer record not found." },
@@ -126,7 +150,7 @@ export async function GET(
 
     const [tierMap, stamps, vouchers, redemptions, assignments, bills] =
       await Promise.all([
-        ensureMembershipTierDefaults(db),
+        ensureMembershipTierDefaults(db, businessId),
         db
           .select()
           .from(stampTransactions)
@@ -154,19 +178,39 @@ export async function GET(
       ])
 
     const tierCode = normalizeTierCode(profile.loyaltyMembership?.tier)
+    const dto = mapCustomerToDto({
+      profile,
+      membership: syncedMembership,
+      stamps,
+      vouchers,
+      redemptions,
+      bills,
+      tierConfig:
+        tierMap.get(tierCode) ?? DEFAULT_MEMBERSHIP_TIER_CONFIGS[tierCode],
+      tierAssignments: assignments,
+    })
+
+    const homeLocId = profile.locationId ?? null
+    const homeLocShort = profile.location?.shortName ?? null
+    const enrichedBills = (dto.bills ?? []).map((b) => ({
+      ...b,
+      customerHomeLocationId: homeLocId,
+      customerHomeLocationShortName: homeLocShort,
+      isCrossLocation: Boolean(
+        b.locationId && homeLocId && b.locationId !== homeLocId
+      ),
+    }))
 
     return NextResponse.json({
-      customer: mapCustomerToDto({
-        profile,
-        membership: syncedMembership,
-        stamps,
-        vouchers,
-        redemptions,
-        bills,
-        tierConfig:
-          tierMap.get(tierCode) ?? DEFAULT_MEMBERSHIP_TIER_CONFIGS[tierCode],
-        tierAssignments: assignments,
-      }),
+      customer: {
+        ...dto,
+        bills: enrichedBills,
+        businessId: profile.businessId,
+        locationId: homeLocId,
+        locationCode: profile.location?.code ?? null,
+        locationName: profile.location?.name ?? null,
+        locationShortName: homeLocShort,
+      },
     })
   } catch (error) {
     console.error("[GET /api/admin/customers/[id]] Failed:", error)
@@ -186,7 +230,8 @@ export async function PATCH(
 
   try {
     const { id } = await context.params
-    const existing = await findCustomerProfile(id)
+    const businessId = guard.context.business.id
+    const existing = await findCustomerProfile(id, businessId)
     if (!existing) {
       return NextResponse.json(
         { error: "Customer record not found." },
@@ -218,6 +263,7 @@ export async function PATCH(
       .from(customerProfiles)
       .where(
         and(
+          eq(customerProfiles.businessId, businessId),
           eq(customerProfiles.phoneNormalized, phoneNormalized),
           ne(customerProfiles.id, existing.id)
         )
@@ -270,10 +316,12 @@ export async function PATCH(
     let updatedMembership = existing.loyaltyMembership
     if (nextTierCode !== currentTierCode) {
       const assigned = await membershipService.assignCustomerTier({
+        businessId,
         customerId: existing.id,
         newTier: nextTierCode,
         assignedByUserId: guard.context.user.id,
-        assignedByName: guard.context.user.name || "MANHAR Admin",
+        assignedByName:
+          guard.context.user.name || `${guard.context.business.name} Admin`,
         notes: "Updated via Customer Profile edit",
       })
       updatedMembership = assigned.membership
@@ -281,7 +329,7 @@ export async function PATCH(
 
     const [tierMap, stamps, vouchers, redemptions, assignments, bills] =
       await Promise.all([
-        ensureMembershipTierDefaults(db),
+        ensureMembershipTierDefaults(db, businessId),
         db
           .select()
           .from(stampTransactions)
@@ -347,7 +395,10 @@ export async function DELETE(
 
   try {
     const { id } = await context.params
-    const result = await customerDeletionService.permanentlyDeleteCustomer(id)
+    const result = await customerDeletionService.permanentlyDeleteCustomer(
+      id,
+      guard.context.business.id
+    )
 
     if (result.alreadyDeleted || !result.deleted) {
       return NextResponse.json(

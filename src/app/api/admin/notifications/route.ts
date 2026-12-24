@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server"
-import { desc } from "drizzle-orm"
+import { desc, eq } from "drizzle-orm"
 import { getDb } from "@/db"
 import { customerNotifications } from "@/db/schema"
 import { requireApiRoles } from "@/lib/server-auth"
@@ -14,6 +14,7 @@ export async function GET(request: Request) {
     const rows = await db
       .select()
       .from(customerNotifications)
+      .where(eq(customerNotifications.businessId, guard.context.business.id))
       .orderBy(desc(customerNotifications.createdAt))
       .limit(300)
 

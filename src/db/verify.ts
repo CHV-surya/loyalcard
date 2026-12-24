@@ -83,8 +83,9 @@ async function main() {
           storeKey: `vastra_verify_${runSuffix}`,
           stampsPerCard: 8,
         })
+        .onConflictDoNothing({ target: storeSettings.businessId })
         .returning()
-      testSettingsId = settings.id
+      testSettingsId = settings?.id ?? null
 
       // CREATE inside ACID transaction: Customer + Loyalty Membership + Preferences
       const created = await db.transaction(async (tx) => {

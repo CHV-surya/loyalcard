@@ -49,7 +49,8 @@ export const customerDeletionService = {
    *   the mobile number for fresh registration.
    */
   async permanentlyDeleteCustomer(
-    idOrCode: string
+    idOrCode: string,
+    businessId?: string
   ): Promise<PermanentDeleteResult> {
     const db = getDb()
 
@@ -63,7 +64,18 @@ export const customerDeletionService = {
           .select({ customerId: loyaltyMemberships.customerId })
           .from(loyaltyMemberships)
           .where(
-            eq(loyaltyMemberships.membershipCode, idOrCode.trim().toUpperCase())
+            businessId
+              ? and(
+                  eq(
+                    loyaltyMemberships.membershipCode,
+                    idOrCode.trim().toUpperCase()
+                  ),
+                  eq(loyaltyMemberships.businessId, businessId)
+                )
+              : eq(
+                  loyaltyMemberships.membershipCode,
+                  idOrCode.trim().toUpperCase()
+                )
           )
           .limit(1)
         targetCustomerId = mem?.customerId ?? null
@@ -83,7 +95,14 @@ export const customerDeletionService = {
       const [profile] = await tx
         .select()
         .from(customerProfiles)
-        .where(eq(customerProfiles.id, targetCustomerId))
+        .where(
+          businessId
+            ? and(
+                eq(customerProfiles.id, targetCustomerId),
+                eq(customerProfiles.businessId, businessId)
+              )
+            : eq(customerProfiles.id, targetCustomerId)
+        )
         .for("update")
 
       if (!profile) {

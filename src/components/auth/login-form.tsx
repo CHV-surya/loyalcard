@@ -28,7 +28,8 @@ function resolveSafeAdminNextPath(): string {
 
 export function LoginForm() {
   const router = useRouter()
-  const { login, isLoading } = useStoreAuth()
+  const { login } = useStoreAuth()
+  const [submitting, setSubmitting] = React.useState(false)
   const [authError, setAuthError] = React.useState<string | null>(null)
 
   const {
@@ -45,14 +46,16 @@ export function LoginForm() {
 
   const onSubmit = async (values: StoreLoginValues) => {
     setAuthError(null)
+    setSubmitting(true)
     try {
       const user = await login({
         email: values.email,
         password: values.password,
       })
+      const activeBizName = user.business?.name ?? "Store"
       vastraToast.success(
         `Welcome back, ${user.name}`,
-        `Signed in as MANHAR ${user.role === "admin" ? "Store Admin" : "Store Staff"}.`
+        `Signed in to ${activeBizName} ${user.role === "admin" ? "Unified Admin Portal" : "Store Portal"}.`
       )
       router.push(resolveSafeAdminNextPath())
       router.refresh()
@@ -63,6 +66,8 @@ export function LoginForm() {
           : "Unable to sign in. Please verify your credentials."
       setAuthError(message)
       vastraToast.error("Sign in failed", message)
+    } finally {
+      setSubmitting(false)
     }
   }
 
@@ -81,7 +86,7 @@ export function LoginForm() {
       <FormInput
         label="Username or Work Email"
         type="text"
-        placeholder="manhar or name@manharatelier.in"
+        placeholder="Enter username or work email"
         autoComplete="username"
         leftIcon={<Mail className="size-4" />}
         error={errors.email?.message}
@@ -103,27 +108,32 @@ export function LoginForm() {
         <div className="flex justify-end">
           <Link
             href={ROUTES.auth.forgotPassword}
-            className="text-xs font-medium text-[#063D2E] underline-offset-4 hover:underline"
+            className="text-xs font-medium text-[#142B4A] underline-offset-4 hover:underline"
           >
             Forgot password?
           </Link>
         </div>
       </div>
 
-      <Button type="submit" size="lg" className="w-full" disabled={isLoading}>
-        {isLoading ? (
+      <Button
+        type="submit"
+        size="lg"
+        className="w-full bg-[#142B4A] text-white hover:bg-[#0D1F36]"
+        disabled={submitting}
+      >
+        {submitting ? (
           <>
             <Loader2 className="size-4 animate-spin" />
             <span>Verifying credentials...</span>
           </>
         ) : (
-          <span>Sign In to Store Portal</span>
+          <span>Sign In to Admin Portal</span>
         )}
       </Button>
 
-      <p className="text-center text-[11px] text-[#5B6662]">
-        Your Store Admin or Staff permissions are automatically verified from
-        your MANHAR account.
+      <p className="text-center text-[11px] text-[#687386]">
+        Authorized Admins can switch between MANHAR and ATTACH directly inside
+        the portal without logging in again.
       </p>
     </form>
   )

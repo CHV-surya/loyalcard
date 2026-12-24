@@ -1,47 +1,54 @@
 "use client"
 
 import * as React from "react"
-import { useForm, useWatch } from "react-hook-form"
-import { zodResolver } from "@hookform/resolvers/zod"
 import {
   AlertCircle,
   Briefcase,
   Crown,
+  KeyRound,
   Loader2,
   Lock,
   Mail,
+  MapPin,
   Phone,
   Plus,
   RefreshCw,
   ShieldCheck,
   User,
   UserCheck,
+  UserCog,
 } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { SurfaceCard } from "@/components/shared/surface-card"
 import { StatusBadge } from "@/components/shared/status-badge"
 import { VastraModal } from "@/components/shared/vastra-modal"
 import { FormInput } from "@/components/shared/form-input"
-import { RoleSelector } from "@/components/auth/role-selector"
-import {
-  storeSignupSchema,
-  type StoreSignupValues,
-} from "@/lib/validations/auth"
 import { useStoreAuth } from "@/hooks/use-auth"
 import { vastraToast } from "@/lib/toast"
 
 interface StaffListItem {
   id: string
   userId: string
+  businessId: string
+  businessCode: "MANHAR" | "ATTACH"
+  businessName: string
+  locationId: string | null
+  locationCode: string | null
+  locationName: string | null
+  locationShortName: string | null
+  username: string
   fullName: string
   email: string
-  role: "admin" | "staff"
+  role: "admin" | "manager" | "staff"
   roleLabel?: string
   designation: string
   phone: string | null
   avatarInitials: string
   joinedAt: string
   isActive: boolean
+  createdByUserId: string | null
+  createdByName: string | null
+  createdAt: string
   lastLoginAt?: string | null
 }
 
@@ -51,38 +58,35 @@ export function StaffManagementPanel() {
   const [togglingId, setTogglingId] = React.useState<string | null>(null)
   const [loading, setLoading] = React.useState(true)
   const [loadError, setLoadError] = React.useState<string | null>(null)
+
+  // Create Manager / Team Member modal state
   const [modalOpen, setModalOpen] = React.useState(false)
+  const [fullName, setFullName] = React.useState("")
+  const [username, setUsername] = React.useState("")
+  const [phone, setPhone] = React.useState("")
+  const [email, setEmail] = React.useState("")
+  const [password, setPassword] = React.useState("")
+  const [role, setRole] = React.useState<"manager" | "staff" | "admin">("manager")
+  const [businessCode, setBusinessCode] = React.useState<"ATTACH" | "MANHAR">("ATTACH")
+  const [locationCode, setLocationCode] = React.useState<"VIZAG" | "BOBBILI">("VIZAG")
+  const [designation, setDesignation] = React.useState("")
   const [submitError, setSubmitError] = React.useState<string | null>(null)
   const [submitting, setSubmitting] = React.useState(false)
 
-  const {
-    register,
-    handleSubmit,
-    setValue,
-    control,
-    reset,
-    formState: { errors },
-  } = useForm<StoreSignupValues>({
-    resolver: zodResolver(storeSignupSchema),
-    defaultValues: {
-      fullName: "",
-      email: "",
-      role: "staff",
-      designation: "Store Style Associate",
-      phone: "",
-      password: "",
-      confirmPassword: "",
-    },
-  })
-
-  const selectedRole = useWatch({ control, name: "role" })
+  // Reset Password modal state
+  const [resetTarget, setResetTarget] = React.useState<StaffListItem | null>(null)
+  const [resetPasswordInput, setResetPasswordInput] = React.useState("")
+  const [resetting, setResetting] = React.useState(false)
 
   const loadStaffRecords = React.useCallback(async (): Promise<{
     records: StaffListItem[] | null
     error: string | null
   }> => {
     try {
-      const res = await fetch("/api/admin/staff", { credentials: "include" })
+      const res = await fetch("/api/admin/staff", {
+        credentials: "include",
+        cache: "no-store",
+      })
       const data = (await res.json().catch(() => null)) as {
         staff?: StaffListItem[]
         error?: string
@@ -90,7 +94,7 @@ export function StaffManagementPanel() {
       if (!res.ok) {
         return {
           records: null,
-          error: data?.error || "Unable to load store team directory.",
+          error: data?.error || "Unable to load manager and team directory.",
         }
       }
       return { records: data?.staff ?? [], error: null }
@@ -100,7 +104,7 @@ export function StaffManagementPanel() {
         error:
           error instanceof Error
             ? error.message
-            : "Unable to load store team directory.",
+            : "Unable to load manager and team directory.",
       }
     }
   }, [])
@@ -133,57 +137,56 @@ export function StaffManagementPanel() {
     }
   }, [loadStaffRecords])
 
-  const handleToggleActive = async (member: StaffListItem) => {
-    setTogglingId(member.id)
-    try {
-      const nextActive = !member.isActive
-      const res = await fetch(`/api/admin/staff/${encodeURIComponent(member.id)}`, {
-        method: "PATCH",
-        headers: { "Content-Type": "application/json" },
-        credentials: "include",
-        body: JSON.stringify({ isActive: nextActive }),
-      })
-      const data = (await res.json().catch(() => null)) as {
-        error?: string
-      } | null
-      if (!res.ok) {
-        vastraToast.error(
-          "Update blocked",
-          data?.error || "Unable to change staff account status."
-        )
-        return
-      }
-      setStaff((prev) =>
-        prev.map((s) =>
-          s.id === member.id ? { ...s, isActive: nextActive } : s
-        )
-      )
-      vastraToast.success(
-        nextActive ? "Staff account reactivated" : "Staff account deactivated",
-        nextActive
-          ? `${member.fullName} can now sign in again.`
-          : `${member.fullName}'s access and active sessions were immediately revoked.`
-      )
-    } finally {
-      setTogglingId(null)
-    }
+  const resetCreateForm = () => {
+    setFullName("")
+    setUsername("")
+    setPhone("")
+    setEmail("")
+    setPassword("")
+    setRole("manager")
+    setBusinessCode("ATTACH")
+    setLocationCode("VIZAG")
+    setDesignation("")
+    setSubmitError(null)
   }
 
-  const onSubmit = async (values: StoreSignupValues) => {
-    setSubmitting(true)
+  const handleCreateAccount = async (e: React.FormEvent) => {
+    e.preventDefault()
     setSubmitError(null)
+
+    if (fullName.trim().length < 2) {
+      setSubmitError("Full name must be at least 2 characters.")
+      return
+    }
+    if (!username.trim() && !phone.trim() && !email.trim()) {
+      setSubmitError("Enter a username, mobile number, or work email.")
+      return
+    }
+    if (password.length < 4) {
+      setSubmitError("Password must be at least 4 characters.")
+      return
+    }
+
+    setSubmitting(true)
     try {
+      const effectiveBusiness = role === "manager" ? "ATTACH" : businessCode
       const res = await fetch("/api/admin/staff", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         credentials: "include",
         body: JSON.stringify({
-          fullName: values.fullName,
-          email: values.email,
-          role: values.role,
-          designation: values.designation,
-          phone: values.phone || "",
-          password: values.password,
+          fullName: fullName.trim(),
+          username: username.trim() || undefined,
+          phone: phone.trim() || undefined,
+          email: email.trim() || undefined,
+          password,
+          role,
+          businessCode: effectiveBusiness,
+          locationCode:
+            role === "manager" || effectiveBusiness === "ATTACH"
+              ? locationCode
+              : undefined,
+          designation: designation.trim() || undefined,
         }),
       })
 
@@ -193,256 +196,503 @@ export function StaffManagementPanel() {
       } | null
 
       if (!res.ok || !data?.staffMember) {
-        const message = data?.error || "Unable to create team account."
-        setSubmitError(message)
-        vastraToast.error("Provisioning failed", message)
+        setSubmitError(data?.error || "Unable to create account.")
         return
       }
 
-      setStaff((prev) => [data.staffMember!, ...prev])
+      const roleLabel =
+        role === "manager"
+          ? `ATTACH ${locationCode === "VIZAG" ? "Vizag" : "Bobbili"} Manager`
+          : role === "admin"
+            ? "Super Admin"
+            : "Store Staff"
+
       vastraToast.success(
-        "Team account provisioned",
-        `${data.staffMember.fullName} (${data.staffMember.role}) can now sign in.`
+        `${roleLabel} created`,
+        `${data.staffMember.fullName} can now sign in to the unified portal.`
       )
-      reset()
       setModalOpen(false)
+      resetCreateForm()
+      await handleRefresh()
+    } catch {
+      setSubmitError("Network error while creating account.")
     } finally {
       setSubmitting(false)
     }
   }
 
+  const handleToggleActive = async (member: StaffListItem) => {
+    setTogglingId(member.id)
+    try {
+      const nextActive = !member.isActive
+      const res = await fetch(
+        `/api/admin/staff/${encodeURIComponent(member.id)}`,
+        {
+          method: "PATCH",
+          headers: { "Content-Type": "application/json" },
+          credentials: "include",
+          body: JSON.stringify({ isActive: nextActive }),
+        }
+      )
+      const data = (await res.json().catch(() => null)) as {
+        error?: string
+      } | null
+      if (!res.ok) {
+        vastraToast.error(
+          "Unable to update account status",
+          data?.error || "Please try again."
+        )
+        return
+      }
+      setStaff((prev) =>
+        prev.map((m) =>
+          m.id === member.id ? { ...m, isActive: nextActive } : m
+        )
+      )
+      vastraToast.success(
+        nextActive ? "Account activated" : "Account deactivated",
+        nextActive
+          ? `${member.fullName} can now sign in again.`
+          : `${member.fullName}'s sessions were revoked immediately.`
+      )
+    } finally {
+      setTogglingId(null)
+    }
+  }
+
+  const handleResetPassword = async (e: React.FormEvent) => {
+    e.preventDefault()
+    if (!resetTarget) return
+    if (resetPasswordInput.length < 4) {
+      vastraToast.error("Password too short", "Enter at least 4 characters.")
+      return
+    }
+    setResetting(true)
+    try {
+      const res = await fetch(
+        `/api/admin/staff/${encodeURIComponent(resetTarget.id)}`,
+        {
+          method: "PATCH",
+          headers: { "Content-Type": "application/json" },
+          credentials: "include",
+          body: JSON.stringify({ newPassword: resetPasswordInput }),
+        }
+      )
+      const data = (await res.json().catch(() => null)) as {
+        error?: string
+      } | null
+      if (!res.ok) {
+        vastraToast.error(
+          "Reset failed",
+          data?.error || "Unable to reset password."
+        )
+        return
+      }
+      vastraToast.success(
+        "Password updated",
+        `${resetTarget.fullName}'s password has been reset and previous sessions were cleared.`
+      )
+      setResetTarget(null)
+      setResetPasswordInput("")
+    } finally {
+      setResetting(false)
+    }
+  }
+
+  const managers = staff.filter((s) => s.role === "manager")
+  const otherAccounts = staff.filter((s) => s.role !== "manager")
+
   return (
-    <SurfaceCard padding="lg" className="space-y-5">
-      <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-        <div className="space-y-1">
-          <div className="flex items-center gap-2">
-            <ShieldCheck className="size-4 text-[#063D2E]" />
-            <h2 className="font-serif text-lg font-semibold text-[#1C2321]">
-              Store Team & Role Access
-            </h2>
+    <div id="managers" className="scroll-mt-24 space-y-5">
+      <SurfaceCard padding="md" className="space-y-5">
+        <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+          <div>
+            <div className="flex items-center gap-2">
+              <UserCog className="size-4 text-[#063D2E]" />
+              <h2 className="font-serif text-lg font-semibold text-[#1C2321]">
+                Location Managers &amp; Store Access Hierarchy
+              </h2>
+            </div>
+            <p className="mt-0.5 text-xs text-[#5B6662]">
+              Super Admin controls global MANHAR &amp; ATTACH access and assigns
+              Location Managers strictly to ATTACH Vizag or ATTACH Bobbili.
+            </p>
           </div>
-          <p className="text-xs text-[#5B6662]">
-            Provision Staff and Admin accounts directly in Neon PostgreSQL.
-            Public team signup is disabled.
-          </p>
+
+          <div className="flex items-center gap-2">
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              onClick={() => void handleRefresh()}
+              disabled={loading}
+              className="rounded-xl"
+            >
+              <RefreshCw className="size-3.5" />
+              <span>Refresh</span>
+            </Button>
+            <Button
+              type="button"
+              size="sm"
+              onClick={() => {
+                resetCreateForm()
+                setModalOpen(true)
+              }}
+              data-testid="create-manager-button"
+              className="rounded-xl"
+            >
+              <Plus className="size-3.5" />
+              <span>Create Manager</span>
+            </Button>
+          </div>
         </div>
 
-        <div className="flex items-center gap-2">
-          <Button
-            type="button"
-            variant="outline"
-            size="sm"
-            onClick={() => void handleRefresh()}
-            disabled={loading}
-          >
-            <RefreshCw className={`size-3.5 ${loading ? "animate-spin" : ""}`} />
-            <span>Refresh</span>
-          </Button>
-          <Button
-            type="button"
-            size="sm"
-            onClick={() => {
-              setSubmitError(null)
-              setModalOpen(true)
-            }}
-          >
-            <Plus className="size-4" />
-            <span>Add Team Member</span>
-          </Button>
-        </div>
-      </div>
+        {loadError && (
+          <div className="flex items-center gap-2 rounded-xl border border-destructive/25 bg-destructive/5 px-3.5 py-2.5 text-xs text-destructive">
+            <AlertCircle className="size-4 shrink-0" />
+            <span>{loadError}</span>
+          </div>
+        )}
 
-      {loadError && (
-        <div className="flex items-center gap-2 rounded-xl border border-destructive/25 bg-destructive/5 px-3.5 py-3 text-xs text-destructive">
-          <AlertCircle className="size-4 shrink-0" />
-          <span>{loadError}</span>
-        </div>
-      )}
+        {loading ? (
+          <div className="flex items-center justify-center py-8 text-xs text-[#5B6662]">
+            <Loader2 className="mr-2 size-4 animate-spin text-[#063D2E]" />
+            <span>Loading manager and admin accounts…</span>
+          </div>
+        ) : (
+          <div className="space-y-5">
+            {/* ATTACH Location Managers */}
+            <div className="space-y-2.5">
+              <div className="flex items-center justify-between">
+                <p className="text-[11px] font-semibold tracking-wider text-[#5B6662] uppercase">
+                  ATTACH Location Managers ({managers.length})
+                </p>
+                <span className="text-[11px] text-[#7A847F]">
+                  Multiple managers supported per location
+                </span>
+              </div>
 
-      {loading ? (
-        <div className="flex items-center justify-center py-10 text-xs text-[#5B6662]">
-          <Loader2 className="mr-2 size-4 animate-spin text-[#063D2E]" />
-          <span>Loading store team accounts...</span>
-        </div>
-      ) : staff.length === 0 ? (
-        <div className="rounded-xl border border-dashed border-[#DFD7C4] bg-[#F8F5EC]/60 p-6 text-center text-xs text-[#5B6662]">
-          No store team profiles found yet. Use &ldquo;Add Team Member&rdquo; to
-          provision a Staff account.
-        </div>
-      ) : (
-        <div className="overflow-x-auto rounded-xl border border-[#EFEADE]">
-          <table className="w-full text-left text-xs">
-            <thead className="bg-[#F8F5EC] text-[11px] font-semibold tracking-wider text-[#5B6662] uppercase">
-              <tr>
-                <th className="px-4 py-3">Team Member</th>
-                <th className="px-4 py-3">Role</th>
-                <th className="px-4 py-3">Designation</th>
-                <th className="px-4 py-3">Joined</th>
-                <th className="px-4 py-3">Status</th>
-                <th className="px-4 py-3 text-right">Action</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-[#EFEADE] bg-white">
-              {staff.map((member) => {
-                const isSelf = member.userId === currentUser.id
-                return (
-                <tr key={member.id} className="hover:bg-[#FDFBF7]">
-                  <td className="px-4 py-3">
-                    <div className="flex items-center gap-2.5">
-                      <span className="flex size-8 shrink-0 items-center justify-center rounded-full bg-[#063D2E] text-[11px] font-semibold text-[#D9AD52]">
-                        {member.avatarInitials}
-                      </span>
-                      <div className="min-w-0">
-                        <p className="truncate font-semibold text-[#1C2321]">
-                          {member.fullName}
-                        </p>
-                        <p className="truncate text-[11px] text-[#5B6662]">
-                          {member.email}
+              {managers.length === 0 ? (
+                <div className="rounded-xl border border-dashed border-[#E5DFCF] bg-[#FDFBF7] px-4 py-6 text-center text-xs text-[#5B6662]">
+                  No ATTACH Location Managers created yet. Click{" "}
+                  <strong>Create Manager</strong> to assign a Vizag or Bobbili
+                  Manager.
+                </div>
+              ) : (
+                <div className="divide-y divide-[#EFEADE] rounded-xl border border-[#E5DFCF] bg-white">
+                  {managers.map((m) => (
+                    <div
+                      key={m.id}
+                      className="flex flex-col gap-3 p-4 sm:flex-row sm:items-center sm:justify-between"
+                    >
+                      <div className="min-w-0 space-y-1">
+                        <div className="flex flex-wrap items-center gap-2">
+                          <span className="font-semibold text-sm text-[#1C2321]">
+                            {m.fullName}
+                          </span>
+                          <StatusBadge tone="gold">
+                            <MapPin className="size-3" />
+                            <span>
+                              ATTACH · {m.locationShortName ?? "Unassigned"}
+                            </span>
+                          </StatusBadge>
+                          <StatusBadge tone={m.isActive ? "success" : "neutral"}>
+                            {m.isActive ? "Active" : "Deactivated"}
+                          </StatusBadge>
+                        </div>
+
+                        <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-[#5B6662]">
+                          <span>Login: <strong>{m.username}</strong></span>
+                          {m.phone && <span>Phone: {m.phone}</span>}
+                          {!m.email.endsWith(".local") && (
+                            <span>Email: {m.email}</span>
+                          )}
+                        </div>
+
+                        <p className="text-[11px] text-[#7A847F]">
+                          Role: Location Manager · User ID:{" "}
+                          <span className="font-mono">{m.userId.slice(0, 8)}</span>
+                          {m.createdByName
+                            ? ` · Created by ${m.createdByName}`
+                            : ""}{" "}
+                          · Created{" "}
+                          {new Date(m.createdAt).toLocaleDateString("en-IN", {
+                            day: "2-digit",
+                            month: "short",
+                            year: "numeric",
+                          })}
                         </p>
                       </div>
-                    </div>
-                  </td>
-                  <td className="px-4 py-3">
-                    <StatusBadge
-                      tone={member.role === "admin" ? "gold" : "forest"}
-                    >
-                      {member.role === "admin" ? (
-                        <Crown className="size-3" />
-                      ) : (
-                        <UserCheck className="size-3" />
-                      )}
-                      <span className="uppercase">{member.role}</span>
-                    </StatusBadge>
-                  </td>
-                  <td className="px-4 py-3 text-[#1C2321]">
-                    {member.designation}
-                  </td>
-                  <td className="px-4 py-3 text-[#5B6662]">
-                    {member.joinedAt}
-                  </td>
-                  <td className="px-4 py-3">
-                    <StatusBadge tone={member.isActive ? "success" : "neutral"}>
-                      {member.isActive ? "Active" : "Deactivated"}
-                    </StatusBadge>
-                  </td>
-                  <td className="px-4 py-3 text-right">
-                    {isSelf ? (
-                      <span className="text-[11px] text-[#7A847F]">Current</span>
-                    ) : (
-                      <Button
-                        type="button"
-                        variant={member.isActive ? "outline" : "default"}
-                        size="xs"
-                        disabled={togglingId === member.id}
-                        onClick={() => void handleToggleActive(member)}
-                      >
-                        {togglingId === member.id
-                          ? "Updating..."
-                          : member.isActive
-                            ? "Deactivate"
-                            : "Reactivate"}
-                      </Button>
-                    )}
-                  </td>
-                </tr>
-                )
-              })}
-            </tbody>
-          </table>
-        </div>
-      )}
 
+                      <div className="flex shrink-0 flex-wrap items-center gap-2">
+                        <Button
+                          type="button"
+                          variant="outline"
+                          size="xs"
+                          onClick={() => {
+                            setResetTarget(m)
+                            setResetPasswordInput("")
+                          }}
+                          className="rounded-lg"
+                        >
+                          <KeyRound className="size-3" />
+                          <span>Reset Password</span>
+                        </Button>
+                        <Button
+                          type="button"
+                          variant={m.isActive ? "outline" : "default"}
+                          size="xs"
+                          disabled={togglingId === m.id}
+                          onClick={() => void handleToggleActive(m)}
+                          className="rounded-lg"
+                        >
+                          {togglingId === m.id ? (
+                            <Loader2 className="size-3 animate-spin" />
+                          ) : m.isActive ? (
+                            "Deactivate"
+                          ) : (
+                            "Activate"
+                          )}
+                        </Button>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+
+            {/* Super Admins & Store Staff */}
+            {otherAccounts.length > 0 && (
+              <div className="space-y-2.5">
+                <p className="text-[11px] font-semibold tracking-wider text-[#5B6662] uppercase">
+                  Super Administrators &amp; Store Staff ({otherAccounts.length})
+                </p>
+                <div className="divide-y divide-[#EFEADE] rounded-xl border border-[#E5DFCF] bg-white">
+                  {otherAccounts.map((member) => {
+                    const isSelf = member.userId === currentUser.id
+                    return (
+                      <div
+                        key={member.id}
+                        className="flex flex-col gap-3 p-3.5 sm:flex-row sm:items-center sm:justify-between"
+                      >
+                        <div className="flex items-center gap-3 min-w-0">
+                          <span className="flex size-9 shrink-0 items-center justify-center rounded-xl bg-[#063D2E] text-xs font-semibold text-[#D9AD52]">
+                            {member.avatarInitials}
+                          </span>
+                          <div className="min-w-0">
+                            <div className="flex flex-wrap items-center gap-1.5">
+                              <p className="truncate text-sm font-semibold text-[#1C2321]">
+                                {member.fullName}
+                              </p>
+                              <StatusBadge
+                                tone={member.role === "admin" ? "forest" : "neutral"}
+                              >
+                                {member.role === "admin" ? (
+                                  <Crown className="size-3" />
+                                ) : (
+                                  <UserCheck className="size-3" />
+                                )}
+                                <span>
+                                  {member.role === "admin"
+                                    ? "Super Admin"
+                                    : "Store Staff"}
+                                </span>
+                              </StatusBadge>
+                              {!member.isActive && (
+                                <StatusBadge tone="neutral">
+                                  Deactivated
+                                </StatusBadge>
+                              )}
+                            </div>
+                            <p className="truncate text-xs text-[#5B6662]">
+                              {member.designation} · {member.email}
+                            </p>
+                          </div>
+                        </div>
+
+                        {!isSelf && (
+                          <div className="flex shrink-0 items-center gap-2">
+                            <Button
+                              type="button"
+                              variant="outline"
+                              size="xs"
+                              onClick={() => {
+                                setResetTarget(member)
+                                setResetPasswordInput("")
+                              }}
+                              className="rounded-lg"
+                            >
+                              <KeyRound className="size-3" />
+                              <span>Reset Password</span>
+                            </Button>
+                            <Button
+                              type="button"
+                              variant="outline"
+                              size="xs"
+                              disabled={togglingId === member.id}
+                              onClick={() => void handleToggleActive(member)}
+                              className="rounded-lg"
+                            >
+                              {member.isActive ? "Deactivate" : "Activate"}
+                            </Button>
+                          </div>
+                        )}
+                      </div>
+                    )
+                  })}
+                </div>
+              </div>
+            )}
+          </div>
+        )}
+      </SurfaceCard>
+
+      {/* Create Manager / Team Account Modal */}
       <VastraModal
         open={modalOpen}
         onOpenChange={setModalOpen}
-        title="Provision Store Team Member"
-        description="Create a server-verified Admin or Staff account for MANHAR Flagship."
-        className="max-h-[90vh] overflow-y-auto rounded-2xl border border-[#E5DFCF] bg-white p-6 shadow-vastra-lg sm:max-w-md"
+        title="Create Location Manager Account"
+        description="Provision a server-verified Manager assigned to a specific ATTACH location (Vizag or Bobbili)."
       >
-        <form onSubmit={handleSubmit(onSubmit)} className="space-y-4" noValidate>
+        <form onSubmit={(e) => void handleCreateAccount(e)} className="space-y-4">
           {submitError && (
-            <div
-              role="alert"
-              className="flex items-start gap-2 rounded-xl border border-destructive/25 bg-destructive/5 px-3 py-2.5 text-xs text-destructive"
-            >
+            <div className="flex items-start gap-2 rounded-xl border border-destructive/25 bg-destructive/5 px-3 py-2.5 text-xs text-destructive">
               <AlertCircle className="mt-0.5 size-4 shrink-0" />
               <span>{submitError}</span>
             </div>
           )}
 
-          <RoleSelector
-            label="Assign Server Role"
-            value={selectedRole}
-            onChange={(role) => {
-              setValue("role", role, { shouldValidate: true })
-              setValue(
-                "designation",
-                role === "admin"
-                  ? "Store Administrator"
-                  : "Store Style Associate",
-                { shouldValidate: true }
-              )
-            }}
-          />
+          {/* Role Picker */}
+          <div className="space-y-1.5">
+            <label className="text-xs font-semibold text-[#1C2321]">Role</label>
+            <div className="grid grid-cols-3 gap-2">
+              {(
+                [
+                  { code: "manager", label: "Location Manager" },
+                  { code: "staff", label: "Store Staff" },
+                  { code: "admin", label: "Super Admin" },
+                ] as const
+              ).map((opt) => (
+                <button
+                  key={opt.code}
+                  type="button"
+                  onClick={() => {
+                    setRole(opt.code)
+                    if (opt.code === "manager") setBusinessCode("ATTACH")
+                  }}
+                  className={
+                    role === opt.code
+                      ? "cursor-pointer rounded-xl border-2 border-[#063D2E] bg-[#063D2E] px-2.5 py-2 text-xs font-semibold text-white"
+                      : "cursor-pointer rounded-xl border border-[#E5DFCF] bg-white px-2.5 py-2 text-xs font-medium text-[#5B6662]"
+                  }
+                >
+                  {opt.label}
+                </button>
+              ))}
+            </div>
+          </div>
+
+          {/* Business & Assigned Location */}
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+            <div className="space-y-1.5">
+              <label className="text-xs font-semibold text-[#1C2321]">
+                Business
+              </label>
+              <select
+                value={role === "manager" ? "ATTACH" : businessCode}
+                disabled={role === "manager"}
+                onChange={(e) =>
+                  setBusinessCode(
+                    e.target.value === "MANHAR" ? "MANHAR" : "ATTACH"
+                  )
+                }
+                className="h-10 w-full rounded-xl border border-[#E5DFCF] bg-white px-3 text-sm text-[#1C2321] disabled:bg-[#F7F8FA]"
+              >
+                <option value="ATTACH">ATTACH</option>
+                <option value="MANHAR">MANHAR</option>
+              </select>
+            </div>
+
+            {(role === "manager" || businessCode === "ATTACH") && (
+              <div className="space-y-1.5">
+                <label className="text-xs font-semibold text-[#1C2321]">
+                  Assigned Location
+                </label>
+                <select
+                  value={locationCode}
+                  onChange={(e) =>
+                    setLocationCode(
+                      e.target.value === "BOBBILI" ? "BOBBILI" : "VIZAG"
+                    )
+                  }
+                  className="h-10 w-full rounded-xl border border-[#E5DFCF] bg-white px-3 text-sm text-[#1C2321]"
+                >
+                  <option value="VIZAG">Vizag (Visakhapatnam)</option>
+                  <option value="BOBBILI">Bobbili</option>
+                </select>
+              </div>
+            )}
+          </div>
 
           <FormInput
             label="Full Name"
-            placeholder="e.g. Rohan Kulkarni"
+            placeholder="e.g. Rajesh Kumar"
             leftIcon={<User className="size-4" />}
-            error={errors.fullName?.message}
+            value={fullName}
+            onChange={(e) => setFullName(e.target.value)}
             required
-            {...register("fullName")}
           />
 
-          <FormInput
-            label="Work Email"
-            type="email"
-            placeholder="rohan@manharatelier.in"
-            leftIcon={<Mail className="size-4" />}
-            error={errors.email?.message}
-            required
-            {...register("email")}
-          />
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+            <FormInput
+              label="Login Username"
+              placeholder="e.g. vizag_mgr"
+              leftIcon={<ShieldCheck className="size-4" />}
+              value={username}
+              onChange={(e) => setUsername(e.target.value)}
+            />
+            <FormInput
+              label="Mobile Number"
+              placeholder="e.g. 9876543210"
+              leftIcon={<Phone className="size-4" />}
+              value={phone}
+              onChange={(e) => setPhone(e.target.value)}
+            />
+          </div>
+
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+            <FormInput
+              label="Work Email (Optional)"
+              type="email"
+              placeholder="manager@attach.in"
+              leftIcon={<Mail className="size-4" />}
+              value={email}
+              onChange={(e) => setEmail(e.target.value)}
+            />
+            <FormInput
+              label="Designation (Optional)"
+              placeholder={
+                role === "manager"
+                  ? `ATTACH ${locationCode === "VIZAG" ? "Vizag" : "Bobbili"} Manager`
+                  : "Store Associate"
+              }
+              leftIcon={<Briefcase className="size-4" />}
+              value={designation}
+              onChange={(e) => setDesignation(e.target.value)}
+            />
+          </div>
 
           <FormInput
-            label="Designation"
-            placeholder="Store Style Associate"
-            leftIcon={<Briefcase className="size-4" />}
-            error={errors.designation?.message}
-            required
-            {...register("designation")}
-          />
-
-          <FormInput
-            label="Phone (Optional)"
-            type="tel"
-            placeholder="+91 98450 11223"
-            leftIcon={<Phone className="size-4" />}
-            error={errors.phone?.message}
-            {...register("phone")}
-          />
-
-          <FormInput
-            label="Temporary Password"
+            label="Password"
             type="password"
-            placeholder="Min 8 chars, 1 uppercase, 1 number"
+            placeholder="Minimum 4 characters"
             leftIcon={<Lock className="size-4" />}
-            error={errors.password?.message}
+            value={password}
+            onChange={(e) => setPassword(e.target.value)}
             required
-            {...register("password")}
           />
 
-          <FormInput
-            label="Confirm Password"
-            type="password"
-            placeholder="Re-enter password"
-            leftIcon={<Lock className="size-4" />}
-            error={errors.confirmPassword?.message}
-            required
-            {...register("confirmPassword")}
-          />
-
-          <div className="flex justify-end gap-2 pt-2">
+          <div className="flex items-center justify-end gap-2 pt-2">
             <Button
               type="button"
               variant="outline"
@@ -454,7 +704,7 @@ export function StaffManagementPanel() {
               {submitting ? (
                 <>
                   <Loader2 className="size-4 animate-spin" />
-                  <span>Provisioning...</span>
+                  <span>Creating…</span>
                 </>
               ) : (
                 <span>Create Account</span>
@@ -463,6 +713,47 @@ export function StaffManagementPanel() {
           </div>
         </form>
       </VastraModal>
-    </SurfaceCard>
+
+      {/* Reset Password Modal */}
+      <VastraModal
+        open={Boolean(resetTarget)}
+        onOpenChange={(open) => {
+          if (!open) setResetTarget(null)
+        }}
+        title={`Reset Password · ${resetTarget?.fullName ?? ""}`}
+        description="Set a new password and immediately sign out any active sessions for this account."
+      >
+        <form onSubmit={(e) => void handleResetPassword(e)} className="space-y-4">
+          <FormInput
+            label="New Password"
+            type="password"
+            placeholder="Minimum 4 characters"
+            leftIcon={<KeyRound className="size-4" />}
+            value={resetPasswordInput}
+            onChange={(e) => setResetPasswordInput(e.target.value)}
+            required
+          />
+          <div className="flex items-center justify-end gap-2">
+            <Button
+              type="button"
+              variant="outline"
+              onClick={() => setResetTarget(null)}
+            >
+              Cancel
+            </Button>
+            <Button type="submit" disabled={resetting}>
+              {resetting ? (
+                <>
+                  <Loader2 className="size-4 animate-spin" />
+                  <span>Updating…</span>
+                </>
+              ) : (
+                <span>Update Password</span>
+              )}
+            </Button>
+          </div>
+        </form>
+      </VastraModal>
+    </div>
   )
 }

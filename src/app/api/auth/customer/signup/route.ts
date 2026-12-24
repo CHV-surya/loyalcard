@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server"
-import { eq, or } from "drizzle-orm"
+import { and, eq, or } from "drizzle-orm"
 import { z } from "zod"
 import { auth } from "@/lib/auth"
 import { getDb } from "@/db"
@@ -9,6 +9,10 @@ import {
   notificationPreferences,
   users,
 } from "@/db/schema"
+import {
+  resolveBusinessByCode,
+  resolveLocationForBusiness,
+} from "@/lib/business-scope"
 import {
   computeInitials,
   copySetCookieHeaders,
@@ -36,6 +40,8 @@ const customerSignupBodySchema = z.object({
     .min(4, "Password must be at least 4 characters")
     .max(128, "Password is too long"),
   birthday: birthdayIsoSchema,
+  businessCode: z.enum(["MANHAR", "ATTACH"]).optional(),
+  locationCode: z.string().trim().max(64).optional(),
 })
 
 export async function POST(request: Request) {
@@ -73,13 +79,38 @@ export async function POST(request: Request) {
       )
     }
 
-    // Email is not collected at registration; synthesize a deterministic internal
-    // credential email for Better Auth's unique email requirement.
-    const email = `member.${phoneNormalized}@mobile.manhar.local`
+    const resolvedBiz = await resolveBusinessByCode(
+      parsed.data.businessCode ?? "MANHAR"
+    )
+    const targetBusiness = resolvedBiz.business
+
+    let selectedLocation = null
+    if (targetBusiness.code === "ATTACH") {
+      selectedLocation = await resolveLocationForBusiness(
+        targetBusiness.id,
+        parsed.data.locationCode
+      )
+      if (!selectedLocation) {
+        return NextResponse.json(
+          {
+            error:
+              "Please select your ATTACH location (Vizag or Bobbili) to register.",
+          },
+          { status: 400 }
+        )
+      }
+    }
+
+    // Deterministic internal credential email scoped per business so the same mobile
+    // number can register independently in MANHAR and ATTACH.
+    const email =
+      targetBusiness.code === "ATTACH"
+        ? `member.${phoneNormalized}@mobile.attach.local`
+        : `member.${phoneNormalized}@mobile.manhar.local`
 
     const db = getDb()
 
-    // 1. Prevent duplicate user accounts by normalized mobile number
+    // 1. Prevent duplicate user accounts within the SAME business
     const existingUsers = await db
       .select({
         id: users.id,
@@ -88,9 +119,12 @@ export async function POST(request: Request) {
       })
       .from(users)
       .where(
-        or(
-          eq(users.email, email),
-          eq(users.phoneNormalized, phoneNormalized)
+        and(
+          eq(users.businessId, targetBusiness.id),
+          or(
+            eq(users.email, email),
+            eq(users.phoneNormalized, phoneNormalized)
+          )
         )
       )
       .limit(2)
@@ -98,21 +132,23 @@ export async function POST(request: Request) {
     if (existingUsers.length > 0) {
       return NextResponse.json(
         {
-          error:
-            "An account with this mobile number already exists. Please sign in instead.",
+          error: `An account with this mobile number already exists in ${targetBusiness.displayName}. Please sign in instead.`,
         },
         { status: 409 }
       )
     }
 
-    // 2. Check existing customer profile by phone/email for membership preservation
+    // 2. Check existing customer profile within the SAME business
     const existingProfiles = await db
       .select()
       .from(customerProfiles)
       .where(
-        or(
-          eq(customerProfiles.phoneNormalized, phoneNormalized),
-          eq(customerProfiles.email, email)
+        and(
+          eq(customerProfiles.businessId, targetBusiness.id),
+          or(
+            eq(customerProfiles.phoneNormalized, phoneNormalized),
+            eq(customerProfiles.email, email)
+          )
         )
       )
       .limit(2)
@@ -131,7 +167,6 @@ export async function POST(request: Request) {
     const unlinkedProfile = existingProfiles.find((p) => p.userId === null)
 
     // 3. Create Better Auth user + credential account + DB session cookie.
-    // Note: databaseHooks.user.create.before unconditionally enforces role="customer".
     const authResponse = await auth.api.signUpEmail({
       body: {
         name: fullName,
@@ -175,7 +210,7 @@ export async function POST(request: Request) {
       )
     }
 
-    // 4. Link pre-approved unlinked profile (if any) or create a PENDING_APPROVAL registration
+    // 4. Bind user & customer profile to businessId (+ locationId for ATTACH)
     try {
       const now = new Date()
       const today = toStoreCalendarDateIso(now, DEFAULT_STORE_TIMEZONE)
@@ -184,6 +219,7 @@ export async function POST(request: Request) {
         await tx
           .update(users)
           .set({
+            businessId: targetBusiness.id,
             phoneNormalized,
             fullName,
             name: fullName,
@@ -198,6 +234,8 @@ export async function POST(request: Request) {
             .update(customerProfiles)
             .set({
               userId: createdUserId,
+              businessId: targetBusiness.id,
+              locationId: selectedLocation?.id ?? unlinkedProfile.locationId,
               fullName,
               email: unlinkedProfile.email || email,
               phone,
@@ -224,6 +262,8 @@ export async function POST(request: Request) {
                 await tx
                   .insert(loyaltyMemberships)
                   .values({
+                    businessId: targetBusiness.id,
+                    locationId: updatedProfile.locationId,
                     customerId: updatedProfile.id,
                     membershipCode: generatedCode,
                     qrPayload: `vastra:member:${generatedCode}`,
@@ -245,6 +285,8 @@ export async function POST(request: Request) {
         const [newProfile] = await tx
           .insert(customerProfiles)
           .values({
+            businessId: targetBusiness.id,
+            locationId: selectedLocation?.id ?? null,
             userId: createdUserId,
             fullName,
             phone,
@@ -273,8 +315,11 @@ export async function POST(request: Request) {
       const response = NextResponse.json(
         {
           authenticated: true,
+          business: targetBusiness,
+          locations: resolvedBiz.locations,
           user: {
             id: createdUserId,
+            businessId: targetBusiness.id,
             email,
             name: fullName,
             role: "customer" as const,
@@ -282,6 +327,11 @@ export async function POST(request: Request) {
           },
           customerProfile: {
             id: linkedData.profile.id,
+            businessId: targetBusiness.id,
+            locationId: selectedLocation?.id ?? null,
+            locationCode: selectedLocation?.code ?? null,
+            locationName: selectedLocation?.name ?? null,
+            locationShortName: selectedLocation?.shortName ?? null,
             fullName: linkedData.profile.fullName,
             phone: linkedData.profile.phone,
             email: linkedData.profile.email,
@@ -314,7 +364,6 @@ export async function POST(request: Request) {
       copySetCookieHeaders(authResponse, response)
       return response
     } catch (txError) {
-      // Roll back the Better Auth user if profile creation failed
       await db.delete(users).where(eq(users.id, createdUserId)).catch(() => {})
       throw txError
     }

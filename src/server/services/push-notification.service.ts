@@ -6,10 +6,12 @@ import { and, desc, eq, inArray, sql } from "drizzle-orm"
 import { getDb } from "@/db"
 import {
   customerNotifications,
+  customerProfiles,
   notificationPreferences,
   pushDeliveryLogs,
   pushSubscriptions,
 } from "@/db/schema"
+import { ATTACH_BUSINESS_ID, BUSINESS_PRESETS } from "@/constants/businesses"
 import {
   isCustomerNotificationsEnabled,
   setCustomerNotificationsEnabled,
@@ -188,8 +190,13 @@ function buildPushPayload(
     destinationUrl = notification.actionHref
   }
 
+  const brandDisplayName =
+    notification.businessId === ATTACH_BUSINESS_ID
+      ? BUSINESS_PRESETS.ATTACH.displayName
+      : BUSINESS_PRESETS.MANHAR.displayName
+
   return {
-    title: "MANHAR Shopping Mall",
+    title: brandDisplayName,
     body,
     icon: "/icons/icon-192.png",
     badge: "/icons/badge-72.png",
@@ -693,10 +700,20 @@ export const pushNotificationService = {
 
     if (subs.length === 0) return summary
 
+    const [profileRow] = await db
+      .select({ businessId: customerProfiles.businessId })
+      .from(customerProfiles)
+      .where(eq(customerProfiles.id, customerId))
+      .limit(1)
+    const brandDisplayName =
+      profileRow?.businessId === ATTACH_BUSINESS_ID
+        ? BUSINESS_PRESETS.ATTACH.displayName
+        : BUSINESS_PRESETS.MANHAR.displayName
+
     const testKey = `test-${Date.now()}`
     const payloadJson = JSON.stringify({
-      title: "MANHAR Shopping Mall",
-      body: "Device notifications are active! You will receive MANHAR Shopping Mall updates, rewards, and new drops here.",
+      title: brandDisplayName,
+      body: `Device notifications are active! You will receive ${brandDisplayName} updates, rewards, and new drops here.`,
       icon: "/icons/icon-192.png",
       badge: "/icons/badge-72.png",
       tag: testKey,

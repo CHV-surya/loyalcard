@@ -38,11 +38,16 @@ const updateTierSchema = z
   )
 
 export async function GET(request: Request) {
-  const guard = await requireApiRoles(["admin", "staff"], request.headers)
+  const guard = await requireApiRoles(
+    ["admin", "manager", "staff"],
+    request.headers
+  )
   if (!guard.ok) return guard.response
 
   try {
-    const tiers = await membershipService.getAllTierConfigs()
+    const tiers = await membershipService.getAllTierConfigs(
+      guard.context.business.id
+    )
     return NextResponse.json({ tiers })
   } catch (error) {
     console.error("[GET /api/admin/membership-tiers] Failed:", error)
@@ -79,6 +84,7 @@ export async function PATCH(request: Request) {
     }
 
     const updated = await membershipService.updateTierConfig({
+      businessId: guard.context.business.id,
       tierCode: parsed.data.tierCode,
       membershipFeeInr: parsed.data.membershipFeeInr,
       minQualifyingPurchaseInr: parsed.data.minQualifyingPurchaseInr,
@@ -98,7 +104,9 @@ export async function PATCH(request: Request) {
       updatedByUserId: guard.context.user.id,
     })
 
-    const tiers = await membershipService.getAllTierConfigs()
+    const tiers = await membershipService.getAllTierConfigs(
+      guard.context.business.id
+    )
     return NextResponse.json({ tier: updated, tiers })
   } catch (error) {
     console.error("[PATCH /api/admin/membership-tiers] Failed:", error)

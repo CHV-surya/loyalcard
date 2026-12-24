@@ -33,6 +33,7 @@ import { BadgeBillSummaryCard } from "@/components/shared/badge-bill-summary-car
 import { CustomerFormModal } from "@/components/admin/customers/customer-form-modal"
 import { DeleteCustomerModal } from "@/components/admin/customers/delete-customer-modal"
 import { useCustomers } from "@/hooks/use-customers"
+import { useStoreAuth } from "@/hooks/use-auth"
 import {
   formatCurrencyInr,
   formatIsoDate,
@@ -75,6 +76,7 @@ const ACTIVITY_ICON: Record<CustomerActivityType, typeof Stamp> = {
 
 export function CustomerProfileView({ customerId }: CustomerProfileViewProps) {
   const router = useRouter()
+  const { user } = useStoreAuth()
   const { getCustomerById, isLoading, error, refresh, updateCustomer, deleteCustomer } =
     useCustomers()
   const customer = getCustomerById(customerId)
@@ -190,28 +192,32 @@ export function CustomerProfileView({ customerId }: CustomerProfileViewProps) {
           <span>Back to Customer Directory</span>
         </Link>
 
-        <div className="flex items-center gap-2.5">
-          <Button
-            type="button"
-            variant="outline"
-            size="sm"
-            onClick={() => setEditOpen(true)}
-            className="rounded-xl"
-          >
-            <Pencil className="size-3.5 text-[#063D2E]" />
-            <span>Edit Customer</span>
-          </Button>
-          <Button
-            type="button"
-            variant="destructive"
-            size="sm"
-            onClick={() => setDeleteOpen(true)}
-            className="rounded-xl"
-          >
-            <Trash2 className="size-3.5" />
-            <span>Delete</span>
-          </Button>
-        </div>
+        {user.role !== "manager" && (
+          <div className="flex items-center gap-2.5">
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              onClick={() => setEditOpen(true)}
+              className="rounded-xl"
+            >
+              <Pencil className="size-3.5 text-[#063D2E]" />
+              <span>Edit Customer</span>
+            </Button>
+            {user.role === "admin" && (
+              <Button
+                type="button"
+                variant="destructive"
+                size="sm"
+                onClick={() => setDeleteOpen(true)}
+                className="rounded-xl"
+              >
+                <Trash2 className="size-3.5" />
+                <span>Delete</span>
+              </Button>
+            )}
+          </div>
+        )}
       </div>
 
       {/* Hero Member Banner */}
@@ -239,6 +245,11 @@ export function CustomerProfileView({ customerId }: CustomerProfileViewProps) {
                   {customer.customerId}
                 </span>
                 <span>{customer.tier} Circle</span>
+                {customer.locationShortName && (
+                  <span className="inline-flex items-center gap-1 rounded-full border border-[#D9AD52]/40 bg-black/20 px-2 py-0.5 text-[11px] font-semibold text-[#D9AD52]">
+                    Home Location: {customer.locationShortName}
+                  </span>
+                )}
                 <span>Member since {formatIsoDate(customer.registrationDate)}</span>
               </div>
             </div>
@@ -867,6 +878,7 @@ export function CustomerProfileView({ customerId }: CustomerProfileViewProps) {
                                 <th className="px-3 pb-2.5">Expiry Date</th>
                                 <th className="px-3 pb-2.5">Status</th>
                                 <th className="px-3 pb-2.5">Associated Bill</th>
+                                <th className="px-3 pb-2.5">Location</th>
                                 <th className="px-3 pb-2.5">Associate</th>
                                 <th className="px-3 pb-2.5 text-center">
                                   Cycle
@@ -928,6 +940,24 @@ export function CustomerProfileView({ customerId }: CustomerProfileViewProps) {
                                         <span className="text-[#8A928E]">
                                           —
                                         </span>
+                                      )}
+                                    </td>
+                                    <td className="px-3 py-3 text-xs">
+                                      {st.transactionLocationShortName ? (
+                                        <div className="flex flex-col gap-0.5">
+                                          <span className="font-semibold text-[#1C2321]">
+                                            {st.transactionLocationShortName}
+                                          </span>
+                                          {st.isCrossLocation &&
+                                            st.customerHomeLocationShortName && (
+                                              <span className="inline-flex w-fit rounded-full bg-[#F3E8CE] px-1.5 py-0.5 text-[10px] font-semibold text-[#6F4E0E]">
+                                                Cross-Location (Home:{" "}
+                                                {st.customerHomeLocationShortName})
+                                              </span>
+                                            )}
+                                        </div>
+                                      ) : (
+                                        <span className="text-[#8A928E]">—</span>
                                       )}
                                     </td>
                                     <td className="px-3 py-3 text-xs text-[#5B6662]">

@@ -28,6 +28,7 @@ import {
 } from "@/hooks/use-admin-registration-notifications"
 import { formatCalendarDateLong } from "@/lib/customer-utils"
 import { vastraToast } from "@/lib/toast"
+import { appendAdminLocationQuery } from "@/hooks/use-admin-location-filter"
 import { cn } from "@/lib/utils"
 import type {
   AdminRegistrationsPayload,
@@ -111,10 +112,13 @@ export function PendingRegistrationsPanel() {
 
   const fetchRegistrations = React.useCallback(async () => {
     try {
-      const res = await fetch("/api/admin/registrations", {
-        credentials: "include",
-        cache: "no-store",
-      })
+      const res = await fetch(
+        appendAdminLocationQuery("/api/admin/registrations"),
+        {
+          credentials: "include",
+          cache: "no-store",
+        }
+      )
       if (!res.ok) return null
       return (await res.json().catch(() => null)) as
         | AdminRegistrationsPayload

@@ -4,6 +4,7 @@ import * as React from "react"
 import { Camera, ExternalLink, Film, Pause, Play } from "lucide-react"
 import { SurfaceCard } from "@/components/shared/surface-card"
 import { StatusBadge } from "@/components/shared/status-badge"
+import { useCustomerAuth } from "@/hooks/use-customer-auth"
 import { buttonVariants } from "@/components/ui/button"
 import { cn } from "@/lib/utils"
 
@@ -125,6 +126,7 @@ function ReelPreviewCard({ reel }: { reel: CustomerReelItem }) {
 }
 
 export function InstagramReelsSection() {
+  const { business } = useCustomerAuth()
   const [reels, setReels] = React.useState<CustomerReelItem[]>([])
   const [loading, setLoading] = React.useState(true)
 
@@ -178,7 +180,7 @@ export function InstagramReelsSection() {
       ) : reels.length === 0 ? (
         <SurfaceCard tone="ivory" padding="sm">
           <p className="text-xs text-[#5B6662]">
-            New MANHAR Shopping Mall Instagram Reels will appear here as soon as
+            New {business.displayName} Instagram Reels will appear here as soon as
             our style team publishes them.
           </p>
         </SurfaceCard>

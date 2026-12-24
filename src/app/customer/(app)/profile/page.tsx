@@ -34,7 +34,8 @@ import { vastraToast } from "@/lib/toast"
 
 export default function CustomerProfilePage() {
   const router = useRouter()
-  const { customer, customerRecord, updateProfile, logout } = useCustomerAuth()
+  const { customer, business, customerRecord, updateProfile, logout } =
+    useCustomerAuth()
   const { visits, customerRedemptions, storeInfo: walletStoreInfo } =
     useCustomerWallet()
   const { storeInfo: publicStoreInfo } = useStoreSettings()
@@ -51,9 +52,11 @@ export default function CustomerProfilePage() {
   const [confirmSignOut, setConfirmSignOut] = React.useState(false)
 
   const handleSignOut = async () => {
+    const logoutTarget =
+      business.code === "ATTACH" ? "/login/attach" : ROUTES.customer.welcome
     await logout()
-    vastraToast.success("Signed out", "See you soon at MANHAR.")
-    router.push(ROUTES.customer.welcome)
+    vastraToast.success("Signed out", `See you soon at ${business.name}.`)
+    router.push(logoutTarget)
     router.refresh()
   }
 
@@ -84,6 +87,12 @@ export default function CustomerProfilePage() {
                 <Sparkles className="size-3" />
                 <span>{customer.tier} Tier</span>
               </StatusBadge>
+              {customer.locationShortName && (
+                <StatusBadge tone="neutral">
+                  <MapPin className="size-3" />
+                  <span>{customer.locationShortName}</span>
+                </StatusBadge>
+              )}
               <span className="text-[11px] text-[#F8F5EC]/70">
                 Member since {customer.memberSince}
               </span>
@@ -126,7 +135,9 @@ export default function CustomerProfilePage() {
             <div className="min-w-0">
               <p className="text-[11px] text-[#5B6662]">Email Address</p>
               <p className="truncate text-xs font-semibold text-[#1C2321]">
-                {customer.email && !customer.email.endsWith("@mobile.manhar.local")
+                {customer.email &&
+                !customer.email.endsWith("@mobile.manhar.local") &&
+                !customer.email.endsWith("@mobile.attach.local")
                   ? customer.email
                   : "Not added"}
               </p>
@@ -232,8 +243,8 @@ export default function CustomerProfilePage() {
                 Notifications
               </p>
               <p className="text-[11px] text-[#5B6662]">
-                Receive updates and important announcements from MANHAR Shopping
-                Mall.
+                Receive updates and important announcements from{" "}
+                {business.displayName}.
               </p>
             </div>
             <Switch
@@ -336,7 +347,7 @@ export default function CustomerProfilePage() {
       <ConfirmModal
         open={confirmSignOut}
         onOpenChange={setConfirmSignOut}
-        title="Log out of MANHAR Shopping Mall?"
+        title={`Log out of ${business.displayName}?`}
         description="You can sign back in anytime with your registered mobile number or email."
         confirmLabel="Log Out"
         variant="destructive"

@@ -809,7 +809,9 @@ export function buildUpgradeWhatsAppMessage(params: {
   existingFeePaidInr?: number
   paymentDateFormatted: string
   requestCode: string
+  businessName?: string
 }): string {
+  const brand = params.businessName?.trim() || "MANHAR"
   const currentLabel = tierCodeToLabel(params.currentTier)
   const requestedLabel = tierCodeToLabel(params.requestedTier)
   const feeBreakdownLines =
@@ -824,7 +826,7 @@ export function buildUpgradeWhatsAppMessage(params: {
       : [`Amount: ₹${params.amountInr.toLocaleString("en-IN")}`]
 
   return [
-    "Hello MANHAR Admin,",
+    `Hello ${brand} Admin,`,
     "",
     "I have completed payment for my membership upgrade.",
     "",
@@ -851,6 +853,7 @@ export function buildUpgradeWhatsAppUrl(params: {
   existingFeePaidInr?: number
   paymentDateFormatted: string
   requestCode: string
+  businessName?: string
 }): string {
   const digits = sanitizeWhatsappDigits(params.adminWhatsappNumber)
   const text = buildUpgradeWhatsAppMessage(params)

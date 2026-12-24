@@ -1,4 +1,11 @@
-export type StoreRole = "admin" | "staff"
+import type {
+  AdminWorkspaceScope,
+  BusinessCode,
+  BusinessIdentity,
+  BusinessLocationSummary,
+} from "@/constants/businesses"
+
+export type StoreRole = "admin" | "manager" | "staff"
 
 export interface StoreUser {
   id: string
@@ -9,6 +16,15 @@ export interface StoreUser {
   phone?: string
   avatarInitials: string
   joinedAt: string
+  activeScope?: AdminWorkspaceScope
+  isOverallOverview?: boolean
+  business?: BusinessIdentity
+  locations?: BusinessLocationSummary[]
+  assignedLocation?: BusinessLocationSummary | null
+  selectedLocation?: BusinessLocationSummary | null
+  canSwitchBusiness?: boolean
+  allowedBusinesses?: BusinessCode[]
+  allowedScopes?: AdminWorkspaceScope[]
 }
 
 export interface CustomerUser {
@@ -25,4 +41,12 @@ export interface CustomerUser {
   approvalStatus?: "PENDING_APPROVAL" | "APPROVED" | "REJECTED"
   rejectionReason?: string | null
   membershipActivated?: boolean
+  businessCode?: BusinessCode
+  businessName?: string
+  businessDisplayName?: string
+  businessSubtitle?: string
+  locationId?: string | null
+  locationCode?: string | null
+  locationName?: string | null
+  locationShortName?: string | null
 }

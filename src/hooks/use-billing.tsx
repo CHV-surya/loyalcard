@@ -4,6 +4,7 @@ import * as React from "react"
 import { notifyCustomersRefresh } from "@/hooks/use-customers"
 import { notifyRewardsRefresh } from "@/hooks/use-rewards"
 import { notifyStampsRefresh } from "@/hooks/use-stamp-transactions"
+import { appendAdminLocationQuery } from "@/hooks/use-admin-location-filter"
 import type { BirthdayBenefitEligibility } from "@/lib/manhar-benefits"
 import type {
   ConfirmBillInput,
@@ -28,7 +29,7 @@ export function useBilling() {
 
   const fetchBills = React.useCallback(async () => {
     try {
-      const res = await fetch("/api/admin/billing", {
+      const res = await fetch(appendAdminLocationQuery("/api/admin/billing"), {
         credentials: "include",
         cache: "no-store",
       })

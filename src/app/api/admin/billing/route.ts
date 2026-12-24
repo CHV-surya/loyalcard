@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server"
 import { z } from "zod"
 import { requireApiRoles } from "@/lib/server-auth"
+import { resolveSessionLocationScope } from "@/lib/business-scope"
 import { checkApiRateLimit } from "@/lib/api-rate-limit"
 import {
   BillingServiceError,
@@ -50,11 +51,22 @@ const confirmBillSchema = z.object({
 })
 
 export async function GET(request: Request) {
-  const guard = await requireApiRoles(["admin", "staff"], request.headers)
+  const guard = await requireApiRoles(
+    ["admin", "manager", "staff"],
+    request.headers
+  )
   if (!guard.ok) return guard.response
 
   try {
-    const bills = await billingService.listRecentBills(150)
+    const { locationId } = resolveSessionLocationScope(
+      guard.context,
+      request.url
+    )
+    const bills = await billingService.listRecentBills(150, {
+      businessId: guard.context.business.id,
+      locationId,
+      overall: guard.context.isOverallOverview,
+    })
     return NextResponse.json({ bills })
   } catch (error) {
     console.error("[GET /api/admin/billing] Failed:", error)
@@ -66,7 +78,10 @@ export async function GET(request: Request) {
 }
 
 export async function POST(request: Request) {
-  const guard = await requireApiRoles(["admin", "staff"], request.headers)
+  const guard = await requireApiRoles(
+    ["admin", "manager", "staff"],
+    request.headers
+  )
   if (!guard.ok) return guard.response
 
   const rate = await checkApiRateLimit({
@@ -94,8 +109,25 @@ export async function POST(request: Request) {
       )
     }
 
-    const staffRole = guard.context.user.role === "admin" ? "admin" : "staff"
+    const staffRole: "admin" | "manager" | "staff" =
+      guard.context.user.role === "admin"
+        ? "admin"
+        : guard.context.user.role === "manager"
+          ? "manager"
+          : "staff"
+    // Authoritative Transaction Location:
+    // - Location Manager: strictly locked to their assigned location (ignores any client input).
+    // - Super Admin on an ATTACH branch: uses their active branch selection.
+    const authoritativeTransactionLocationId =
+      guard.context.assignedLocation?.id ??
+      guard.context.selectedLocation?.id ??
+      undefined
+
     const result = await billingService.confirmBillAtomic({
+      businessId: guard.context.isOverallOverview
+        ? undefined
+        : guard.context.business.id,
+      transactionLocationId: authoritativeTransactionLocationId,
       customerOrMembershipId: parsed.data.customerId,
       manualBillNumber: parsed.data.manualBillNumber,
       regularItemsAmountInr: parsed.data.regularItemsAmountInr,

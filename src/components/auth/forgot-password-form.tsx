@@ -68,17 +68,17 @@ export function ForgotPasswordForm() {
   if (submittedEmail) {
     return (
       <div className="space-y-5 text-center">
-        <div className="mx-auto flex size-13 items-center justify-center rounded-2xl bg-[#E7F3EE] text-[#063D2E]">
+        <div className="mx-auto flex size-13 items-center justify-center rounded-2xl bg-[#E8EFF8] text-[#142B4A]">
           <CheckCircle2 className="size-6" />
         </div>
 
         <div className="space-y-1.5">
-          <h2 className="font-serif text-xl font-semibold text-[#1C2321]">
+          <h2 className="font-serif text-xl font-semibold text-[#202833]">
             Check your inbox
           </h2>
-          <p className="text-sm leading-relaxed text-[#5B6662]">
+          <p className="text-sm leading-relaxed text-[#687386]">
             If an account is registered for{" "}
-            <span className="font-medium text-[#1C2321]">{submittedEmail}</span>,
+            <span className="font-medium text-[#202833]">{submittedEmail}</span>,
             a secure password reset link has been emailed. The link expires in
             30 minutes.
           </p>
@@ -89,7 +89,7 @@ export function ForgotPasswordForm() {
             href={ROUTES.auth.login}
             className={cn(
               buttonVariants({ variant: "default", size: "lg" }),
-              "w-full"
+              "w-full bg-[#142B4A] text-white hover:bg-[#0D1F36]"
             )}
           >
             Return to Sign In
@@ -121,7 +121,7 @@ export function ForgotPasswordForm() {
       <FormInput
         label="Registered Email Address"
         type="email"
-        placeholder="name@manharatelier.in"
+        placeholder="name@company.in"
         autoComplete="email"
         leftIcon={<Mail className="size-4" />}
         error={errors.email?.message}
@@ -129,7 +129,12 @@ export function ForgotPasswordForm() {
         {...register("email")}
       />
 
-      <Button type="submit" size="lg" className="w-full" disabled={submitting}>
+      <Button
+        type="submit"
+        size="lg"
+        className="w-full bg-[#142B4A] text-white hover:bg-[#0D1F36]"
+        disabled={submitting}
+      >
         {submitting ? (
           <>
             <Loader2 className="size-4 animate-spin" />

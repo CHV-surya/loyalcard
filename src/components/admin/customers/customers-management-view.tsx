@@ -268,15 +268,17 @@ export function CustomersManagementView() {
               />
               <span className="hidden sm:inline">Refresh</span>
             </Button>
-            <Button
-              type="button"
-              size="default"
-              onClick={() => setAddOpen(true)}
-              className="rounded-xl"
-            >
-              <UserPlus className="size-4" />
-              <span>Add Customer</span>
-            </Button>
+            {user.role !== "manager" && (
+              <Button
+                type="button"
+                size="default"
+                onClick={() => setAddOpen(true)}
+                className="rounded-xl"
+              >
+                <UserPlus className="size-4" />
+                <span>Add Customer</span>
+              </Button>
+            )}
           </>
         }
       />
