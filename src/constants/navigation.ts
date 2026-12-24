@@ -37,7 +37,13 @@ export const ADMIN_NAV_ITEMS: NavItem[] = [
     title: "Customers",
     href: ROUTES.admin.customers,
     icon: Users,
-    description: "Manage MANHAR loyalty members",
+    description: "Manage loyalty members",
+  },
+  {
+    title: "Customer QR Access",
+    href: ROUTES.admin.customerQr,
+    icon: QrCode,
+    description: "Display and download MANHAR & ATTACH customer registration QRs",
   },
   {
     title: "Campaigns",

@@ -1,3 +1,6 @@
+import { ROUTES } from "@/constants/routes"
+import type { BusinessCode } from "@/constants/businesses"
+
 /**
  * Resolves the exact live origin for QR codes so every generated QR always
  * points to the real URL the application is currently served from
@@ -23,4 +26,46 @@ export function resolveLiveAppOrigin(mounted: boolean): string {
   }
 
   return ""
+}
+
+export interface CustomerEntryQrItem {
+  businessCode: BusinessCode
+  businessName: string
+  subtitle: string
+  description: string
+  entryPath: string
+  url: string
+  downloadFilename: string
+}
+
+/**
+ * Single source of truth for the two canonical customer entry QR codes
+ * (MANHAR Shopping Mall -> /customer, ATTACH Loyalty Club -> /login/attach).
+ */
+export function getCustomerEntryQrConfigs(
+  origin: string
+): readonly [CustomerEntryQrItem, CustomerEntryQrItem] {
+  const cleanOrigin = origin.replace(/\/+$/, "")
+  return [
+    {
+      businessCode: "MANHAR",
+      businessName: "MANHAR Shopping Mall",
+      subtitle: "Shopping Mall",
+      description: "Scan to access MANHAR Customer App.",
+      entryPath: ROUTES.customer.welcome,
+      url: cleanOrigin
+        ? `${cleanOrigin}${ROUTES.customer.welcome}`
+        : ROUTES.customer.welcome,
+      downloadFilename: "manhar-shopping-mall-qr.png",
+    },
+    {
+      businessCode: "ATTACH",
+      businessName: "ATTACH Loyalty Club",
+      subtitle: "Vizag & Bobbili",
+      description: "Scan to access ATTACH Customer App.",
+      entryPath: "/login/attach",
+      url: cleanOrigin ? `${cleanOrigin}/login/attach` : "/login/attach",
+      downloadFilename: "attach-loyalty-club-qr.png",
+    },
+  ] as const
 }

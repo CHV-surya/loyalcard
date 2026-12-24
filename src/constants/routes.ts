@@ -11,6 +11,7 @@ export const ROUTES = {
     customers: "/admin/customers",
     scanStamp: "/admin/scan-stamp",
     searchBill: "/admin/search-bill",
+    customerQr: "/admin/customer-qr",
     rewards: "/admin/rewards",
     campaigns: "/admin/campaigns",
     instagramUpdates: "/admin/instagram-updates",

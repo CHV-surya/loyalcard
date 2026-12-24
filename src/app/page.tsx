@@ -15,17 +15,19 @@ import { StatusBadge } from "@/components/shared/status-badge"
 import { buttonVariants } from "@/components/ui/button"
 import { ROUTES } from "@/constants/routes"
 import { useMounted } from "@/hooks/use-mounted"
-import { resolveLiveAppOrigin } from "@/lib/app-origin"
+import {
+  getCustomerEntryQrConfigs,
+  resolveLiveAppOrigin,
+} from "@/lib/app-origin"
 import { cn } from "@/lib/utils"
 
 export default function VastraPortalPage() {
   const mounted = useMounted()
   const origin = resolveLiveAppOrigin(mounted)
 
-  const manharEntryUrl = origin
-    ? `${origin}${ROUTES.customer.welcome}`
-    : ROUTES.customer.welcome
-  const attachEntryUrl = origin ? `${origin}/login/attach` : "/login/attach"
+  const [manharQr, attachQr] = getCustomerEntryQrConfigs(origin)
+  const manharEntryUrl = manharQr.url
+  const attachEntryUrl = attachQr.url
 
   return (
     <div className="flex min-h-screen flex-col bg-[#F7F8FA] text-[#202833]">
