@@ -30,6 +30,7 @@ import { useCustomers } from "@/hooks/use-customers"
 import { useStoreAuth } from "@/hooks/use-auth"
 import { useAdminRegistrationNotifications } from "@/hooks/use-admin-registration-notifications"
 import {
+  getCustomerHomeLocationLabel,
   matchesCustomerSegment,
   matchesRegistrationFilter,
   type RegistrationDateFilter,
@@ -161,12 +162,16 @@ export function CustomersManagementView() {
         const hayPhone = customer.phone.toLowerCase().replace(/\s+/g, "")
         const hayId = customer.customerId.toLowerCase()
         const hayEmail = customer.email.toLowerCase()
+        const hayLocation = getCustomerHomeLocationLabel(customer).toLowerCase()
+        const hayLocationShort = (customer.locationShortName ?? "").toLowerCase()
         const cleanQuery = normalizedQuery.replace(/\s+/g, "")
         if (
           !hayName.includes(normalizedQuery) &&
           !hayPhone.includes(cleanQuery) &&
           !hayId.includes(normalizedQuery) &&
-          !hayEmail.includes(normalizedQuery)
+          !hayEmail.includes(normalizedQuery) &&
+          !hayLocation.includes(normalizedQuery) &&
+          !hayLocationShort.includes(normalizedQuery)
         ) {
           return false
         }

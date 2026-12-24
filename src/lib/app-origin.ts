@@ -40,7 +40,7 @@ export interface CustomerEntryQrItem {
 
 /**
  * Single source of truth for the two canonical customer entry QR codes
- * (MANHAR Shopping Mall -> /customer, ATTACH Loyalty Club -> /login/attach).
+ * (MANHAR Shopping Mall -> /customer, ATTACH -> /login/attach).
  */
 export function getCustomerEntryQrConfigs(
   origin: string
@@ -60,12 +60,12 @@ export function getCustomerEntryQrConfigs(
     },
     {
       businessCode: "ATTACH",
-      businessName: "ATTACH Loyalty Club",
+      businessName: "ATTACH",
       subtitle: "Vizag & Bobbili",
       description: "Scan to access ATTACH Customer App.",
       entryPath: "/login/attach",
       url: cleanOrigin ? `${cleanOrigin}/login/attach` : "/login/attach",
-      downloadFilename: "attach-loyalty-club-qr.png",
+      downloadFilename: "attach-qr.png",
     },
   ] as const
 }

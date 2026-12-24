@@ -13,6 +13,9 @@ import {
 } from "lucide-react"
 import { PageHeader } from "@/components/shared/page-header"
 import { Button } from "@/components/ui/button"
+import type { AdminWorkspaceScope, BusinessCode } from "@/constants/businesses"
+import type { AppRole } from "@/lib/rbac"
+import { useStoreAuth } from "@/hooks/use-auth"
 import { useMounted } from "@/hooks/use-mounted"
 import {
   getCustomerEntryQrConfigs,
@@ -23,7 +26,7 @@ import { vastraToast } from "@/lib/toast"
 
 /**
  * Renders a high-resolution, print-ready PNG from an existing rendered QRCodeSVG element
- * so staff can download either business QR directly without duplicating QR generation logic.
+ * so staff can download the active business QR directly without duplicating QR generation logic.
  */
 async function downloadQrSvgAsPng(
   svgElement: SVGSVGElement | null,
@@ -114,22 +117,77 @@ async function downloadQrSvgAsPng(
   }
 }
 
-export function CustomerQrAccessView() {
+interface CustomerQrAccessViewProps {
+  initialRole?: AppRole
+  initialBusinessCode?: BusinessCode
+  initialActiveScope?: AdminWorkspaceScope
+}
+
+export function CustomerQrAccessView({
+  initialRole,
+  initialBusinessCode,
+  initialActiveScope,
+}: CustomerQrAccessViewProps = {}) {
   const mounted = useMounted()
+  const { user, business, activeScope, isOverallOverview, isAuthenticated } =
+    useStoreAuth()
   const origin = resolveLiveAppOrigin(mounted)
   const qrConfigs = React.useMemo(
     () => getCustomerEntryQrConfigs(origin),
     [origin]
   )
 
+  const effectiveRole: AppRole = isAuthenticated
+    ? user.role
+    : (initialRole ?? user.role)
+  const effectiveBusinessCode: BusinessCode = isAuthenticated
+    ? business.code
+    : (initialBusinessCode ?? business.code)
+  const effectiveActiveScope: AdminWorkspaceScope = isAuthenticated
+    ? activeScope
+    : (initialActiveScope ?? activeScope)
+  const effectiveIsOverall = isAuthenticated
+    ? isOverallOverview
+    : effectiveActiveScope === "OVERALL"
+
+  // For Super Admin in OVERALL overview, default to MANHAR and allow switching
+  // one business at a time without displaying both QR codes together.
+  const [overallSelectedBiz, setOverallSelectedBiz] =
+    React.useState<BusinessCode>("MANHAR")
+
+  const targetBusinessCode: BusinessCode = React.useMemo(() => {
+    if (effectiveRole !== "admin") {
+      return effectiveBusinessCode
+    }
+    if (effectiveActiveScope === "MANHAR") return "MANHAR"
+    if (
+      effectiveActiveScope === "ATTACH_VIZAG" ||
+      effectiveActiveScope === "ATTACH_BOBBILI"
+    ) {
+      return "ATTACH"
+    }
+    return overallSelectedBiz
+  }, [
+    effectiveRole,
+    effectiveBusinessCode,
+    effectiveActiveScope,
+    overallSelectedBiz,
+  ])
+
+  const activeQr = React.useMemo(() => {
+    return (
+      qrConfigs.find((q) => q.businessCode === targetBusinessCode) ??
+      qrConfigs[0]
+    )
+  }, [qrConfigs, targetBusinessCode])
+
   const [fullScreenOpen, setFullScreenOpen] = React.useState(false)
   const [copiedCode, setCopiedCode] = React.useState<string | null>(null)
   const [downloadingCode, setDownloadingCode] = React.useState<string | null>(
     null
   )
-  const svgRefs = React.useRef<Record<string, SVGSVGElement | null>>({})
+  const svgRef = React.useRef<SVGSVGElement | null>(null)
 
-  // Sync Escape key & browser native fullscreen exit cleanly
   React.useEffect(() => {
     if (!fullScreenOpen) return
 
@@ -140,7 +198,6 @@ export function CustomerQrAccessView() {
     }
     const onFsChange = () => {
       if (!document.fullscreenElement && fullScreenOpen) {
-        // Keep overlay responsive even if browser fullscreen was exited via Esc
         setFullScreenOpen(false)
       }
     }
@@ -202,10 +259,7 @@ export function CustomerQrAccessView() {
   const handleDownloadQr = async (item: CustomerEntryQrItem) => {
     setDownloadingCode(item.businessCode)
     try {
-      const ok = await downloadQrSvgAsPng(
-        svgRefs.current[item.businessCode] ?? null,
-        item
-      )
+      const ok = await downloadQrSvgAsPng(svgRef.current, item)
       if (ok) {
         vastraToast.success(
           "QR downloaded",
@@ -214,7 +268,7 @@ export function CustomerQrAccessView() {
       } else {
         vastraToast.error(
           "Unable to download QR",
-          "Wait a moment for the QR code to finish rendering and try again."
+          "Please wait for the QR code to finish loading and try again."
         )
       }
     } catch {
@@ -224,181 +278,212 @@ export function CustomerQrAccessView() {
     }
   }
 
+  const isManhar = activeQr.businessCode === "MANHAR"
+  const headerBg = isManhar ? "#063D2E" : "#142B4A"
+  const deepBg = isManhar ? "#022B20" : "#0D1F36"
+  const goldColor = isManhar ? "#D9AD52" : "#D6B15E"
+  const cardBg = isManhar ? "#FDFBF7" : "#FFFFFF"
+  const isCopied = copiedCode === activeQr.businessCode
+  const isDownloading = downloadingCode === activeQr.businessCode
+
   return (
     <div className="space-y-6">
       <PageHeader
-        eyebrow="Counter Display · Read-Only Customer Access"
-        title="Customer QR Access"
-        description="Show customers the right QR code to register or sign in to MANHAR Shopping Mall or ATTACH Loyalty Club."
+        eyebrow="Counter Display · Customer QR Access"
+        title={isManhar ? "MANHAR Customer QR Access" : "ATTACH QR Access"}
+        description={
+          isManhar
+            ? "Show customers the MANHAR Shopping Mall QR code to register or sign in."
+            : "Show customers the ATTACH QR code to register or sign in."
+        }
         actions={
-          <Button
-            type="button"
-            size="lg"
-            data-testid="show-qr-fullscreen-btn"
-            onClick={() => void openFullScreen()}
-            className="rounded-xl shadow-vastra-sm"
-          >
-            <Maximize2 className="size-4" />
-            <span>Show QR Codes Full Screen</span>
-          </Button>
+          <div className="flex flex-wrap items-center gap-2.5">
+            {effectiveRole === "admin" && effectiveIsOverall && (
+              <div
+                role="tablist"
+                aria-label="Select business QR"
+                className="inline-flex items-center rounded-xl border border-[#E4E8ED] bg-white p-1 shadow-xs"
+              >
+                {(["MANHAR", "ATTACH"] as const).map((code) => {
+                  const selected = targetBusinessCode === code
+                  return (
+                    <button
+                      key={code}
+                      type="button"
+                      role="tab"
+                      aria-selected={selected}
+                      data-testid={`qr-scope-tab-${code.toLowerCase()}`}
+                      onClick={() => setOverallSelectedBiz(code)}
+                      className="cursor-pointer rounded-lg px-3 py-1.5 text-xs font-semibold transition-colors"
+                      style={
+                        selected
+                          ? {
+                              backgroundColor:
+                                code === "MANHAR" ? "#063D2E" : "#142B4A",
+                              color: "#FFFFFF",
+                            }
+                          : { color: "#687386" }
+                      }
+                    >
+                      {code}
+                    </button>
+                  )
+                })}
+              </div>
+            )}
+
+            <Button
+              type="button"
+              size="lg"
+              data-testid="show-qr-fullscreen-btn"
+              onClick={() => void openFullScreen()}
+              className="rounded-xl shadow-vastra-sm"
+            >
+              <Maximize2 className="size-4" />
+              <span>Show QR Code Full Screen</span>
+            </Button>
+          </div>
         }
       />
 
-      {/* Two Large Business QR Cards Side by Side */}
-      <div className="grid grid-cols-1 gap-6 lg:grid-cols-2">
-        {qrConfigs.map((item) => {
-          const isManhar = item.businessCode === "MANHAR"
-          // Explicit brand hexes via inline styles so MANHAR always renders Forest Green + Gold
-          // and ATTACH always renders Midnight Navy + Gold regardless of active Admin workspace theme.
-          const headerBg = isManhar ? "#063D2E" : "#142B4A"
-          const deepBg = isManhar ? "#022B20" : "#0D1F36"
-          const goldColor = isManhar ? "#D9AD52" : "#D6B15E"
-          const cardBg = isManhar ? "#FDFBF7" : "#FFFFFF"
-          const borderHex = isManhar ? "#D9AD52" : "#D6B15E"
-          const isCopied = copiedCode === item.businessCode
-          const isDownloading = downloadingCode === item.businessCode
-
-          return (
-            <section
-              key={item.businessCode}
-              data-testid={`admin-qr-card-${item.businessCode.toLowerCase()}`}
-              data-qr-destination={item.url}
-              className="flex flex-col overflow-hidden rounded-2xl border shadow-vastra-sm transition-shadow hover:shadow-vastra"
-              style={{
-                backgroundColor: cardBg,
-                borderColor: `${borderHex}66`,
-              }}
-            >
-              {/* Branded Card Header */}
-              <div
-                className="flex items-center justify-between gap-3 px-6 py-5 text-white"
+      {/* Single Business-Specific QR Card */}
+      <div className="mx-auto max-w-xl">
+        <section
+          key={activeQr.businessCode}
+          data-testid={`admin-qr-card-${activeQr.businessCode.toLowerCase()}`}
+          data-qr-destination={activeQr.url}
+          className="flex flex-col overflow-hidden rounded-2xl border shadow-vastra-sm transition-shadow hover:shadow-vastra"
+          style={{
+            backgroundColor: cardBg,
+            borderColor: `${goldColor}66`,
+          }}
+        >
+          {/* Branded Card Header */}
+          <div
+            className="flex items-center justify-between gap-3 px-6 py-5 text-white"
+            style={{
+              backgroundColor: headerBg,
+              borderBottom: `3px solid ${goldColor}`,
+            }}
+          >
+            <div className="flex min-w-0 items-center gap-3">
+              <span
+                className="flex size-11 shrink-0 items-center justify-center rounded-xl border"
                 style={{
-                  backgroundColor: headerBg,
-                  borderBottom: `3px solid ${goldColor}`,
+                  backgroundColor: deepBg,
+                  borderColor: `${goldColor}55`,
+                  color: goldColor,
                 }}
               >
-                <div className="flex items-center gap-3 min-w-0">
-                  <span
-                    className="flex size-11 shrink-0 items-center justify-center rounded-xl border"
-                    style={{
-                      backgroundColor: deepBg,
-                      borderColor: `${goldColor}55`,
-                      color: goldColor,
-                    }}
-                  >
-                    <QrCode className="size-5" />
-                  </span>
-                  <div className="min-w-0">
-                    <h2 className="truncate font-serif text-xl font-semibold text-white">
-                      {item.businessName}
-                    </h2>
-                    <p className="text-xs text-white/75">{item.subtitle}</p>
-                  </div>
-                </div>
-
-                <span
-                  className="inline-flex shrink-0 items-center gap-1 rounded-full px-3 py-1 text-[11px] font-bold tracking-wide uppercase"
-                  style={{
-                    backgroundColor: goldColor,
-                    color: deepBg,
-                  }}
-                >
-                  <Sparkles className="size-3" />
-                  <span>{item.businessCode}</span>
-                </span>
+                <QrCode className="size-5" />
+              </span>
+              <div className="min-w-0">
+                <h2 className="truncate font-serif text-xl font-semibold text-white">
+                  {activeQr.businessName}
+                </h2>
+                <p className="text-xs text-white/75">{activeQr.subtitle}</p>
               </div>
+            </div>
 
-              {/* Large Scannable QR Centerpiece */}
-              <div className="flex flex-1 flex-col items-center px-6 py-7 text-center">
-                <span
-                  className="inline-flex items-center gap-1.5 rounded-full border px-3.5 py-1 text-xs font-semibold tracking-wide uppercase"
-                  style={{
-                    backgroundColor: "#FFFFFF",
-                    borderColor: `${goldColor}88`,
-                    color: deepBg,
-                  }}
-                >
-                  Scan to Register or Login
-                </span>
+            <span
+              className="inline-flex shrink-0 items-center gap-1 rounded-full px-3 py-1 text-[11px] font-bold tracking-wide uppercase"
+              style={{
+                backgroundColor: goldColor,
+                color: deepBg,
+              }}
+            >
+              <Sparkles className="size-3" />
+              <span>{activeQr.businessCode}</span>
+            </span>
+          </div>
 
-                <div className="mt-5 flex size-[268px] items-center justify-center rounded-3xl border-2 border-[#E4E8ED] bg-white p-5 shadow-vastra-sm">
-                  {origin ? (
-                    <QRCodeSVG
-                      ref={(node) => {
-                        svgRefs.current[item.businessCode] = node
-                      }}
-                      value={item.url}
-                      size={228}
-                      bgColor="#FFFFFF"
-                      fgColor="#000000"
-                      level="M"
-                      includeMargin
-                      title={`${item.businessName} Customer Registration & Login QR Code`}
-                    />
-                  ) : (
-                    <div
-                      className="size-[228px] animate-pulse rounded-xl bg-[#F7F8FA]"
-                      aria-hidden="true"
-                    />
-                  )}
-                </div>
+          {/* Large Scannable QR Centerpiece */}
+          <div className="flex flex-1 flex-col items-center px-6 py-8 text-center">
+            <span
+              className="inline-flex items-center gap-1.5 rounded-full border px-3.5 py-1 text-xs font-semibold tracking-wide uppercase"
+              style={{
+                backgroundColor: "#FFFFFF",
+                borderColor: `${goldColor}88`,
+                color: deepBg,
+              }}
+            >
+              Scan to Register or Login
+            </span>
 
-                <p className="mt-4 text-xs text-[#687386]">{item.description}</p>
+            <div className="mt-5 flex size-[280px] items-center justify-center rounded-3xl border-2 border-[#E4E8ED] bg-white p-5 shadow-vastra-sm">
+              {origin ? (
+                <QRCodeSVG
+                  ref={svgRef}
+                  value={activeQr.url}
+                  size={240}
+                  bgColor="#FFFFFF"
+                  fgColor="#000000"
+                  level="M"
+                  includeMargin
+                  title={`${activeQr.businessName} Customer Registration & Login QR Code`}
+                />
+              ) : (
+                <div
+                  className="size-[240px] animate-pulse rounded-xl bg-[#F7F8FA]"
+                  aria-hidden="true"
+                />
+              )}
+            </div>
 
-                <div className="mt-3 w-full rounded-xl border border-[#E4E8ED] bg-white px-3.5 py-2 font-mono text-xs break-all text-[#202833]">
-                  {item.url}
-                </div>
+            <p className="mt-4 text-xs text-[#687386]">{activeQr.description}</p>
 
-                {/* Action Buttons */}
-                <div className="mt-6 grid w-full grid-cols-1 gap-3 sm:grid-cols-2">
-                  <button
-                    type="button"
-                    data-testid={`download-qr-${item.businessCode.toLowerCase()}`}
-                    disabled={!origin || isDownloading}
-                    onClick={() => void handleDownloadQr(item)}
-                    className="inline-flex h-10.5 cursor-pointer items-center justify-center gap-2 rounded-xl px-4 text-sm font-semibold text-white shadow-vastra-sm transition-opacity hover:opacity-92 disabled:cursor-not-allowed disabled:opacity-50"
-                    style={{ backgroundColor: headerBg }}
-                  >
-                    <Download className="size-4" />
-                    <span>{isDownloading ? "Preparing..." : "Download QR"}</span>
-                  </button>
+            <div className="mt-3 w-full rounded-xl border border-[#E4E8ED] bg-white px-3.5 py-2 font-mono text-xs break-all text-[#202833]">
+              {activeQr.url}
+            </div>
 
-                  <button
-                    type="button"
-                    data-testid={`copy-link-${item.businessCode.toLowerCase()}`}
-                    disabled={!origin}
-                    onClick={() => void handleCopyLink(item)}
-                    className="inline-flex h-10.5 cursor-pointer items-center justify-center gap-2 rounded-xl border bg-white px-4 text-sm font-semibold shadow-xs transition-colors hover:bg-[#F7F8FA] disabled:cursor-not-allowed disabled:opacity-50"
-                    style={{
-                      borderColor: `${headerBg}45`,
-                      color: headerBg,
-                    }}
-                  >
-                    {isCopied ? (
-                      <>
-                        <Check className="size-4" />
-                        <span>Link Copied</span>
-                      </>
-                    ) : (
-                      <>
-                        <Copy className="size-4" />
-                        <span>Copy Customer Link</span>
-                      </>
-                    )}
-                  </button>
-                </div>
-              </div>
-            </section>
-          )
-        })}
+            {/* Action Buttons */}
+            <div className="mt-6 grid w-full grid-cols-1 gap-3 sm:grid-cols-2">
+              <button
+                type="button"
+                data-testid={`download-qr-${activeQr.businessCode.toLowerCase()}`}
+                disabled={!origin || isDownloading}
+                onClick={() => void handleDownloadQr(activeQr)}
+                className="inline-flex h-10.5 cursor-pointer items-center justify-center gap-2 rounded-xl px-4 text-sm font-semibold text-white shadow-vastra-sm transition-opacity hover:opacity-92 disabled:cursor-not-allowed disabled:opacity-50"
+                style={{ backgroundColor: headerBg }}
+              >
+                <Download className="size-4" />
+                <span>{isDownloading ? "Processing..." : "Download QR"}</span>
+              </button>
+
+              <button
+                type="button"
+                data-testid={`copy-link-${activeQr.businessCode.toLowerCase()}`}
+                disabled={!origin}
+                onClick={() => void handleCopyLink(activeQr)}
+                className="inline-flex h-10.5 cursor-pointer items-center justify-center gap-2 rounded-xl border bg-white px-4 text-sm font-semibold shadow-xs transition-colors hover:bg-[#F7F8FA] disabled:cursor-not-allowed disabled:opacity-50"
+                style={{
+                  borderColor: `${headerBg}45`,
+                  color: headerBg,
+                }}
+              >
+                {isCopied ? (
+                  <>
+                    <Check className="size-4" />
+                    <span>Link Copied</span>
+                  </>
+                ) : (
+                  <>
+                    <Copy className="size-4" />
+                    <span>Copy Customer Link</span>
+                  </>
+                )}
+              </button>
+            </div>
+          </div>
+        </section>
       </div>
 
-      {/* Full-Screen Billing Counter Display Mode */}
+      {/* Full-Screen Billing Counter Display Mode (Selected Business Only) */}
       {fullScreenOpen && (
         <div
           role="dialog"
           aria-modal="true"
-          aria-label="Full-Screen Customer QR Counter Display"
+          aria-label={`Full-Screen ${activeQr.businessName} QR Display`}
           data-testid="qr-fullscreen-overlay"
           className="fixed inset-0 z-[100] flex flex-col overflow-y-auto bg-[#FDFBF7] text-[#202833]"
         >
@@ -406,7 +491,7 @@ export function CustomerQrAccessView() {
           <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[#E4E8ED] bg-white px-5 py-4 sm:px-8">
             <div className="space-y-0.5">
               <p className="text-[11px] font-semibold tracking-[0.18em] text-[#142B4A] uppercase">
-                Counter Display · Customer QR Access
+                Counter Display · {activeQr.businessName}
               </p>
               <p className="font-serif text-lg font-semibold text-[#202833] sm:text-xl">
                 Scan the QR code to register or access your loyalty account.
@@ -417,79 +502,67 @@ export function CustomerQrAccessView() {
               type="button"
               data-testid="exit-qr-fullscreen-btn"
               onClick={() => void exitFullScreen()}
-              className="inline-flex h-10 cursor-pointer items-center gap-2 rounded-xl border border-[#142B4A]/25 bg-[#142B4A] px-4 text-sm font-semibold text-white shadow-vastra-sm transition-opacity hover:opacity-90"
+              className="inline-flex h-10 cursor-pointer items-center gap-2 rounded-xl px-4 text-sm font-semibold text-white shadow-vastra-sm transition-opacity hover:opacity-90"
+              style={{ backgroundColor: headerBg }}
             >
               <Minimize2 className="size-4" />
               <span>Exit Full Screen</span>
             </button>
           </div>
 
-          {/* Large Side-by-Side Counter QR Cards */}
-          <div className="mx-auto flex w-full max-w-6xl flex-1 items-center justify-center px-5 py-8 sm:px-8">
-            <div className="grid w-full grid-cols-1 gap-8 md:grid-cols-2">
-              {qrConfigs.map((item) => {
-                const isManhar = item.businessCode === "MANHAR"
-                const headerBg = isManhar ? "#063D2E" : "#142B4A"
-                const deepBg = isManhar ? "#022B20" : "#0D1F36"
-                const goldColor = isManhar ? "#D9AD52" : "#D6B15E"
+          {/* Centered Large Business QR Card */}
+          <div className="mx-auto flex w-full max-w-2xl flex-1 items-center justify-center px-5 py-8 sm:px-8">
+            <div
+              data-testid={`fullscreen-qr-${activeQr.businessCode.toLowerCase()}`}
+              className="flex w-full flex-col items-center overflow-hidden rounded-3xl border-2 bg-white shadow-vastra-lg"
+              style={{ borderColor: `${goldColor}99` }}
+            >
+              <div
+                className="w-full px-6 py-6 text-center text-white"
+                style={{
+                  backgroundColor: headerBg,
+                  borderBottom: `4px solid ${goldColor}`,
+                }}
+              >
+                <h2 className="font-serif text-2xl font-bold text-white sm:text-3xl">
+                  {activeQr.businessName}
+                </h2>
+                <p
+                  className="mt-1 text-xs font-semibold tracking-[0.2em] uppercase"
+                  style={{ color: goldColor }}
+                >
+                  Scan to Register or Login
+                </p>
+              </div>
 
-                return (
-                  <div
-                    key={`fs-${item.businessCode}`}
-                    data-testid={`fullscreen-qr-${item.businessCode.toLowerCase()}`}
-                    className="flex flex-col items-center overflow-hidden rounded-3xl border-2 bg-white shadow-vastra-lg"
-                    style={{ borderColor: `${goldColor}99` }}
-                  >
+              <div className="flex flex-1 flex-col items-center justify-center p-6 sm:p-10">
+                <div className="flex items-center justify-center rounded-3xl border-2 border-[#E4E8ED] bg-white p-6 shadow-xs">
+                  {origin ? (
+                    <QRCodeSVG
+                      value={activeQr.url}
+                      size={340}
+                      className="h-auto w-full max-w-[340px]"
+                      bgColor="#FFFFFF"
+                      fgColor="#000000"
+                      level="M"
+                      includeMargin
+                      title={`${activeQr.businessName} Full-Screen QR Code`}
+                    />
+                  ) : (
                     <div
-                      className="w-full px-6 py-5 text-center text-white"
-                      style={{
-                        backgroundColor: headerBg,
-                        borderBottom: `4px solid ${goldColor}`,
-                      }}
-                    >
-                      <h2 className="font-serif text-2xl font-bold text-white sm:text-3xl">
-                        {item.businessName}
-                      </h2>
-                      <p
-                        className="mt-1 text-xs font-semibold tracking-[0.2em] uppercase"
-                        style={{ color: goldColor }}
-                      >
-                        Scan to Register or Login
-                      </p>
-                    </div>
+                      className="size-[340px] animate-pulse rounded-xl bg-[#F7F8FA]"
+                      aria-hidden="true"
+                    />
+                  )}
+                </div>
 
-                    <div className="flex flex-1 flex-col items-center justify-center p-6 sm:p-8">
-                      <div className="flex items-center justify-center rounded-3xl border-2 border-[#E4E8ED] bg-white p-5 shadow-xs">
-                        {origin ? (
-                          <QRCodeSVG
-                            value={item.url}
-                            size={300}
-                            className="h-auto w-full max-w-[300px]"
-                            bgColor="#FFFFFF"
-                            fgColor="#000000"
-                            level="M"
-                            includeMargin
-                            title={`${item.businessName} Full-Screen QR Code`}
-                          />
-                        ) : (
-                          <div
-                            className="size-[300px] animate-pulse rounded-xl bg-[#F7F8FA]"
-                            aria-hidden="true"
-                          />
-                        )}
-                      </div>
-
-                      <p
-                        className="mt-5 text-center text-sm font-semibold"
-                        style={{ color: deepBg }}
-                      >
-                        Scan the QR code to register or access your loyalty
-                        account.
-                      </p>
-                    </div>
-                  </div>
-                )
-              })}
+                <p
+                  className="mt-6 text-center text-sm font-semibold sm:text-base"
+                  style={{ color: deepBg }}
+                >
+                  Scan the QR code to register or access your loyalty account.
+                </p>
+              </div>
             </div>
           </div>
         </div>

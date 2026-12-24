@@ -3,10 +3,12 @@ import { toStoreCalendarDateIso } from "@/lib/badge-expiry"
 import { DEFAULT_STORE_TIMEZONE } from "@/lib/manhar-benefits"
 
 export const storeLoginSchema = z.object({
-  email: z
-    .string()
-    .trim()
-    .min(1, "Username or work email is required"),
+  accountKey: z.enum([
+    "super_admin",
+    "attach_vizag_manager",
+    "attach_bobbili_manager",
+    "manhar_manager",
+  ]),
   password: z
     .string()
     .min(4, "Password must be at least 4 characters"),

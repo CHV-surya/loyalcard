@@ -117,7 +117,7 @@ export function BillingHistoryTable({
 
       {isLoading && bills.length === 0 ? (
         <div className="py-10 text-center text-xs text-[#5B6662]">
-          Loading billing records from Neon PostgreSQL…
+          Loading...
         </div>
       ) : filtered.length === 0 ? (
         <EmptyState

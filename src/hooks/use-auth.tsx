@@ -80,7 +80,11 @@ interface StoreAuthContextValue {
   isAuthenticated: boolean
   isLoading: boolean
   isSwitchingBusiness: boolean
-  login: (params: { email: string; password: string }) => Promise<StoreUser>
+  login: (params: {
+    accountKey?: string
+    email?: string
+    password: string
+  }) => Promise<StoreUser>
   switchScope: (scope: AdminWorkspaceScope) => Promise<{
     activeScope: AdminWorkspaceScope
     business: BusinessIdentity
@@ -222,7 +226,15 @@ export function StoreAuthProvider({ children }: { children: React.ReactNode }) {
   }, [refetchBetterAuthSession])
 
   const login = React.useCallback(
-    async ({ email, password }: { email: string; password: string }) => {
+    async ({
+      accountKey,
+      email,
+      password,
+    }: {
+      accountKey?: string
+      email?: string
+      password: string
+    }) => {
       setIsMutating(true)
       try {
         resetActiveAdminLocationFilter()
@@ -231,7 +243,8 @@ export function StoreAuthProvider({ children }: { children: React.ReactNode }) {
           headers: { "Content-Type": "application/json" },
           credentials: "include",
           body: JSON.stringify({
-            email: email.trim().toLowerCase(),
+            ...(accountKey ? { accountKey } : {}),
+            ...(email ? { email: email.trim().toLowerCase() } : {}),
             password,
           }),
         })

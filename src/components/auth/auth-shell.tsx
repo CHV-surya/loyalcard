@@ -60,9 +60,8 @@ export function AuthShell({ title, subtitle, children, footer }: AuthShellProps)
 
           <p className="text-sm leading-relaxed text-white/75">
             Sign in once to switch seamlessly between MANHAR Shopping Mall and
-            ATTACH Loyalty Club (Vizag &amp; Bobbili)—with complete
-            business-level data isolation, counter billing, and live loyalty
-            analytics.
+            ATTACH (Vizag &amp; Bobbili)—with complete business-level data
+            isolation, counter billing, and live loyalty analytics.
           </p>
 
           <div className="grid grid-cols-2 gap-4 pt-4">

@@ -23,12 +23,12 @@ export function AttachPortalClient() {
         <VastraLogo
           variant="light"
           size="md"
-          showTagline
+          showTagline={false}
           brandName="ATTACH"
-          brandSubtitle="Loyalty Club"
+          brandSubtitle=""
         />
         <h1 className="mt-4 font-serif text-2xl font-semibold">
-          {mode === "login" ? "Welcome to ATTACH" : "Join ATTACH Loyalty"}
+          {mode === "login" ? "Welcome to ATTACH" : "Join ATTACH"}
         </h1>
         <p className="mt-1 text-xs text-[#F8F5EC]/75">
           Select your store location below to sign in or create your ATTACH

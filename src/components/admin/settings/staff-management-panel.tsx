@@ -67,8 +67,8 @@ export function StaffManagementPanel() {
   const [email, setEmail] = React.useState("")
   const [password, setPassword] = React.useState("")
   const [role, setRole] = React.useState<"manager" | "staff" | "admin">("manager")
-  const [businessCode, setBusinessCode] = React.useState<"ATTACH" | "MANHAR">("ATTACH")
-  const [locationCode, setLocationCode] = React.useState<"VIZAG" | "BOBBILI">("VIZAG")
+  const [businessCode, setBusinessCode] = React.useState<"ATTACH" | "MANHAR">("MANHAR")
+  const [locationCode, setLocationCode] = React.useState<"MANHAR" | "VIZAG" | "BOBBILI">("MANHAR")
   const [designation, setDesignation] = React.useState("")
   const [submitError, setSubmitError] = React.useState<string | null>(null)
   const [submitting, setSubmitting] = React.useState(false)
@@ -144,8 +144,8 @@ export function StaffManagementPanel() {
     setEmail("")
     setPassword("")
     setRole("manager")
-    setBusinessCode("ATTACH")
-    setLocationCode("VIZAG")
+    setBusinessCode("MANHAR")
+    setLocationCode("MANHAR")
     setDesignation("")
     setSubmitError(null)
   }
@@ -169,7 +169,13 @@ export function StaffManagementPanel() {
 
     setSubmitting(true)
     try {
-      const effectiveBusiness = role === "manager" ? "ATTACH" : businessCode
+      const effectiveBusiness = businessCode
+      const effectiveLocation =
+        effectiveBusiness === "MANHAR"
+          ? "MANHAR"
+          : locationCode === "BOBBILI"
+            ? "BOBBILI"
+            : "VIZAG"
       const res = await fetch("/api/admin/staff", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
@@ -184,7 +190,7 @@ export function StaffManagementPanel() {
           businessCode: effectiveBusiness,
           locationCode:
             role === "manager" || effectiveBusiness === "ATTACH"
-              ? locationCode
+              ? effectiveLocation
               : undefined,
           designation: designation.trim() || undefined,
         }),
@@ -202,7 +208,9 @@ export function StaffManagementPanel() {
 
       const roleLabel =
         role === "manager"
-          ? `ATTACH ${locationCode === "VIZAG" ? "Vizag" : "Bobbili"} Manager`
+          ? effectiveBusiness === "MANHAR"
+            ? "MANHAR Manager"
+            : `ATTACH ${effectiveLocation === "VIZAG" ? "Vizag" : "Bobbili"} Manager`
           : role === "admin"
             ? "Super Admin"
             : "Store Staff"
@@ -315,7 +323,8 @@ export function StaffManagementPanel() {
             </div>
             <p className="mt-0.5 text-xs text-[#5B6662]">
               Super Admin controls global MANHAR &amp; ATTACH access and assigns
-              Location Managers strictly to ATTACH Vizag or ATTACH Bobbili.
+              Managers to MANHAR, ATTACH Visakhapatnam (Vizag), or ATTACH
+              Bobbili.
             </p>
           </div>
 
@@ -357,26 +366,26 @@ export function StaffManagementPanel() {
         {loading ? (
           <div className="flex items-center justify-center py-8 text-xs text-[#5B6662]">
             <Loader2 className="mr-2 size-4 animate-spin text-[#063D2E]" />
-            <span>Loading manager and admin accounts…</span>
+            <span>Loading...</span>
           </div>
         ) : (
           <div className="space-y-5">
-            {/* ATTACH Location Managers */}
+            {/* Business & Location Managers */}
             <div className="space-y-2.5">
               <div className="flex items-center justify-between">
                 <p className="text-[11px] font-semibold tracking-wider text-[#5B6662] uppercase">
-                  ATTACH Location Managers ({managers.length})
+                  Managers ({managers.length})
                 </p>
                 <span className="text-[11px] text-[#7A847F]">
-                  Multiple managers supported per location
+                  Supports MANHAR, ATTACH Vizag &amp; ATTACH Bobbili
                 </span>
               </div>
 
               {managers.length === 0 ? (
                 <div className="rounded-xl border border-dashed border-[#E5DFCF] bg-[#FDFBF7] px-4 py-6 text-center text-xs text-[#5B6662]">
-                  No ATTACH Location Managers created yet. Click{" "}
-                  <strong>Create Manager</strong> to assign a Vizag or Bobbili
-                  Manager.
+                  No Managers created yet. Click{" "}
+                  <strong>Create Manager</strong> to assign a MANHAR, ATTACH
+                  Vizag, or ATTACH Bobbili Manager.
                 </div>
               ) : (
                 <div className="divide-y divide-[#EFEADE] rounded-xl border border-[#E5DFCF] bg-white">
@@ -390,10 +399,14 @@ export function StaffManagementPanel() {
                           <span className="font-semibold text-sm text-[#1C2321]">
                             {m.fullName}
                           </span>
-                          <StatusBadge tone="gold">
+                          <StatusBadge
+                            tone={m.businessCode === "MANHAR" ? "forest" : "gold"}
+                          >
                             <MapPin className="size-3" />
                             <span>
-                              ATTACH · {m.locationShortName ?? "Unassigned"}
+                              {m.businessCode === "MANHAR"
+                                ? "MANHAR"
+                                : `ATTACH · ${m.locationShortName ?? "Unassigned"}`}
                             </span>
                           </StatusBadge>
                           <StatusBadge tone={m.isActive ? "success" : "neutral"}>
@@ -551,8 +564,8 @@ export function StaffManagementPanel() {
       <VastraModal
         open={modalOpen}
         onOpenChange={setModalOpen}
-        title="Create Location Manager Account"
-        description="Provision a server-verified Manager assigned to a specific ATTACH location (Vizag or Bobbili)."
+        title="Create Manager Account"
+        description="Provision a server-verified Manager assigned to MANHAR or an ATTACH location (Visakhapatnam or Bobbili)."
       >
         <form onSubmit={(e) => void handleCreateAccount(e)} className="space-y-4">
           {submitError && (
@@ -568,7 +581,7 @@ export function StaffManagementPanel() {
             <div className="grid grid-cols-3 gap-2">
               {(
                 [
-                  { code: "manager", label: "Location Manager" },
+                  { code: "manager", label: "Manager" },
                   { code: "staff", label: "Store Staff" },
                   { code: "admin", label: "Super Admin" },
                 ] as const
@@ -576,10 +589,7 @@ export function StaffManagementPanel() {
                 <button
                   key={opt.code}
                   type="button"
-                  onClick={() => {
-                    setRole(opt.code)
-                    if (opt.code === "manager") setBusinessCode("ATTACH")
-                  }}
+                  onClick={() => setRole(opt.code)}
                   className={
                     role === opt.code
                       ? "cursor-pointer rounded-xl border-2 border-[#063D2E] bg-[#063D2E] px-2.5 py-2 text-xs font-semibold text-white"
@@ -599,27 +609,38 @@ export function StaffManagementPanel() {
                 Business
               </label>
               <select
-                value={role === "manager" ? "ATTACH" : businessCode}
-                disabled={role === "manager"}
-                onChange={(e) =>
-                  setBusinessCode(
+                data-testid="manager-business-select"
+                value={businessCode}
+                onChange={(e) => {
+                  const nextBiz =
                     e.target.value === "MANHAR" ? "MANHAR" : "ATTACH"
-                  )
-                }
-                className="h-10 w-full rounded-xl border border-[#E5DFCF] bg-white px-3 text-sm text-[#1C2321] disabled:bg-[#F7F8FA]"
+                  setBusinessCode(nextBiz)
+                  setLocationCode(nextBiz === "MANHAR" ? "MANHAR" : "VIZAG")
+                }}
+                className="h-10 w-full rounded-xl border border-[#E5DFCF] bg-white px-3 text-sm text-[#1C2321]"
               >
-                <option value="ATTACH">ATTACH</option>
                 <option value="MANHAR">MANHAR</option>
+                <option value="ATTACH">ATTACH</option>
               </select>
             </div>
 
-            {(role === "manager" || businessCode === "ATTACH") && (
-              <div className="space-y-1.5">
-                <label className="text-xs font-semibold text-[#1C2321]">
-                  Assigned Location
-                </label>
+            <div className="space-y-1.5">
+              <label className="text-xs font-semibold text-[#1C2321]">
+                Assigned Location
+              </label>
+              {businessCode === "MANHAR" ? (
                 <select
-                  value={locationCode}
+                  data-testid="manager-location-select"
+                  value="MANHAR"
+                  onChange={() => setLocationCode("MANHAR")}
+                  className="h-10 w-full rounded-xl border border-[#E5DFCF] bg-white px-3 text-sm text-[#1C2321]"
+                >
+                  <option value="MANHAR">MANHAR</option>
+                </select>
+              ) : (
+                <select
+                  data-testid="manager-location-select"
+                  value={locationCode === "BOBBILI" ? "BOBBILI" : "VIZAG"}
                   onChange={(e) =>
                     setLocationCode(
                       e.target.value === "BOBBILI" ? "BOBBILI" : "VIZAG"
@@ -627,11 +648,11 @@ export function StaffManagementPanel() {
                   }
                   className="h-10 w-full rounded-xl border border-[#E5DFCF] bg-white px-3 text-sm text-[#1C2321]"
                 >
-                  <option value="VIZAG">Vizag (Visakhapatnam)</option>
+                  <option value="VIZAG">Visakhapatnam (Vizag)</option>
                   <option value="BOBBILI">Bobbili</option>
                 </select>
-              </div>
-            )}
+              )}
+            </div>
           </div>
 
           <FormInput
@@ -673,7 +694,9 @@ export function StaffManagementPanel() {
               label="Designation (Optional)"
               placeholder={
                 role === "manager"
-                  ? `ATTACH ${locationCode === "VIZAG" ? "Vizag" : "Bobbili"} Manager`
+                  ? businessCode === "MANHAR"
+                    ? "MANHAR Manager"
+                    : `ATTACH ${locationCode === "VIZAG" ? "Vizag" : "Bobbili"} Manager`
                   : "Store Associate"
               }
               leftIcon={<Briefcase className="size-4" />}

@@ -493,8 +493,8 @@ export function AdminInstagramUpdatesView() {
       {/* Main Content List */}
       {isLoading ? (
         <LoadingState
-          title="Loading Instagram updates..."
-          description="Fetching published Reels, Posts, and drafts from Neon PostgreSQL."
+          title="Loading..."
+          description="Please wait..."
         />
       ) : errorMessage ? (
         <EmptyState

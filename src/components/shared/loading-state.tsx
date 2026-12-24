@@ -19,8 +19,8 @@ export function Spinner({
 }
 
 export function LoadingState({
-  title = "Loading MANHAR...",
-  description = "Preparing your workspace experience.",
+  title = "Loading...",
+  description = "Please wait...",
   className,
 }: {
   title?: string

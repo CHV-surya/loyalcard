@@ -33,7 +33,10 @@ const createStaffOrManagerSchema = z.object({
     .max(128, "Password is too long"),
   role: z.enum(["manager", "staff", "admin"]).default("manager"),
   businessCode: z.enum(["MANHAR", "ATTACH"]).optional(),
-  locationCode: z.enum(["VIZAG", "BOBBILI"]).optional().or(z.literal("")),
+  locationCode: z
+    .enum(["VIZAG", "BOBBILI", "MANHAR", "VZM"])
+    .optional()
+    .or(z.literal("")),
   designation: z.string().trim().min(2).max(120).optional().or(z.literal("")),
   phone: z
     .string()
@@ -141,10 +144,8 @@ export async function POST(request: Request) {
     const input = parsed.data
     const isManager = input.role === "manager"
 
-    // Resolve target business & assigned location
-    const targetBusinessCode = isManager
-      ? "ATTACH"
-      : (input.businessCode ?? guard.context.business.code)
+    // Resolve target business & assigned location for both MANHAR and ATTACH
+    const targetBusinessCode = input.businessCode ?? guard.context.business.code
     const targetBusinessId =
       targetBusinessCode === "ATTACH" ? ATTACH_BUSINESS_ID : MANHAR_BUSINESS_ID
 
@@ -152,10 +153,16 @@ export async function POST(request: Request) {
     let resolvedLocationShort: string | null = null
     let resolvedLocationCode: string | null = null
 
-    if (isManager) {
-      if (!input.locationCode) {
+    if (isManager && targetBusinessCode === "ATTACH") {
+      if (
+        !input.locationCode ||
+        (input.locationCode !== "VIZAG" && input.locationCode !== "BOBBILI")
+      ) {
         return NextResponse.json(
-          { error: "Please assign a location (Vizag or Bobbili) for the Manager." },
+          {
+            error:
+              "Please assign an ATTACH location (Visakhapatnam / Vizag or Bobbili) for the Manager.",
+          },
           { status: 400 }
         )
       }
@@ -172,7 +179,15 @@ export async function POST(request: Request) {
       resolvedLocationId = loc.id
       resolvedLocationShort = loc.shortName
       resolvedLocationCode = loc.code
-    } else if (input.locationCode && targetBusinessCode === "ATTACH") {
+    } else if (isManager && targetBusinessCode === "MANHAR") {
+      resolvedLocationId = null
+      resolvedLocationShort = "MANHAR"
+      resolvedLocationCode = "MANHAR"
+    } else if (
+      input.locationCode &&
+      targetBusinessCode === "ATTACH" &&
+      (input.locationCode === "VIZAG" || input.locationCode === "BOBBILI")
+    ) {
       const loc = await resolveLocationForBusiness(
         targetBusinessId,
         input.locationCode
@@ -203,7 +218,13 @@ export async function POST(request: Request) {
 
     const email = (
       input.email?.trim() ||
-      `${derivedSlug}@${targetBusinessCode === "ATTACH" ? "manager.attach.local" : "staff.manhar.local"}`
+      `${derivedSlug}@${
+        targetBusinessCode === "ATTACH"
+          ? "manager.attach.local"
+          : isManager
+            ? "manager.manhar.local"
+            : "staff.manhar.local"
+      }`
     ).toLowerCase()
 
     const loginUsername = cleanUsername || normalizedPhone || input.fullName.trim()
@@ -234,7 +255,9 @@ export async function POST(request: Request) {
     }
 
     const defaultDesignation = isManager
-      ? `ATTACH ${resolvedLocationShort ?? ""} Manager`.trim()
+      ? targetBusinessCode === "MANHAR"
+        ? "MANHAR Manager"
+        : `ATTACH ${resolvedLocationShort ?? ""} Manager`.trim()
       : input.role === "admin"
         ? "Super Administrator"
         : "Store Associate"

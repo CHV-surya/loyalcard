@@ -217,13 +217,21 @@ export async function GET(request: Request) {
     })
 
     if (search) {
-      customers = customers.filter(
-        (c) =>
+      customers = customers.filter((c) => {
+        const homeLocationText =
+          c.locationCode?.toUpperCase() === "VIZAG"
+            ? "visakhapatnam vizag"
+            : c.locationCode?.toUpperCase() === "BOBBILI"
+              ? "bobbili"
+              : "manhar"
+        return (
           c.fullName.toLowerCase().includes(search) ||
           c.customerId.toLowerCase().includes(search) ||
           c.phone.toLowerCase().includes(search) ||
-          c.email.toLowerCase().includes(search)
-      )
+          c.email.toLowerCase().includes(search) ||
+          homeLocationText.includes(search)
+        )
+      })
     }
 
     if (statusFilter && statusFilter !== "all") {

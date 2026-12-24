@@ -30,6 +30,7 @@ import { EmptyState } from "@/components/shared/empty-state"
 import {
   formatBirthday,
   formatIsoDate,
+  getCustomerHomeLocationLabel,
   getCustomerInitials,
 } from "@/lib/customer-utils"
 import { ROUTES } from "@/constants/routes"
@@ -172,7 +173,7 @@ export function CustomerTable({
         }
         description={
           totalUnfilteredCount === 0
-            ? "Add your first MANHAR Atelier Circle member to begin tracking visits and loyalty progress."
+            ? "Add your first customer to begin tracking visits and loyalty progress."
             : "Try adjusting your search query, status, registration date, or segment filter."
         }
         action={
@@ -194,7 +195,7 @@ export function CustomerTable({
     <div className="overflow-hidden rounded-2xl border border-[#E5DFCF] bg-white shadow-vastra-sm">
       {/* Desktop & Tablet Data Table */}
       <div className="hidden overflow-x-auto md:block">
-        <table className="w-full min-w-[1120px] text-left text-sm">
+        <table className="w-full min-w-[1220px] text-left text-sm">
           <thead>
             <tr className="border-b border-[#E5DFCF] bg-[#FDFBF7]">
               <th className="w-10 py-3.5 pl-4 pr-1 text-center">
@@ -220,6 +221,9 @@ export function CustomerTable({
               </th>
               <th className="px-3 py-3.5 text-[11px] font-semibold tracking-wider text-[#5B6662] uppercase">
                 Customer ID
+              </th>
+              <th className="px-3 py-3.5 text-[11px] font-semibold tracking-wider text-[#5B6662] uppercase">
+                Location
               </th>
               <th className="px-3 py-3.5 text-[11px] font-semibold tracking-wider text-[#5B6662] uppercase">
                 Contact
@@ -331,6 +335,28 @@ export function CustomerTable({
                     <span className="rounded-lg border border-[#E5DFCF] bg-[#F8F5EC] px-2 py-1 font-mono text-xs font-semibold text-[#063D2E]">
                       {customer.customerId}
                     </span>
+                  </td>
+
+                  <td className="px-3 py-3.5 whitespace-nowrap" data-testid={`customer-location-${customer.id}`}>
+                    {(() => {
+                      const homeLoc = getCustomerHomeLocationLabel(customer)
+                      const toneClass =
+                        homeLoc === "MANHAR"
+                          ? "border-[#063D2E]/25 bg-[#E7F3EE] text-[#063D2E]"
+                          : homeLoc === "Visakhapatnam"
+                            ? "border-[#142B4A]/25 bg-[#EEF2F7] text-[#142B4A]"
+                            : "border-[#D6B15E]/55 bg-[#FBF4E4] text-[#0D1F36]"
+                      return (
+                        <span
+                          className={cn(
+                            "inline-flex items-center rounded-full border px-2.5 py-0.5 text-[11px] font-semibold",
+                            toneClass
+                          )}
+                        >
+                          {homeLoc}
+                        </span>
+                      )
+                    })()}
                   </td>
 
                   <td className="px-3 py-3.5">
@@ -515,6 +541,12 @@ export function CustomerTable({
               </div>
 
               <div className="grid grid-cols-2 gap-2 rounded-xl bg-[#FDFBF7] p-3 text-xs">
+                <div>
+                  <p className="text-[10px] text-[#7A847F] uppercase">Location</p>
+                  <p className="mt-0.5 font-semibold text-[#1C2321]">
+                    {getCustomerHomeLocationLabel(customer)}
+                  </p>
+                </div>
                 <div>
                   <p className="text-[10px] text-[#7A847F] uppercase">Phone</p>
                   <p className="mt-0.5 font-medium text-[#1C2321]">

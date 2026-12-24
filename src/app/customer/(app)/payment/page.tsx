@@ -413,7 +413,7 @@ export default function CustomerPaymentPage() {
     return (
       <div className="flex min-h-[260px] items-center justify-center text-xs text-[#5B6662]">
         <Loader2 className="mr-2 size-4 animate-spin text-[#063D2E]" />
-        <span>Loading {business.displayName} payment options…</span>
+        <span>Loading...</span>
       </div>
     )
   }

@@ -1,4 +1,46 @@
+import {
+  ATTACH_BOBBILI_LOCATION_ID,
+  ATTACH_BUSINESS_ID,
+  ATTACH_VIZAG_LOCATION_ID,
+} from "@/constants/businesses"
 import type { Customer, CustomerSegment } from "@/types/customer"
+
+/**
+ * Returns the customer's registered/home location display label for Admin tables:
+ * - MANHAR customer         -> "MANHAR"
+ * - ATTACH Vizag customer   -> "Visakhapatnam"
+ * - ATTACH Bobbili customer -> "Bobbili"
+ * Always derives from the customer's registered profile location, never from
+ * their latest purchase transaction location.
+ */
+export function getCustomerHomeLocationLabel(customer: {
+  businessId?: string
+  locationId?: string | null
+  locationCode?: string | null
+  locationName?: string | null
+  locationShortName?: string | null
+}): string {
+  const code = customer.locationCode?.trim().toUpperCase()
+  const shortLower = customer.locationShortName?.trim().toLowerCase()
+  if (
+    code === "VIZAG" ||
+    customer.locationId === ATTACH_VIZAG_LOCATION_ID ||
+    shortLower === "vizag"
+  ) {
+    return "Visakhapatnam"
+  }
+  if (
+    code === "BOBBILI" ||
+    customer.locationId === ATTACH_BOBBILI_LOCATION_ID ||
+    shortLower === "bobbili"
+  ) {
+    return "Bobbili"
+  }
+  if (customer.businessId === ATTACH_BUSINESS_ID) {
+    return customer.locationName || customer.locationShortName || "ATTACH"
+  }
+  return "MANHAR"
+}
 
 export const REFERENCE_TODAY_ISO = "2026-12-13"
 

@@ -3,14 +3,15 @@
 import * as React from "react"
 import Link from "next/link"
 import { useRouter } from "next/navigation"
-import { useForm } from "react-hook-form"
+import { useForm, useWatch } from "react-hook-form"
 import { zodResolver } from "@hookform/resolvers/zod"
-import { AlertCircle, Lock, Mail, Loader2 } from "lucide-react"
+import { AlertCircle, ChevronDown, Loader2, Lock, UserCheck } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { FormInput } from "@/components/shared/form-input"
 import { storeLoginSchema, type StoreLoginValues } from "@/lib/validations/auth"
 import { useStoreAuth } from "@/hooks/use-auth"
 import { ROUTES } from "@/constants/routes"
+import { STORE_LOGIN_ACCOUNT_OPTIONS } from "@/constants/store-login-accounts"
 import { vastraToast } from "@/lib/toast"
 
 function resolveSafeAdminNextPath(): string {
@@ -34,22 +35,28 @@ export function LoginForm() {
 
   const {
     register,
+    control,
     handleSubmit,
     formState: { errors },
   } = useForm<StoreLoginValues>({
     resolver: zodResolver(storeLoginSchema),
     defaultValues: {
-      email: "",
+      accountKey: "super_admin",
       password: "",
     },
   })
+
+  const selectedKey = useWatch({ control, name: "accountKey" })
+  const selectedOption = STORE_LOGIN_ACCOUNT_OPTIONS.find(
+    (opt) => opt.key === selectedKey
+  )
 
   const onSubmit = async (values: StoreLoginValues) => {
     setAuthError(null)
     setSubmitting(true)
     try {
       const user = await login({
-        email: values.email,
+        accountKey: values.accountKey,
         password: values.password,
       })
       const activeBizName = user.business?.name ?? "Store"
@@ -83,16 +90,49 @@ export function LoginForm() {
         </div>
       )}
 
-      <FormInput
-        label="Username or Work Email"
-        type="text"
-        placeholder="Enter username or work email"
-        autoComplete="username"
-        leftIcon={<Mail className="size-4" />}
-        error={errors.email?.message}
-        required
-        {...register("email")}
-      />
+      {/* Account Dropdown Selector */}
+      <div className="space-y-1.5">
+        <label
+          htmlFor="accountKey"
+          className="block text-xs font-semibold tracking-wide text-[#202833]"
+        >
+          Account <span className="text-destructive">*</span>
+        </label>
+        <div className="relative">
+          <span
+            className="pointer-events-none absolute top-1/2 left-3.5 -translate-y-1/2 text-[#687386]"
+            aria-hidden="true"
+          >
+            <UserCheck className="size-4" />
+          </span>
+          <select
+            id="accountKey"
+            data-testid="admin-login-account-select"
+            className="h-11 w-full cursor-pointer appearance-none rounded-xl border border-[#D8DEE6] bg-white pr-10 pl-10 text-sm font-medium text-[#202833] shadow-xs transition-colors focus:border-[#142B4A] focus:ring-2 focus:ring-[#142B4A]/15 focus:outline-none"
+            {...register("accountKey")}
+          >
+            {STORE_LOGIN_ACCOUNT_OPTIONS.map((option) => (
+              <option key={option.key} value={option.key}>
+                {option.label}
+              </option>
+            ))}
+          </select>
+          <span
+            className="pointer-events-none absolute top-1/2 right-3.5 -translate-y-1/2 text-[#687386]"
+            aria-hidden="true"
+          >
+            <ChevronDown className="size-4" />
+          </span>
+        </div>
+        {selectedOption && (
+          <p className="text-[11px] text-[#687386]">
+            {selectedOption.roleSummary}
+          </p>
+        )}
+        {errors.accountKey?.message && (
+          <p className="text-xs text-destructive">{errors.accountKey.message}</p>
+        )}
+      </div>
 
       <div className="space-y-1.5">
         <FormInput
@@ -124,7 +164,7 @@ export function LoginForm() {
         {submitting ? (
           <>
             <Loader2 className="size-4 animate-spin" />
-            <span>Verifying credentials...</span>
+            <span>Verifying...</span>
           </>
         ) : (
           <span>Sign In to Admin Portal</span>
@@ -132,8 +172,8 @@ export function LoginForm() {
       </Button>
 
       <p className="text-center text-[11px] text-[#687386]">
-        Authorized Admins can switch between MANHAR and ATTACH directly inside
-        the portal without logging in again.
+        Select your assigned Admin or Manager account and enter your password to
+        continue.
       </p>
     </form>
   )

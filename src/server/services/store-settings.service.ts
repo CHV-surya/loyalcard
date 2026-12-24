@@ -65,9 +65,16 @@ export function mapStoreSettingsRowToDto(
     )
   )
 
+  const rawTagline = row.tagline || DEFAULT_PUBLIC_STORE_INFO.tagline
+  const sanitizedTagline =
+    row.businessId === ATTACH_BUSINESS_ID
+      ? rawTagline.replace(/\s*loyalty\s*club\s*(admin)?/gi, "").trim() ||
+        "ATTACH"
+      : rawTagline
+
   return {
     storeName: row.storeName || DEFAULT_PUBLIC_STORE_INFO.storeName,
-    tagline: row.tagline || DEFAULT_PUBLIC_STORE_INFO.tagline,
+    tagline: sanitizedTagline,
     storeTitle: row.storeTitle || DEFAULT_PUBLIC_STORE_INFO.storeTitle,
     location: row.location || DEFAULT_PUBLIC_STORE_INFO.location,
     hours: row.hours || DEFAULT_PUBLIC_STORE_INFO.hours,
@@ -220,7 +227,7 @@ export const storeSettingsService = {
         ...(targetBusinessId === ATTACH_BUSINESS_ID
           ? {
               storeName: "ATTACH",
-              tagline: "ATTACH Loyalty Club",
+              tagline: "ATTACH",
               storeTitle: "ATTACH",
               location: "Vizag (Visakhapatnam) & Bobbili",
               supportEmail: "concierge@attachretail.in",

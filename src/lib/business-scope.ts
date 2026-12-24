@@ -68,13 +68,23 @@ export async function resolveBusinessById(
   }
 
   const code = normalizeBusinessCode(biz.code)
+  const sanitizedDisplayName =
+    code === "ATTACH"
+      ? biz.displayName.replace(/\s*loyalty\s*club\s*(admin)?/gi, "").trim() ||
+        "ATTACH"
+      : biz.displayName
+  const sanitizedSubtitle =
+    code === "ATTACH" && /loyalty\s*club/i.test(biz.subtitle ?? "")
+      ? ""
+      : biz.subtitle
+
   const resolved: ResolvedBusinessContext = {
     business: {
       id: biz.id,
       code,
       name: biz.name,
-      displayName: biz.displayName,
-      subtitle: biz.subtitle,
+      displayName: sanitizedDisplayName,
+      subtitle: sanitizedSubtitle,
       storeKey: getStoreKeyForBusiness(code),
     },
     locations: locs.map((l) => ({

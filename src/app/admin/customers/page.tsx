@@ -11,7 +11,7 @@ export default function AdminCustomersPage() {
     <React.Suspense
       fallback={
         <div className="py-12 text-center text-xs text-muted-foreground">
-          Loading Customer Management…
+          Loading...
         </div>
       }
     >

@@ -233,7 +233,7 @@ export default function VastraPortalPage() {
                         fgColor="#000000"
                         level="M"
                         includeMargin
-                        title="ATTACH Loyalty Club Customer App QR Code"
+                        title="ATTACH Customer App QR Code"
                       />
                     ) : (
                       <div
@@ -244,7 +244,7 @@ export default function VastraPortalPage() {
                   </div>
 
                   <h3 className="mt-3.5 font-serif text-base font-semibold text-[#202833]">
-                    ATTACH Loyalty Club
+                    ATTACH
                   </h3>
                   <p className="mt-1 text-xs leading-relaxed text-[#687386]">
                     Scan to access ATTACH Customer App.
@@ -319,7 +319,7 @@ export default function VastraPortalPage() {
         <div className="mx-auto flex max-w-6xl flex-col items-center justify-between gap-2 px-4 text-xs text-[#687386] sm:flex-row sm:px-6 lg:px-8">
           <span className="inline-flex items-center gap-1.5">
             <ShieldCheck className="size-3.5 text-[#142B4A]" />
-            <span>MANHAR Shopping Mall &amp; ATTACH Loyalty Club</span>
+            <span>MANHAR Shopping Mall &amp; ATTACH</span>
           </span>
           <span>Multi-Business Digital Loyalty Platform © 2026</span>
         </div>

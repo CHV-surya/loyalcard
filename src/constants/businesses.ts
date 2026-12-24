@@ -64,7 +64,7 @@ export const BUSINESS_PRESETS: Record<BusinessCode, BusinessIdentity> = {
     code: "ATTACH",
     name: "ATTACH",
     displayName: "ATTACH",
-    subtitle: "Loyalty Club",
+    subtitle: "",
     storeKey: "attach_flagship",
   },
 }

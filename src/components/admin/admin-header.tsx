@@ -169,12 +169,14 @@ export function AdminHeader({ onOpenMobileMenu }: AdminHeaderProps) {
               )}
             >
               {user.role === "manager" && assignedLocation
-                ? `ATTACH · ${assignedLocation.shortName} Manager`
-                : activeScope === "OVERALL"
-                  ? "Super Admin · Overall"
-                  : activeSelectedLocation
-                    ? `ATTACH · ${activeSelectedLocation.shortName}`
-                    : `${business.name} Flagship`}
+                ? `${business.name} · ${assignedLocation.shortName} Manager`
+                : user.role === "manager"
+                  ? `${business.name} Manager`
+                  : activeScope === "OVERALL"
+                    ? "Super Admin · Overall"
+                    : activeSelectedLocation
+                      ? `ATTACH · ${activeSelectedLocation.shortName}`
+                      : `${business.name} Flagship`}
             </span>
           </div>
         </div>

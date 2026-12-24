@@ -92,7 +92,7 @@ export function CustomerProfileView({ customerId }: CustomerProfileViewProps) {
   if (isLoading && !customer) {
     return (
       <div className="flex min-h-[260px] items-center justify-center text-xs text-[#5B6662]">
-        Loading patron profile from Neon PostgreSQL…
+        Loading...
       </div>
     )
   }

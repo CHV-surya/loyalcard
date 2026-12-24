@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server"
-import { eq, or, sql } from "drizzle-orm"
+import { and, eq, isNull, or, sql } from "drizzle-orm"
 import { z } from "zod"
 import { auth } from "@/lib/auth"
 import { getDb } from "@/db"
@@ -7,8 +7,11 @@ import { staffProfiles, users } from "@/db/schema"
 import {
   ATTACH_BOBBILI_LOCATION_ID,
   ATTACH_BUSINESS_ID,
+  ATTACH_VIZAG_LOCATION_ID,
+  MANHAR_BUSINESS_ID,
   type AdminWorkspaceScope,
 } from "@/constants/businesses"
+import type { StoreLoginAccountKey } from "@/constants/store-login-accounts"
 import {
   ADMIN_BUSINESS_COOKIE_NAME,
   getAdminBusinessCookieOptions,
@@ -22,13 +25,113 @@ import {
 } from "@/lib/server-auth-helpers"
 import { checkApiRateLimit, getClientIp } from "@/lib/api-rate-limit"
 
-const storeLoginBodySchema = z.object({
-  email: z
-    .string()
-    .trim()
-    .min(1, "Please enter your username, mobile number, or work email"),
-  password: z.string().min(1, "Password is required"),
-})
+const storeLoginBodySchema = z
+  .object({
+    accountKey: z
+      .enum([
+        "super_admin",
+        "attach_vizag_manager",
+        "attach_bobbili_manager",
+        "manhar_manager",
+      ])
+      .optional(),
+    email: z.string().trim().optional(),
+    password: z.string().min(1, "Password is required"),
+  })
+  .refine(
+    (data) => Boolean(data.accountKey) || Boolean(data.email && data.email.length > 0),
+    { message: "Please select an account or enter your username." }
+  )
+
+async function resolveStoreUserByAccountKey(
+  db: ReturnType<typeof getDb>,
+  accountKey: StoreLoginAccountKey,
+  password: string
+) {
+  const rows = await db
+    .select({
+      user: {
+        id: users.id,
+        businessId: users.businessId,
+        email: users.email,
+        name: users.name,
+        fullName: users.fullName,
+        role: users.role,
+        avatarInitials: users.avatarInitials,
+        isActive: users.isActive,
+        deletedAt: users.deletedAt,
+      },
+      staffBusinessId: staffProfiles.businessId,
+      staffLocationId: staffProfiles.locationId,
+      staffIsActive: staffProfiles.isActive,
+    })
+    .from(users)
+    .leftJoin(staffProfiles, eq(staffProfiles.userId, users.id))
+    .where(
+      and(
+        isNull(users.deletedAt),
+        accountKey === "super_admin"
+          ? eq(users.role, "admin")
+          : eq(users.role, "manager")
+      )
+    )
+
+  const matching = rows.filter((row) => {
+    const bizId = row.staffBusinessId || row.user.businessId
+    if (accountKey === "super_admin") {
+      return row.user.role === "admin"
+    }
+    if (accountKey === "attach_vizag_manager") {
+      return (
+        bizId === ATTACH_BUSINESS_ID &&
+        row.staffLocationId === ATTACH_VIZAG_LOCATION_ID
+      )
+    }
+    if (accountKey === "attach_bobbili_manager") {
+      return (
+        bizId === ATTACH_BUSINESS_ID &&
+        row.staffLocationId === ATTACH_BOBBILI_LOCATION_ID
+      )
+    }
+    // manhar_manager
+    return bizId === MANHAR_BUSINESS_ID
+  })
+
+  if (matching.length === 0) {
+    return { status: "unconfigured" as const, user: null }
+  }
+
+  const activeCandidates = matching.filter(
+    (row) => row.user.isActive && (row.staffIsActive === null || row.staffIsActive)
+  )
+
+  if (activeCandidates.length === 0) {
+    return { status: "deactivated" as const, user: null }
+  }
+
+  // Prioritize primary MANHAR Super Admin for super_admin slot
+  activeCandidates.sort((a, b) => {
+    if (accountKey === "super_admin") {
+      const aPrimary = a.user.businessId === MANHAR_BUSINESS_ID ? 0 : 1
+      const bPrimary = b.user.businessId === MANHAR_BUSINESS_ID ? 0 : 1
+      if (aPrimary !== bPrimary) return aPrimary - bPrimary
+    }
+    return 0
+  })
+
+  if (activeCandidates.length === 1) {
+    return { status: "found" as const, user: activeCandidates[0].user }
+  }
+
+  for (const candidate of activeCandidates) {
+    const matches = await verifyUserCredentialPassword(candidate.user.id, password)
+    if (matches) {
+      return { status: "found" as const, user: candidate.user }
+    }
+  }
+
+  return { status: "found" as const, user: activeCandidates[0].user }
+}
 
 export async function POST(request: Request) {
   const rate = await checkApiRateLimit({
@@ -52,41 +155,84 @@ export async function POST(request: Request) {
       )
     }
 
-    const identifier = parsed.data.email.trim().toLowerCase()
-    const maybeDigits = parsed.data.email.replace(/\D/g, "")
-    const normalizedMobile =
-      maybeDigits.length >= 10 ? normalizePhone(maybeDigits) : null
     const password = parsed.data.password
-
     const db = getDb()
-    const [dbUser] = await db
-      .select({
-        id: users.id,
-        businessId: users.businessId,
-        email: users.email,
-        name: users.name,
-        fullName: users.fullName,
-        role: users.role,
-        avatarInitials: users.avatarInitials,
-        isActive: users.isActive,
-        deletedAt: users.deletedAt,
-      })
-      .from(users)
-      .where(
-        normalizedMobile
-          ? or(
-              eq(users.email, identifier),
-              sql`lower(${users.name}) = ${identifier}`,
-              sql`lower(${users.fullName}) = ${identifier}`,
-              eq(users.phoneNormalized, normalizedMobile)
-            )
-          : or(
-              eq(users.email, identifier),
-              sql`lower(${users.name}) = ${identifier}`,
-              sql`lower(${users.fullName}) = ${identifier}`
-            )
+
+    let dbUser: {
+      id: string
+      businessId: string
+      email: string
+      name: string
+      fullName: string | null
+      role: string
+      avatarInitials: string | null
+      isActive: boolean
+      deletedAt: Date | null
+    } | null = null
+
+    if (parsed.data.accountKey) {
+      const resolved = await resolveStoreUserByAccountKey(
+        db,
+        parsed.data.accountKey,
+        password
       )
-      .limit(1)
+      if (resolved.status === "unconfigured") {
+        return NextResponse.json(
+          {
+            error:
+              "This manager account is not configured yet. Please contact your Super Administrator.",
+          },
+          { status: 401 }
+        )
+      }
+      if (resolved.status === "deactivated") {
+        return NextResponse.json(
+          {
+            error:
+              "This account has been deactivated. Contact your Super Administrator.",
+          },
+          { status: 403 }
+        )
+      }
+      dbUser = resolved.user
+    } else {
+      const rawIdentifier = parsed.data.email?.trim() ?? ""
+      const identifier = rawIdentifier.toLowerCase()
+      const maybeDigits = rawIdentifier.replace(/\D/g, "")
+      const normalizedMobile =
+        maybeDigits.length >= 10 ? normalizePhone(maybeDigits) : null
+
+      const [found] = await db
+        .select({
+          id: users.id,
+          businessId: users.businessId,
+          email: users.email,
+          name: users.name,
+          fullName: users.fullName,
+          role: users.role,
+          avatarInitials: users.avatarInitials,
+          isActive: users.isActive,
+          deletedAt: users.deletedAt,
+        })
+        .from(users)
+        .where(
+          normalizedMobile
+            ? or(
+                eq(users.email, identifier),
+                sql`lower(${users.name}) = ${identifier}`,
+                sql`lower(${users.fullName}) = ${identifier}`,
+                eq(users.phoneNormalized, normalizedMobile)
+              )
+            : or(
+                eq(users.email, identifier),
+                sql`lower(${users.name}) = ${identifier}`,
+                sql`lower(${users.fullName}) = ${identifier}`
+              )
+        )
+        .limit(1)
+
+      dbUser = found ?? null
+    }
 
     if (!dbUser || dbUser.deletedAt) {
       return NextResponse.json(
