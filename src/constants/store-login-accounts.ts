@@ -18,22 +18,22 @@ export interface StoreLoginAccountOption {
 export const STORE_LOGIN_ACCOUNT_OPTIONS: readonly StoreLoginAccountOption[] = [
   {
     key: "super_admin",
-    label: "Admin Visakh",
+    label: "Admin",
     roleSummary: "Super Admin · MANHAR & ATTACH",
   },
   {
     key: "attach_vizag_manager",
-    label: "ATTACH Vizag Manager",
-    roleSummary: "Location Manager · ATTACH Visakhapatnam",
+    label: "Vizag Manager",
+    roleSummary: "Manager · ATTACH Visakhapatnam",
   },
   {
     key: "attach_bobbili_manager",
-    label: "ATTACH Bobbili Manager",
-    roleSummary: "Location Manager · ATTACH Bobbili",
+    label: "Bobbili Manager",
+    roleSummary: "Manager · ATTACH Bobbili",
   },
   {
     key: "manhar_manager",
-    label: "MANHAR Manager",
-    roleSummary: "Store Manager · MANHAR Shopping Mall",
+    label: "Manhar Manager",
+    roleSummary: "Manager · MANHAR Shopping Mall",
   },
 ] as const

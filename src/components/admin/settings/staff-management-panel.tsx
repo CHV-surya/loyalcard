@@ -137,15 +137,15 @@ export function StaffManagementPanel() {
     }
   }, [loadStaffRecords])
 
-  const resetCreateForm = () => {
+  const resetCreateForm = (defaultBiz: "MANHAR" | "ATTACH" = "MANHAR") => {
     setFullName("")
     setUsername("")
     setPhone("")
     setEmail("")
     setPassword("")
     setRole("manager")
-    setBusinessCode("MANHAR")
-    setLocationCode("MANHAR")
+    setBusinessCode(defaultBiz)
+    setLocationCode(defaultBiz === "MANHAR" ? "MANHAR" : "VIZAG")
     setDesignation("")
     setSubmitError(null)
   }
@@ -308,7 +308,86 @@ export function StaffManagementPanel() {
   }
 
   const managers = staff.filter((s) => s.role === "manager")
+  const manharManagers = managers.filter((m) => m.businessCode === "MANHAR")
+  const attachManagers = managers.filter((m) => m.businessCode === "ATTACH")
   const otherAccounts = staff.filter((s) => s.role !== "manager")
+
+  const renderManagerRow = (m: StaffListItem) => (
+    <div
+      key={m.id}
+      className="flex flex-col gap-3 p-4 sm:flex-row sm:items-center sm:justify-between"
+    >
+      <div className="min-w-0 space-y-1">
+        <div className="flex flex-wrap items-center gap-2">
+          <span className="font-semibold text-sm text-[#1C2321]">
+            {m.fullName}
+          </span>
+          <StatusBadge tone={m.businessCode === "MANHAR" ? "forest" : "gold"}>
+            <MapPin className="size-3" />
+            <span>
+              {m.businessCode === "MANHAR"
+                ? "MANHAR"
+                : `ATTACH · ${m.locationShortName ?? "Unassigned"}`}
+            </span>
+          </StatusBadge>
+          <StatusBadge tone={m.isActive ? "success" : "neutral"}>
+            {m.isActive ? "Active" : "Deactivated"}
+          </StatusBadge>
+        </div>
+
+        <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-[#5B6662]">
+          <span>
+            Login: <strong>{m.username}</strong>
+          </span>
+          {m.phone && <span>Phone: {m.phone}</span>}
+          {!m.email.endsWith(".local") && <span>Email: {m.email}</span>}
+        </div>
+
+        <p className="text-[11px] text-[#7A847F]">
+          Role: {m.businessCode === "MANHAR" ? "MANHAR Manager" : "Location Manager"}{" "}
+          · User ID: <span className="font-mono">{m.userId.slice(0, 8)}</span>
+          {m.createdByName ? ` · Created by ${m.createdByName}` : ""} · Created{" "}
+          {new Date(m.createdAt).toLocaleDateString("en-IN", {
+            day: "2-digit",
+            month: "short",
+            year: "numeric",
+          })}
+        </p>
+      </div>
+
+      <div className="flex shrink-0 flex-wrap items-center gap-2">
+        <Button
+          type="button"
+          variant="outline"
+          size="xs"
+          onClick={() => {
+            setResetTarget(m)
+            setResetPasswordInput("")
+          }}
+          className="rounded-lg"
+        >
+          <KeyRound className="size-3" />
+          <span>Reset Password</span>
+        </Button>
+        <Button
+          type="button"
+          variant={m.isActive ? "outline" : "default"}
+          size="xs"
+          disabled={togglingId === m.id}
+          onClick={() => void handleToggleActive(m)}
+          className="rounded-lg"
+        >
+          {togglingId === m.id ? (
+            <Loader2 className="size-3 animate-spin" />
+          ) : m.isActive ? (
+            "Deactivate"
+          ) : (
+            "Activate"
+          )}
+        </Button>
+      </div>
+    </div>
+  )
 
   return (
     <div id="managers" className="scroll-mt-24 space-y-5">
@@ -370,106 +449,89 @@ export function StaffManagementPanel() {
           </div>
         ) : (
           <div className="space-y-5">
-            {/* Business & Location Managers */}
+            {/* MANHAR Managers */}
             <div className="space-y-2.5">
-              <div className="flex items-center justify-between">
+              <div className="flex items-center justify-between gap-2">
                 <p className="text-[11px] font-semibold tracking-wider text-[#5B6662] uppercase">
-                  Managers ({managers.length})
+                  MANHAR Managers ({manharManagers.length})
                 </p>
-                <span className="text-[11px] text-[#7A847F]">
-                  Supports MANHAR, ATTACH Vizag &amp; ATTACH Bobbili
-                </span>
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="xs"
+                  onClick={() => {
+                    resetCreateForm("MANHAR")
+                    setModalOpen(true)
+                  }}
+                  className="rounded-lg"
+                >
+                  <Plus className="size-3" />
+                  <span>Add MANHAR Manager</span>
+                </Button>
               </div>
 
-              {managers.length === 0 ? (
-                <div className="rounded-xl border border-dashed border-[#E5DFCF] bg-[#FDFBF7] px-4 py-6 text-center text-xs text-[#5B6662]">
-                  No Managers created yet. Click{" "}
-                  <strong>Create Manager</strong> to assign a MANHAR, ATTACH
-                  Vizag, or ATTACH Bobbili Manager.
+              {manharManagers.length === 0 ? (
+                <div className="flex flex-col items-center justify-between gap-3 rounded-xl border border-dashed border-[#E5DFCF] bg-[#FDFBF7] px-4 py-5 text-center sm:flex-row sm:text-left">
+                  <div className="text-xs text-[#5B6662]">
+                    <p className="font-semibold text-[#1C2321]">
+                      No MANHAR Manager account configured yet
+                    </p>
+                    <p className="mt-0.5">
+                      Create a MANHAR Manager account here so it appears in this
+                      list and can sign in via the{" "}
+                      <strong>MANHAR Manager</strong> login option.
+                    </p>
+                  </div>
+                  <Button
+                    type="button"
+                    size="xs"
+                    onClick={() => {
+                      resetCreateForm("MANHAR")
+                      setModalOpen(true)
+                    }}
+                    className="shrink-0 rounded-lg"
+                  >
+                    <Plus className="size-3.5" />
+                    <span>Create MANHAR Manager</span>
+                  </Button>
                 </div>
               ) : (
                 <div className="divide-y divide-[#EFEADE] rounded-xl border border-[#E5DFCF] bg-white">
-                  {managers.map((m) => (
-                    <div
-                      key={m.id}
-                      className="flex flex-col gap-3 p-4 sm:flex-row sm:items-center sm:justify-between"
-                    >
-                      <div className="min-w-0 space-y-1">
-                        <div className="flex flex-wrap items-center gap-2">
-                          <span className="font-semibold text-sm text-[#1C2321]">
-                            {m.fullName}
-                          </span>
-                          <StatusBadge
-                            tone={m.businessCode === "MANHAR" ? "forest" : "gold"}
-                          >
-                            <MapPin className="size-3" />
-                            <span>
-                              {m.businessCode === "MANHAR"
-                                ? "MANHAR"
-                                : `ATTACH · ${m.locationShortName ?? "Unassigned"}`}
-                            </span>
-                          </StatusBadge>
-                          <StatusBadge tone={m.isActive ? "success" : "neutral"}>
-                            {m.isActive ? "Active" : "Deactivated"}
-                          </StatusBadge>
-                        </div>
+                  {manharManagers.map(renderManagerRow)}
+                </div>
+              )}
+            </div>
 
-                        <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-[#5B6662]">
-                          <span>Login: <strong>{m.username}</strong></span>
-                          {m.phone && <span>Phone: {m.phone}</span>}
-                          {!m.email.endsWith(".local") && (
-                            <span>Email: {m.email}</span>
-                          )}
-                        </div>
+            {/* ATTACH Location Managers */}
+            <div className="space-y-2.5">
+              <div className="flex items-center justify-between gap-2">
+                <p className="text-[11px] font-semibold tracking-wider text-[#5B6662] uppercase">
+                  ATTACH Location Managers ({attachManagers.length})
+                </p>
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="xs"
+                  onClick={() => {
+                    resetCreateForm("ATTACH")
+                    setModalOpen(true)
+                  }}
+                  className="rounded-lg"
+                >
+                  <Plus className="size-3" />
+                  <span>Add ATTACH Manager</span>
+                </Button>
+              </div>
 
-                        <p className="text-[11px] text-[#7A847F]">
-                          Role: Location Manager · User ID:{" "}
-                          <span className="font-mono">{m.userId.slice(0, 8)}</span>
-                          {m.createdByName
-                            ? ` · Created by ${m.createdByName}`
-                            : ""}{" "}
-                          · Created{" "}
-                          {new Date(m.createdAt).toLocaleDateString("en-IN", {
-                            day: "2-digit",
-                            month: "short",
-                            year: "numeric",
-                          })}
-                        </p>
-                      </div>
-
-                      <div className="flex shrink-0 flex-wrap items-center gap-2">
-                        <Button
-                          type="button"
-                          variant="outline"
-                          size="xs"
-                          onClick={() => {
-                            setResetTarget(m)
-                            setResetPasswordInput("")
-                          }}
-                          className="rounded-lg"
-                        >
-                          <KeyRound className="size-3" />
-                          <span>Reset Password</span>
-                        </Button>
-                        <Button
-                          type="button"
-                          variant={m.isActive ? "outline" : "default"}
-                          size="xs"
-                          disabled={togglingId === m.id}
-                          onClick={() => void handleToggleActive(m)}
-                          className="rounded-lg"
-                        >
-                          {togglingId === m.id ? (
-                            <Loader2 className="size-3 animate-spin" />
-                          ) : m.isActive ? (
-                            "Deactivate"
-                          ) : (
-                            "Activate"
-                          )}
-                        </Button>
-                      </div>
-                    </div>
-                  ))}
+              {attachManagers.length === 0 ? (
+                <div className="rounded-xl border border-dashed border-[#E5DFCF] bg-[#FDFBF7] px-4 py-6 text-center text-xs text-[#5B6662]">
+                  No ATTACH Location Managers created yet. Click{" "}
+                  <strong>Add ATTACH Manager</strong> to assign a Visakhapatnam
+                  (Vizag) or Bobbili Manager.
+                </div>
+              ) : (
+                <div className="divide-y divide-[#EFEADE] rounded-xl border border-[#E5DFCF] bg-white">
+                  {attachManagers.map(renderManagerRow)}
                 </div>
               )}
             </div>
