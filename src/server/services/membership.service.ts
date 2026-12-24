@@ -69,83 +69,130 @@ function buildTierRewardTerms(config: MembershipTierConfig): string[] {
   ]
 }
 
+const TIER_CACHE_TTL_MS = 60_000
+const tierConfigCache = new Map<
+  string,
+  { map: Map<MembershipTierCode, MembershipTierConfig>; expiresAt: number }
+>()
+const rewardDefsSeededBizIds = new Set<string>()
+
+export function invalidateMembershipTierCache(businessId?: string) {
+  if (businessId) {
+    tierConfigCache.delete(businessId)
+  } else {
+    tierConfigCache.clear()
+  }
+}
+
 export async function ensureMembershipTierDefaults(
   dbOrTx?: DbOrTx,
   businessId: string = MANHAR_BUSINESS_ID
 ): Promise<Map<MembershipTierCode, MembershipTierConfig>> {
-  const db = dbOrTx ?? getDb()
   const targetBizId = businessId || MANHAR_BUSINESS_ID
 
-  // 1. Seed default tier configs if missing
-  for (const tierCode of MEMBERSHIP_TIER_ORDER) {
-    const def = DEFAULT_MEMBERSHIP_TIER_CONFIGS[tierCode]
+  // Fast path: return cached tier map when outside a transaction and within TTL
+  if (!dbOrTx) {
+    const cached = tierConfigCache.get(targetBizId)
+    if (cached && cached.expiresAt > Date.now()) {
+      return new Map(cached.map)
+    }
+  }
+
+  const db = dbOrTx ?? getDb()
+
+  // 1. Read existing tier configs first (single SELECT instead of 3 blind INSERTs)
+  let rows = await db
+    .select()
+    .from(membershipTierConfigs)
+    .where(eq(membershipTierConfigs.businessId, targetBizId))
+
+  if (rows.length < MEMBERSHIP_TIER_ORDER.length) {
     await db
       .insert(membershipTierConfigs)
-      .values({
-        businessId: targetBizId,
-        tierCode: def.tierCode,
-        displayName: def.displayName,
-        membershipFeeInr: def.membershipFeeInr.toFixed(2),
-        minQualifyingPurchaseInr: def.minQualifyingPurchaseInr.toFixed(2),
-        minNinthPurchaseInr: def.minNinthPurchaseInr.toFixed(2),
-        badgesRequired: def.badgesRequired,
-        rewardType: def.rewardType,
-        rewardPercent:
-          def.rewardPercent !== null ? def.rewardPercent.toFixed(2) : null,
-        rewardMaxValueInr:
-          def.rewardMaxValueInr !== null
-            ? def.rewardMaxValueInr.toFixed(2)
-            : null,
-        rewardTitle: def.rewardTitle,
-        rewardValidityDays: def.rewardValidityDays,
-      })
+      .values(
+        MEMBERSHIP_TIER_ORDER.map((tierCode) => {
+          const def = DEFAULT_MEMBERSHIP_TIER_CONFIGS[tierCode]
+          return {
+            businessId: targetBizId,
+            tierCode: def.tierCode,
+            displayName: def.displayName,
+            membershipFeeInr: def.membershipFeeInr.toFixed(2),
+            minQualifyingPurchaseInr: def.minQualifyingPurchaseInr.toFixed(2),
+            minNinthPurchaseInr: def.minNinthPurchaseInr.toFixed(2),
+            badgesRequired: def.badgesRequired,
+            rewardType: def.rewardType,
+            rewardPercent:
+              def.rewardPercent !== null ? def.rewardPercent.toFixed(2) : null,
+            rewardMaxValueInr:
+              def.rewardMaxValueInr !== null
+                ? def.rewardMaxValueInr.toFixed(2)
+                : null,
+            rewardTitle: def.rewardTitle,
+            rewardValidityDays: def.rewardValidityDays,
+          }
+        })
+      )
       .onConflictDoNothing({
         target: [
           membershipTierConfigs.businessId,
           membershipTierConfigs.tierCode,
         ],
       })
+
+    rows = await db
+      .select()
+      .from(membershipTierConfigs)
+      .where(eq(membershipTierConfigs.businessId, targetBizId))
   }
 
-  const rows = await db
-    .select()
-    .from(membershipTierConfigs)
-    .where(eq(membershipTierConfigs.businessId, targetBizId))
   const map = new Map<MembershipTierCode, MembershipTierConfig>()
   for (const r of rows) {
     map.set(r.tierCode, mapTierConfigRow(r))
   }
 
-  // 2. Ensure the 3 canonical tier completion reward definitions exist
-  for (const tierCode of MEMBERSHIP_TIER_ORDER) {
-    const cfg = map.get(tierCode) ?? DEFAULT_MEMBERSHIP_TIER_CONFIGS[tierCode]
-    const slug = getTierRewardSlug(tierCode)
+  // 2. Seed canonical tier completion reward definitions once per business per process
+  if (!rewardDefsSeededBizIds.has(targetBizId)) {
     await db
       .insert(rewardDefinitions)
-      .values({
-        businessId: targetBizId,
-        slug,
-        name: `${cfg.displayName} Membership · ${cfg.rewardTitle}`,
-        subtitle: `Complete ${cfg.badgesRequired} ${cfg.displayName} badges`,
-        description: formatTierRewardDescription(cfg),
-        category: "atelier_voucher",
-        requiredStamps: cfg.badgesRequired,
-        validityDays: cfg.rewardValidityDays,
-        availability: "always",
-        resetsLoyaltyCycle: true,
-        membershipTierCode: tierCode,
-        status: "active",
-        imagePreset:
-          tierCode === "platinum"
-            ? "handloom-preview"
-            : tierCode === "gold"
-              ? "gift-credit"
-              : "linen-shirt",
-        terms: buildTierRewardTerms(cfg),
-      })
+      .values(
+        MEMBERSHIP_TIER_ORDER.map((tierCode) => {
+          const cfg =
+            map.get(tierCode) ?? DEFAULT_MEMBERSHIP_TIER_CONFIGS[tierCode]
+          return {
+            businessId: targetBizId,
+            slug: getTierRewardSlug(tierCode),
+            name: `${cfg.displayName} Membership · ${cfg.rewardTitle}`,
+            subtitle: `Complete ${cfg.badgesRequired} ${cfg.displayName} badges`,
+            description: formatTierRewardDescription(cfg),
+            category: "atelier_voucher" as const,
+            requiredStamps: cfg.badgesRequired,
+            validityDays: cfg.rewardValidityDays,
+            availability: "always" as const,
+            resetsLoyaltyCycle: true,
+            membershipTierCode: tierCode,
+            status: "active" as const,
+            imagePreset: (
+              tierCode === "platinum"
+                ? "handloom-preview"
+                : tierCode === "gold"
+                  ? "gift-credit"
+                  : "linen-shirt"
+            ) as "handloom-preview" | "gift-credit" | "linen-shirt",
+            terms: buildTierRewardTerms(cfg),
+          }
+        })
+      )
       .onConflictDoNothing({
         target: [rewardDefinitions.businessId, rewardDefinitions.slug],
       })
+    rewardDefsSeededBizIds.add(targetBizId)
+  }
+
+  if (!dbOrTx) {
+    tierConfigCache.set(targetBizId, {
+      map: new Map(map),
+      expiresAt: Date.now() + TIER_CACHE_TTL_MS,
+    })
   }
 
   return map
@@ -192,6 +239,7 @@ export const membershipService = {
   }): Promise<MembershipTierConfig> {
     const db = getDb()
     const targetBizId = params.businessId || MANHAR_BUSINESS_ID
+    invalidateMembershipTierCache(targetBizId)
     const existingMap = await ensureMembershipTierDefaults(db, targetBizId)
     const existingTier =
       existingMap.get(params.tierCode) ??

@@ -1,16 +1,16 @@
 "use client"
 
 import * as React from "react"
+import dynamic from "next/dynamic"
 import Link from "next/link"
 import { Smartphone, Sparkles, UserCheck } from "lucide-react"
 import { PageHeader } from "@/components/shared/page-header"
 import { StatusBadge } from "@/components/shared/status-badge"
+import { Skeleton } from "@/components/ui/skeleton"
 import { buttonVariants } from "@/components/ui/button"
-import { QrCameraScanner } from "@/components/admin/scan-stamp/qr-camera-scanner"
 import { ManualMemberLookup } from "@/components/admin/scan-stamp/manual-member-lookup"
 import { CustomerVerificationPanel } from "@/components/admin/scan-stamp/customer-verification-panel"
 import { BillingHistoryTable } from "@/components/admin/scan-stamp/billing-history-table"
-import { useCustomers } from "@/hooks/use-customers"
 import { useBilling } from "@/hooks/use-billing"
 import { useStoreAuth } from "@/hooks/use-auth"
 import { useStoreSettings } from "@/hooks/use-store-settings"
@@ -22,19 +22,35 @@ import { ROUTES } from "@/constants/routes"
 import { vastraToast } from "@/lib/toast"
 import type { BirthdayBenefitEligibility } from "@/lib/manhar-benefits"
 import type { ConfirmBillResult } from "@/types/billing"
+import type { Customer } from "@/types/customer"
 import { cn } from "@/lib/utils"
+
+const QrCameraScanner = dynamic(
+  () =>
+    import("@/components/admin/scan-stamp/qr-camera-scanner").then(
+      (mod) => mod.QrCameraScanner
+    ),
+  {
+    ssr: false,
+    loading: () => (
+      <div className="rounded-2xl border border-[#E5DFCF] bg-white p-5 shadow-vastra-sm">
+        <Skeleton className="h-5 w-40 rounded-lg bg-[#EFEADE]" />
+        <Skeleton className="mt-3 h-52 w-full rounded-xl bg-[#EFEADE]" />
+      </div>
+    ),
+  }
+)
 
 type ConfirmedBillSuccess = Extract<ConfirmBillResult, { ok: true }>
 
 export function ScanStampView() {
   const { user } = useStoreAuth()
   const { storeInfo } = useStoreSettings()
-  const { customers } = useCustomers()
   const { bills, isLoading: billsLoading, validateQrOrMemberId, confirmBill } =
     useBilling()
 
   const [verifiedCustomerSnapshot, setVerifiedCustomerSnapshot] =
-    React.useState<(typeof customers)[number] | null>(null)
+    React.useState<Customer | null>(null)
   const [verifiedCustomerId, setVerifiedCustomerId] = React.useState<
     string | null
   >(null)
@@ -50,14 +66,7 @@ export function ScanStampView() {
   const [lastBillResult, setLastBillResult] =
     React.useState<ConfirmedBillSuccess | null>(null)
 
-  const verifiedCustomer = React.useMemo(
-    () =>
-      verifiedCustomerId
-        ? customers.find((c) => c.id === verifiedCustomerId) ??
-          verifiedCustomerSnapshot
-        : null,
-    [customers, verifiedCustomerId, verifiedCustomerSnapshot]
-  )
+  const verifiedCustomer = verifiedCustomerId ? verifiedCustomerSnapshot : null
 
   const resolveMemberOnServer = React.useCallback(
     async (rawPayload: string, source: "qr" | "manual") => {

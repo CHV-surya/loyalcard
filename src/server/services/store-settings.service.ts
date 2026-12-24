@@ -158,17 +158,38 @@ export function getBirthdayBenefitAmountsMap(settings: {
   }
 }
 
+const SETTINGS_CACHE_TTL_MS = 30_000
+const storeSettingsCache = new Map<
+  string,
+  { value: StoreSettingsDto; expiresAt: number }
+>()
+
 /**
  * Single authoritative server-side reader for persisted `store_settings`
- * in Neon PostgreSQL. Always fetches fresh DB state (no stale in-memory cache).
+ * in Neon PostgreSQL with short-TTL caching invalidated immediately on writes.
  */
 export const storeSettingsService = {
+  invalidateCache(businessId?: string) {
+    if (businessId) {
+      storeSettingsCache.delete(businessId)
+    } else {
+      storeSettingsCache.clear()
+    }
+  },
+
   async getStoreSettings(
     dbOrTx?: DbOrTx,
     businessId: string = MANHAR_BUSINESS_ID
   ): Promise<StoreSettingsDto> {
-    const db = dbOrTx ?? getDb()
     const targetBusinessId = businessId || MANHAR_BUSINESS_ID
+    if (!dbOrTx) {
+      const cached = storeSettingsCache.get(targetBusinessId)
+      if (cached && cached.expiresAt > Date.now()) {
+        return cached.value
+      }
+    }
+
+    const db = dbOrTx ?? getDb()
     const targetStoreKey =
       targetBusinessId === ATTACH_BUSINESS_ID
         ? "attach_flagship"
@@ -181,7 +202,14 @@ export const storeSettingsService = {
       .limit(1)
 
     if (existing) {
-      return mapStoreSettingsRowToDto(existing)
+      const dto = mapStoreSettingsRowToDto(existing)
+      if (!dbOrTx) {
+        storeSettingsCache.set(targetBusinessId, {
+          value: dto,
+          expiresAt: Date.now() + SETTINGS_CACHE_TTL_MS,
+        })
+      }
+      return dto
     }
 
     const [created] = await db

@@ -20,41 +20,55 @@ export interface ResolvedBusinessContext {
   locations: BusinessLocationSummary[]
 }
 
+const BUSINESS_CACHE_TTL_MS = 5 * 60_000
+const businessByIdCache = new Map<
+  string,
+  { value: ResolvedBusinessContext; expiresAt: number }
+>()
+
 export async function resolveBusinessById(
   businessId?: string | null
 ): Promise<ResolvedBusinessContext> {
   const targetId = businessId || MANHAR_BUSINESS_ID
+  const now = Date.now()
+  const cached = businessByIdCache.get(targetId)
+  if (cached && cached.expiresAt > now) {
+    return cached.value
+  }
+
   const db = getDb()
 
-  const [biz] = await db
-    .select()
-    .from(businesses)
-    .where(eq(businesses.id, targetId))
-    .limit(1)
+  const [[biz], locs] = await Promise.all([
+    db.select().from(businesses).where(eq(businesses.id, targetId)).limit(1),
+    db
+      .select()
+      .from(businessLocations)
+      .where(
+        and(
+          eq(businessLocations.businessId, targetId),
+          eq(businessLocations.isActive, true)
+        )
+      )
+      .orderBy(asc(businessLocations.name)),
+  ])
 
   if (!biz) {
     const fallbackCode: BusinessCode =
       targetId === ATTACH_BUSINESS_ID ? "ATTACH" : "MANHAR"
-    return {
+    const fallbackResult: ResolvedBusinessContext = {
       business: BUSINESS_PRESETS[fallbackCode],
       locations:
         fallbackCode === "ATTACH" ? [...ATTACH_LOCATIONS_PRESET] : [],
     }
+    businessByIdCache.set(targetId, {
+      value: fallbackResult,
+      expiresAt: now + BUSINESS_CACHE_TTL_MS,
+    })
+    return fallbackResult
   }
 
   const code = normalizeBusinessCode(biz.code)
-  const locs = await db
-    .select()
-    .from(businessLocations)
-    .where(
-      and(
-        eq(businessLocations.businessId, biz.id),
-        eq(businessLocations.isActive, true)
-      )
-    )
-    .orderBy(asc(businessLocations.name))
-
-  return {
+  const resolved: ResolvedBusinessContext = {
     business: {
       id: biz.id,
       code,
@@ -71,28 +85,20 @@ export async function resolveBusinessById(
       shortName: l.shortName,
     })),
   }
+
+  businessByIdCache.set(targetId, {
+    value: resolved,
+    expiresAt: now + BUSINESS_CACHE_TTL_MS,
+  })
+  return resolved
 }
 
 export async function resolveBusinessByCode(
   codeRaw?: string | null
 ): Promise<ResolvedBusinessContext> {
   const code = normalizeBusinessCode(codeRaw)
-  const db = getDb()
-
-  const [biz] = await db
-    .select()
-    .from(businesses)
-    .where(eq(businesses.code, code))
-    .limit(1)
-
-  if (!biz) {
-    return {
-      business: BUSINESS_PRESETS[code],
-      locations: code === "ATTACH" ? [...ATTACH_LOCATIONS_PRESET] : [],
-    }
-  }
-
-  return resolveBusinessById(biz.id)
+  const targetId = code === "ATTACH" ? ATTACH_BUSINESS_ID : MANHAR_BUSINESS_ID
+  return resolveBusinessById(targetId)
 }
 
 export async function resolveLocationForBusiness(

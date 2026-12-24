@@ -1,6 +1,7 @@
 "use client"
 
 import * as React from "react"
+import dynamic from "next/dynamic"
 import Link from "next/link"
 import {
   AlertCircle,
@@ -15,12 +16,28 @@ import { SurfaceCard } from "@/components/shared/surface-card"
 import { Button } from "@/components/ui/button"
 import { DashboardFilters } from "@/components/admin/dashboard/dashboard-filters"
 import { KpiCard } from "@/components/admin/dashboard/kpi-card"
-import { VisitAnalyticsChart } from "@/components/admin/dashboard/visit-analytics-chart"
 import { LoyaltyStatisticsCard } from "@/components/admin/dashboard/loyalty-statistics-card"
 import { TopRewardsCard } from "@/components/admin/dashboard/top-rewards-card"
 import { CustomerInsightsCard } from "@/components/admin/dashboard/customer-insights-card"
 import { RecentActivityCard } from "@/components/admin/dashboard/recent-activity-card"
 import { DashboardSkeleton } from "@/components/admin/dashboard/dashboard-skeleton"
+import { Skeleton } from "@/components/ui/skeleton"
+
+const VisitAnalyticsChart = dynamic(
+  () =>
+    import("@/components/admin/dashboard/visit-analytics-chart").then(
+      (mod) => mod.VisitAnalyticsChart
+    ),
+  {
+    ssr: false,
+    loading: () => (
+      <SurfaceCard tone="white" padding="md" className="h-[420px] space-y-4">
+        <Skeleton className="h-5 w-44 rounded-lg bg-[#EFEADE]" />
+        <Skeleton className="h-[310px] w-full rounded-xl bg-[#EFEADE]" />
+      </SurfaceCard>
+    ),
+  }
+)
 import { useStoreSettings } from "@/hooks/use-store-settings"
 import { useStoreAuth } from "@/hooks/use-auth"
 import { useAdminLocationFilter } from "@/hooks/use-admin-location-filter"

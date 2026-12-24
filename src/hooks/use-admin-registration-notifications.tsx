@@ -11,7 +11,7 @@ import type {
 const REGISTRATIONS_SYNC_EVENT = "manhar:admin-registrations-refresh"
 const SEEN_POPUP_STORAGE_KEY = "manhar:admin-seen-reg-popups-v1"
 const READ_IDS_STORAGE_KEY = "manhar:admin-read-reg-ids-v1"
-const POLL_INTERVAL_MS = 12_000
+const POLL_INTERVAL_MS = 30_000
 
 export function notifyAdminRegistrationsRefresh() {
   if (typeof window !== "undefined") {

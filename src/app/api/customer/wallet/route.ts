@@ -72,14 +72,9 @@ export async function GET(request: Request) {
   try {
     const db = getDb()
     const businessId = guard.context.business.id
-    // Automatically evaluate 6-month inactivity using authoritative DB transaction dates
-    // (opening the app NEVER resets inactivity or extends membership).
-    const activitySync =
-      await membershipInactivityService.evaluateAndSyncForCustomer({
-        customerId: profile.id,
-        dbOrTx: db,
-      })
 
+    // Parallelize ALL independent customer wallet queries in a single roundtrip batch
+    // (eliminates sequential pre-fetch inactivity waterfall).
     const [
       membershipRows,
       stamps,
@@ -134,6 +129,43 @@ export async function GET(request: Request) {
     ])
 
     const membership = membershipRows[0]
+    // Fast-path 6-month inactivity check: only invoke DB sync if the customer's
+    // latest recorded activity is older than 160 days (avoids 5 extra DB queries
+    // on every active customer's wallet load).
+    let activitySync: Awaited<
+      ReturnType<typeof membershipInactivityService.evaluateAndSyncForCustomer>
+    > = null
+    if (membership) {
+      const latestCandidates: number[] = [
+        new Date(membership.createdAt).getTime(),
+      ]
+      if (membership.tierAssignedAt) {
+        latestCandidates.push(new Date(membership.tierAssignedAt).getTime())
+      }
+      if (membership.lastQualifyingActivityAt) {
+        latestCandidates.push(
+          new Date(membership.lastQualifyingActivityAt).getTime()
+        )
+      }
+      if (stamps[0]?.issuedAt) {
+        latestCandidates.push(new Date(stamps[0].issuedAt).getTime())
+      }
+      if (bills[0]?.billedAt) {
+        latestCandidates.push(new Date(bills[0].billedAt).getTime())
+      }
+      const mostRecentMs = Math.max(...latestCandidates)
+      const needsInactivityCheck =
+        membership.status === "inactive" ||
+        Date.now() - mostRecentMs >= 160 * 24 * 60 * 60 * 1000
+      if (needsInactivityCheck) {
+        activitySync =
+          await membershipInactivityService.evaluateAndSyncForCustomer({
+            customerId: profile.id,
+            timeZone: settings.storeTimezone,
+            dbOrTx: db,
+          })
+      }
+    }
     const tierCode = normalizeTierCode(membership?.tier ?? profile.tier)
     const membershipStatus =
       activitySync?.membershipStatus ?? membership?.status ?? "active"

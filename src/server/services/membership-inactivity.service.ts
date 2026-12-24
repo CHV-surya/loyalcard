@@ -21,6 +21,9 @@ type DbOrTx =
   | DbInstance
   | Parameters<Parameters<DbInstance["transaction"]>[0]>[0]
 
+const SWEEP_COOLDOWN_MS = 5 * 60_000
+let lastSweepAtMs = 0
+
 export interface MembershipActivitySyncResult {
   membershipStatus: "active" | "inactive" | "suspended" | "archived"
   isMembershipActive: boolean
@@ -202,13 +205,23 @@ export const membershipInactivityService = {
   },
 
   /**
-   * Batch automatic inactivity sweep across all currently active memberships.
-   * Safe and idempotent — called on Admin customer listing and scheduled cron runs.
+   * Batch automatic inactivity sweep across active memberships that have not
+   * had recent activity. Throttled to avoid repeated full-table N+1 sweeps on
+   * hot customer-list endpoints.
    */
-  async sweepInactiveMemberships(now: Date = new Date()): Promise<{
+  async sweepInactiveMemberships(
+    now: Date = new Date(),
+    options?: { force?: boolean }
+  ): Promise<{
     checked: number
     inactivated: number
   }> {
+    const nowMs = now.getTime()
+    if (!options?.force && nowMs - lastSweepAtMs < SWEEP_COOLDOWN_MS) {
+      return { checked: 0, inactivated: 0 }
+    }
+    lastSweepAtMs = nowMs
+
     const db = getDb()
     const [settings] = await db
       .select({ storeTimezone: storeSettings.storeTimezone })
@@ -222,8 +235,17 @@ export const membershipInactivityService = {
       .from(loyaltyMemberships)
       .where(eq(loyaltyMemberships.status, "active"))
 
+    // Fast skip: memberships with recorded activity within the last 160 days cannot
+    // possibly breach the 6-calendar-month inactivity window.
+    const cutoffHintMs = nowMs - 160 * 24 * 60 * 60 * 1000
+    const candidates = activeMemberships.filter((mem) => {
+      const refDate =
+        mem.lastQualifyingActivityAt ?? mem.tierAssignedAt ?? mem.createdAt
+      return new Date(refDate).getTime() <= cutoffHintMs
+    })
+
     let inactivated = 0
-    for (const mem of activeMemberships) {
+    for (const mem of candidates) {
       const res = await this.evaluateAndSyncForCustomer({
         customerId: mem.customerId,
         now,
@@ -235,6 +257,6 @@ export const membershipInactivityService = {
       }
     }
 
-    return { checked: activeMemberships.length, inactivated }
+    return { checked: candidates.length, inactivated }
   },
 }

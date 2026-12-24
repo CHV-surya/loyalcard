@@ -1,5 +1,6 @@
 import "server-only"
 
+import { cache } from "react"
 import { headers } from "next/headers"
 import { redirect } from "next/navigation"
 import { NextResponse } from "next/server"
@@ -97,7 +98,7 @@ export interface VerifiedSessionContext {
  * Authoritative server-side session & role resolver backed by Neon PostgreSQL.
  * Never relies on client-provided role claims or unverified cookie presence.
  */
-export async function getVerifiedServerSession(
+async function resolveVerifiedServerSessionInternal(
   customHeaders?: Headers
 ): Promise<VerifiedSessionContext | null> {
   const reqHeaders = customHeaders ?? (await headers())
@@ -309,6 +310,23 @@ export async function getVerifiedServerSession(
     staffProfile: staffInfo,
     customerProfile: customerInfo,
   }
+}
+
+const getCachedRequestSession = cache(async () =>
+  resolveVerifiedServerSessionInternal()
+)
+
+/**
+ * Authoritative server-side session & role resolver backed by Neon PostgreSQL.
+ * Deduplicates repeated calls within the same RSC render pass via React.cache().
+ */
+export async function getVerifiedServerSession(
+  customHeaders?: Headers
+): Promise<VerifiedSessionContext | null> {
+  if (!customHeaders) {
+    return getCachedRequestSession()
+  }
+  return resolveVerifiedServerSessionInternal(customHeaders)
 }
 
 /**

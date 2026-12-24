@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server"
 import { z } from "zod"
 import { storeRepository } from "@/server/repositories/store.repository"
+import { storeSettingsService } from "@/server/services/store-settings.service"
 import { requireApiRoles } from "@/lib/server-auth"
 import { mapBirthdayConfigFromSettings } from "@/server/mappers"
 
@@ -41,6 +42,8 @@ export async function PATCH(request: Request) {
       birthdayLookaheadDays: parsed.data.daysAheadWindow,
       updatedByUserId: guard.context.user.id,
     })
+
+    storeSettingsService.invalidateCache(guard.context.business.id)
 
     return NextResponse.json({
       birthdayConfig: mapBirthdayConfigFromSettings(updated),

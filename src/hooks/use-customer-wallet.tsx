@@ -21,9 +21,9 @@ const WALLET_SYNC_EVENT = "vastra:api-wallet-refresh"
 const NOTIF_SYNC_EVENT = "vastra:api-customer-notifs-refresh"
 const STORE_SETTINGS_SYNC_EVENT = "manhar:store-settings-refresh"
 const STORE_SETTINGS_BROADCAST_CHANNEL = "manhar-store-settings"
-const NOTIFICATION_POLL_INTERVAL_MS = 15_000
-const WALLET_POLL_INTERVAL_MS = 30_000
-const NOTIFICATION_MIN_GAP_MS = 1_500
+const NOTIFICATION_POLL_INTERVAL_MS = 30_000
+const WALLET_POLL_INTERVAL_MS = 60_000
+const NOTIFICATION_MIN_GAP_MS = 4_000
 
 export function notifyCustomerWalletRefresh() {
   if (typeof window !== "undefined") {

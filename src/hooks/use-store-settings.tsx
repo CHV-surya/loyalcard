@@ -8,8 +8,54 @@ import {
 
 const STORE_SETTINGS_SYNC_EVENT = "manhar:store-settings-refresh"
 const STORE_SETTINGS_CHANNEL = "manhar-store-settings"
+const CLIENT_CACHE_TTL_MS = 15_000
+
+let cachedStoreInfo: PublicStoreInfoDto | null = null
+let cachedStoreInfoAt = 0
+let inFlightStoreInfoPromise: Promise<PublicStoreInfoDto | null> | null = null
+
+async function fetchPublicStoreInfoDeduped(
+  force = false
+): Promise<PublicStoreInfoDto | null> {
+  const now = Date.now()
+  if (
+    !force &&
+    cachedStoreInfo &&
+    now - cachedStoreInfoAt < CLIENT_CACHE_TTL_MS
+  ) {
+    return cachedStoreInfo
+  }
+
+  if (inFlightStoreInfoPromise) {
+    return inFlightStoreInfoPromise
+  }
+
+  inFlightStoreInfoPromise = fetch("/api/store/public-info", {
+    cache: "no-store",
+    credentials: "include",
+  })
+    .then(async (res) => {
+      if (!res.ok) return null
+      const data = (await res.json().catch(() => null)) as {
+        storeInfo?: PublicStoreInfoDto
+      } | null
+      if (data?.storeInfo) {
+        cachedStoreInfo = data.storeInfo
+        cachedStoreInfoAt = Date.now()
+        return data.storeInfo
+      }
+      return null
+    })
+    .catch(() => null)
+    .finally(() => {
+      inFlightStoreInfoPromise = null
+    })
+
+  return inFlightStoreInfoPromise
+}
 
 export function notifyStoreSettingsRefresh() {
+  cachedStoreInfoAt = 0
   if (typeof window === "undefined") return
   window.dispatchEvent(new Event(STORE_SETTINGS_SYNC_EVENT))
   try {
@@ -25,25 +71,16 @@ export function notifyStoreSettingsRefresh() {
 
 export function useStoreSettings() {
   const [storeInfo, setStoreInfo] = React.useState<PublicStoreInfoDto>(
-    DEFAULT_PUBLIC_STORE_INFO
+    () => cachedStoreInfo ?? DEFAULT_PUBLIC_STORE_INFO
   )
-  const [isLoading, setIsLoading] = React.useState(true)
+  const [isLoading, setIsLoading] = React.useState(() => !cachedStoreInfo)
 
-  const fetchStoreInfo = React.useCallback(async () => {
+  const fetchStoreInfo = React.useCallback(async (force = false) => {
     try {
-      const res = await fetch("/api/store/public-info", {
-        cache: "no-store",
-        credentials: "include",
-      })
-      if (!res.ok) return
-      const data = (await res.json().catch(() => null)) as {
-        storeInfo?: PublicStoreInfoDto
-      } | null
-      if (data?.storeInfo) {
-        setStoreInfo(data.storeInfo)
+      const next = await fetchPublicStoreInfoDeduped(force)
+      if (next) {
+        setStoreInfo(next)
       }
-    } catch {
-      // Keep current storeInfo on transient error
     } finally {
       setIsLoading(false)
     }
@@ -51,27 +88,25 @@ export function useStoreSettings() {
 
   React.useEffect(() => {
     let cancelled = false
-    const run = () => {
-      if (!cancelled) void fetchStoreInfo()
+    const run = (force = false) => {
+      if (!cancelled) void fetchStoreInfo(force)
     }
 
-    run()
+    run(false)
 
-    const onRefreshEvent = () => run()
-    const onFocus = () => run()
+    const onRefreshEvent = () => run(true)
     const onVisibility = () => {
-      if (document.visibilityState === "visible") run()
+      if (document.visibilityState === "visible") run(false)
     }
 
     window.addEventListener(STORE_SETTINGS_SYNC_EVENT, onRefreshEvent)
-    window.addEventListener("focus", onFocus)
     document.addEventListener("visibilitychange", onVisibility)
 
     let channel: BroadcastChannel | null = null
     try {
       if ("BroadcastChannel" in window) {
         channel = new BroadcastChannel(STORE_SETTINGS_CHANNEL)
-        channel.onmessage = () => run()
+        channel.onmessage = () => run(true)
       }
     } catch {
       channel = null
@@ -80,7 +115,6 @@ export function useStoreSettings() {
     return () => {
       cancelled = true
       window.removeEventListener(STORE_SETTINGS_SYNC_EVENT, onRefreshEvent)
-      window.removeEventListener("focus", onFocus)
       document.removeEventListener("visibilitychange", onVisibility)
       channel?.close()
     }
@@ -89,6 +123,6 @@ export function useStoreSettings() {
   return {
     storeInfo,
     isLoading,
-    refresh: fetchStoreInfo,
+    refresh: () => fetchStoreInfo(true),
   }
 }

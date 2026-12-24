@@ -8,7 +8,7 @@ import type { MembershipUpgradeRequestDto } from "@/types/upgrade"
 const UPGRADES_SYNC_EVENT = "manhar:admin-upgrades-refresh"
 const SEEN_POPUP_STORAGE_KEY = "manhar:admin-seen-upgrade-popups-v1"
 const READ_IDS_STORAGE_KEY = "manhar:admin-read-upgrade-ids-v1"
-const POLL_INTERVAL_MS = 12_000
+const POLL_INTERVAL_MS = 30_000
 
 export function notifyAdminUpgradesRefresh() {
   if (typeof window !== "undefined") {

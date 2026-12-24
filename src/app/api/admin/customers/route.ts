@@ -1,4 +1,4 @@
-import { NextResponse } from "next/server"
+import { after, NextResponse } from "next/server"
 import { and, desc, eq } from "drizzle-orm"
 import { z } from "zod"
 import { getDb } from "@/db"
@@ -70,7 +70,12 @@ export async function GET(request: Request) {
   if (!guard.ok) return guard.response
 
   try {
-    await membershipInactivityService.sweepInactiveMemberships()
+    // Run throttled inactivity sweep non-blockingly after response so listing is instant
+    after(() => {
+      void membershipInactivityService
+        .sweepInactiveMemberships()
+        .catch(() => {})
+    })
     const url = new URL(request.url)
     const search = (url.searchParams.get("search") || "").trim().toLowerCase()
     const statusFilter = (url.searchParams.get("status") || "").trim().toLowerCase()

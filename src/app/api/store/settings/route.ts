@@ -114,7 +114,8 @@ export async function PATCH(request: Request) {
       updatedByUserId: guard.context.user.id,
     })
 
-    // Invalidate Next.js server caches across admin & customer layouts
+    // Invalidate server-side settings cache + Next.js caches across admin & customer layouts
+    storeSettingsService.invalidateCache(guard.context.business.id)
     revalidatePath("/", "layout")
 
     return NextResponse.json(

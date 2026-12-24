@@ -19,6 +19,9 @@ const nextConfig: NextConfig = {
   cacheComponents: true,
   partialPrefetching: true,
   serverExternalPackages: ["web-push"],
+  experimental: {
+    optimizePackageImports: ["lucide-react", "recharts", "zod"],
+  },
   images: {
     remotePatterns: [
       {
