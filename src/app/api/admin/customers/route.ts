@@ -29,6 +29,7 @@ import {
 } from "@/lib/membership-rules"
 import { mapCustomerToDto, uiGenderToDb } from "@/server/mappers"
 import { ensureMembershipTierDefaults } from "@/server/services/membership.service"
+import { instagramService } from "@/server/services/instagram.service"
 import { membershipInactivityService } from "@/server/services/membership-inactivity.service"
 import { storeSettingsService } from "@/server/services/store-settings.service"
 
@@ -409,6 +410,12 @@ export async function POST(request: Request) {
         .returning()
 
       await tx.insert(notificationPreferences).values({
+        customerId: profile.id,
+      })
+
+      // Deliver all previously published Instagram Reels & Posts to the newly created customer
+      await instagramService.backfillPublishedUpdatesForCustomer(tx, {
+        businessId,
         customerId: profile.id,
       })
 

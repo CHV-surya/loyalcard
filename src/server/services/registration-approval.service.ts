@@ -27,6 +27,7 @@ import { generateNextMembershipCode } from "@/lib/server-auth-helpers"
 import { toTimeLabel } from "@/server/mappers"
 import { buildTransactionCode } from "@/server/services/loyalty-transaction.service"
 import { ensureMembershipTierDefaults } from "@/server/services/membership.service"
+import { instagramService } from "@/server/services/instagram.service"
 import { isCustomerNotificationsEnabled } from "@/server/services/notification-preferences.service"
 import { pushNotificationService } from "@/server/services/push-notification.service"
 import { storeSettingsService } from "@/server/services/store-settings.service"
@@ -803,6 +804,12 @@ export const registrationApprovalService = {
             if (inserted[0]?.id) {
               createdNotificationIds.push(inserted[0].id)
             }
+
+            // Deliver all previously published Instagram Reels & Posts to the newly approved customer
+            await instagramService.backfillPublishedUpdatesForCustomer(tx, {
+              businessId: profile.businessId,
+              customerId: profile.id,
+            })
           }
 
           return mapProfileToDto(updatedProfile, activeMembership, linkedBillRow)

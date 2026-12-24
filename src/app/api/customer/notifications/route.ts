@@ -29,9 +29,12 @@ export async function GET(request: Request) {
       .select()
       .from(customerNotifications)
       .where(
-        or(
-          eq(customerNotifications.customerId, profile.id),
-          isNull(customerNotifications.customerId)
+        and(
+          eq(customerNotifications.businessId, profile.businessId),
+          or(
+            eq(customerNotifications.customerId, profile.id),
+            isNull(customerNotifications.customerId)
+          )
         )
       )
       .orderBy(desc(customerNotifications.createdAt))

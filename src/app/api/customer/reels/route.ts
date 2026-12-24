@@ -21,7 +21,7 @@ export async function GET(request: Request) {
         )
       )
       .orderBy(desc(instagramUpdates.publishedAt), desc(instagramUpdates.createdAt))
-      .limit(12)
+      .limit(50)
 
     return NextResponse.json({
       reels: rows.map((row) => ({

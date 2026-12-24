@@ -70,7 +70,10 @@ export function AdminInstagramUpdatesView() {
     React.useState<InstagramUpdate | null>(null)
   const [deletingDraft, setDeletingDraft] =
     React.useState<InstagramUpdate | null>(null)
+  const [resendingTarget, setResendingTarget] =
+    React.useState<InstagramUpdate | null>(null)
   const [publishingId, setPublishingId] = React.useState<string | null>(null)
+  const [resendingId, setResendingId] = React.useState<string | null>(null)
   const [deletingBusy, setDeletingBusy] = React.useState(false)
 
   const loadUpdatesData = React.useCallback(async () => {
@@ -226,7 +229,7 @@ export function AdminInstagramUpdatesView() {
       } else {
         vastraToast.success(
           "Instagram update published!",
-          `Notified ${pubData?.notificationsCreated ?? 0} active MANHAR customers.`
+          `Notified ${pubData?.notificationsCreated ?? 0} active customers.`
         )
       }
       return
@@ -323,6 +326,41 @@ export function AdminInstagramUpdatesView() {
       vastraToast.success("Draft deleted", "Saved draft removed permanently.")
     } finally {
       setDeletingBusy(false)
+    }
+  }
+
+  const handleConfirmResend = async () => {
+    if (!resendingTarget) return
+    const target = resendingTarget
+    setResendingId(target.id)
+    try {
+      const res = await fetch(
+        `/api/admin/instagram-updates/${target.id}/resend`,
+        {
+          method: "POST",
+          credentials: "include",
+        }
+      )
+      const data = (await res.json().catch(() => null)) as {
+        notificationsCreated?: number
+        error?: string
+      } | null
+      if (!res.ok) {
+        vastraToast.error(
+          "Resend failed",
+          data?.error || "Unable to resend Instagram notifications."
+        )
+        return
+      }
+      setResendingTarget(null)
+      setViewingUpdate((prev) => (prev?.id === target.id ? null : prev))
+      await fetchUpdates()
+      vastraToast.success(
+        "Notifications resent!",
+        `Sent "${target.title}" to ${data?.notificationsCreated ?? 0} active customers.`
+      )
+    } finally {
+      setResendingId(null)
     }
   }
 
@@ -693,6 +731,19 @@ export function AdminInstagramUpdatesView() {
                             <Edit3 className="size-3" />
                             <span>Edit</span>
                           </Button>
+                          <Button
+                            size="xs"
+                            data-testid={`resend-instagram-btn-${item.id}`}
+                            disabled={resendingId === item.id}
+                            onClick={() => setResendingTarget(item)}
+                          >
+                            {resendingId === item.id ? (
+                              <Loader2 className="size-3 animate-spin" />
+                            ) : (
+                              <Bell className="size-3" />
+                            )}
+                            <span>Resend Notification</span>
+                          </Button>
                         </>
                       )}
                     </div>
@@ -732,15 +783,25 @@ export function AdminInstagramUpdatesView() {
         footer={
           <div className="flex w-full flex-col gap-2 sm:flex-row sm:justify-end">
             {viewingUpdate && (
-              <a
-                href={viewingUpdate.instagramUrl}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="inline-flex h-9 items-center justify-center gap-1.5 rounded-xl bg-[#063D2E] px-4 text-xs font-semibold text-[#F8F5EC] hover:bg-[#022B20]"
-              >
-                <span>View on Instagram</span>
-                <ExternalLink className="size-3.5 text-[#D9AD52]" />
-              </a>
+              <>
+                <Button
+                  variant="outline"
+                  disabled={resendingId === viewingUpdate.id}
+                  onClick={() => setResendingTarget(viewingUpdate)}
+                >
+                  <Bell className="size-3.5" />
+                  <span>Resend Notification</span>
+                </Button>
+                <a
+                  href={viewingUpdate.instagramUrl}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="inline-flex h-9 items-center justify-center gap-1.5 rounded-xl bg-[#063D2E] px-4 text-xs font-semibold text-[#F8F5EC] hover:bg-[#022B20]"
+                >
+                  <span>View on Instagram</span>
+                  <ExternalLink className="size-3.5 text-[#D9AD52]" />
+                </a>
+              </>
             )}
             <Button variant="outline" onClick={() => setViewingUpdate(null)}>
               Close
@@ -785,6 +846,55 @@ export function AdminInstagramUpdatesView() {
                 </p>
               </div>
             </div>
+          </div>
+        )}
+      </VastraModal>
+
+      {/* Resend Notification Confirmation Modal */}
+      <VastraModal
+        open={Boolean(resendingTarget)}
+        onOpenChange={(open) => {
+          if (!open && !resendingId) setResendingTarget(null)
+        }}
+        title="Resend Instagram notification?"
+        description={`This will send a fresh in-app and push notification to all ${summary.activeCustomersCount} active customers with notifications enabled.`}
+        footer={
+          <div className="flex w-full justify-end gap-2">
+            <Button
+              variant="outline"
+              disabled={Boolean(resendingId)}
+              onClick={() => setResendingTarget(null)}
+            >
+              Cancel
+            </Button>
+            <Button
+              disabled={Boolean(resendingId)}
+              data-testid="confirm-resend-instagram-btn"
+              onClick={() => void handleConfirmResend()}
+            >
+              {resendingId ? (
+                <>
+                  <Loader2 className="size-4 animate-spin" />
+                  <span>Processing...</span>
+                </>
+              ) : (
+                <>
+                  <Send className="size-4" />
+                  <span>Resend Notification</span>
+                </>
+              )}
+            </Button>
+          </div>
+        }
+      >
+        {resendingTarget && (
+          <div className="rounded-xl border border-[#E5DFCF] bg-[#F8F5EC] p-3.5 text-xs">
+            <p className="font-semibold text-[#1C2321]">
+              {resendingTarget.title}
+            </p>
+            <p className="mt-1 line-clamp-3 text-[#5B6662]">
+              {resendingTarget.caption}
+            </p>
           </div>
         )}
       </VastraModal>

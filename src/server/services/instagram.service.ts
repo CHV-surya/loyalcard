@@ -1,6 +1,7 @@
 import "server-only"
 
-import { and, desc, eq, inArray, sql } from "drizzle-orm"
+import crypto from "node:crypto"
+import { and, asc, desc, eq, inArray, sql } from "drizzle-orm"
 import { getDb } from "@/db"
 import { MANHAR_BUSINESS_ID } from "@/constants/businesses"
 import {
@@ -42,6 +43,11 @@ function mapInstagramUpdateRow(
     updatedAt: row.updatedAt.toISOString(),
   }
 }
+
+type DbInstance = ReturnType<typeof getDb>
+type DbOrTx =
+  | DbInstance
+  | Parameters<Parameters<DbInstance["transaction"]>[0]>[0]
 
 function buildNotificationPreview(caption: string): string {
   const clean = caption.replace(/\s+/g, " ").trim()
@@ -449,6 +455,196 @@ export const instagramService = {
       notificationsCreated: txResult.notificationsCreated,
       alreadyPublished: txResult.alreadyPublished,
     }
+  },
+
+  /**
+   * Re-sends in-app + Web Push notifications for an already-published Instagram Reel/Post
+   * to all currently active, approved, notification-enabled customers in the same business.
+   * Uses a unique resend batch ID in `dedupe_key` so each deliberate Admin resend delivers
+   * a fresh notification without breaking original publish idempotency.
+   */
+  async resendPublishedUpdateNotifications(params: {
+    businessId?: string
+    id: string
+    adminUserId: string
+    adminName: string
+  }): Promise<{
+    update: InstagramUpdate
+    notificationsCreated: number
+  }> {
+    const db = getDb()
+    const resendBatchId = crypto.randomUUID()
+
+    const txResult = await db.transaction(async (tx) => {
+      const [target] = await tx
+        .select()
+        .from(instagramUpdates)
+        .where(
+          params.businessId
+            ? and(
+                eq(instagramUpdates.id, params.id),
+                eq(instagramUpdates.businessId, params.businessId)
+              )
+            : eq(instagramUpdates.id, params.id)
+        )
+        .limit(1)
+
+      if (!target) {
+        throw new Error("NOT_FOUND")
+      }
+      if (target.status !== "published") {
+        throw new Error("NOT_PUBLISHED")
+      }
+
+      const activeCustomers = await tx
+        .select({ id: customerProfiles.id })
+        .from(customerProfiles)
+        .where(
+          and(
+            eq(customerProfiles.businessId, target.businessId),
+            eq(customerProfiles.isArchived, false),
+            eq(customerProfiles.approvalStatus, "APPROVED"),
+            inArray(customerProfiles.status, ["active", "vip"])
+          )
+        )
+
+      let createdNotificationIds: string[] = []
+      if (activeCustomers.length > 0) {
+        const customerIds = activeCustomers.map((c) => c.id)
+        const prefRows = await tx
+          .select()
+          .from(notificationPreferences)
+          .where(inArray(notificationPreferences.customerId, customerIds))
+        const prefMap = new Map(prefRows.map((p) => [p.customerId, p]))
+        const eligibleCustomers = activeCustomers.filter((customer) =>
+          isCustomerNotificationsEnabled(prefMap.get(customer.id))
+        )
+
+        if (eligibleCustomers.length > 0) {
+          const preview = buildNotificationPreview(target.caption)
+          const categoryLabel = getContentTypeLabel(target.contentType)
+          const inserted = await tx
+            .insert(customerNotifications)
+            .values(
+              eligibleCustomers.map((customer) => ({
+                businessId: target.businessId,
+                customerId: customer.id,
+                instagramUpdateId: target.id,
+                category: "store_announcements" as const,
+                categoryLabel,
+                title: target.title,
+                preview,
+                details: target.caption,
+                bannerUrl: target.thumbnailUrl,
+                actionLabel: "View on Instagram",
+                actionHref: target.instagramUrl,
+                isRead: false,
+                dedupeKey: `ig-resend:${target.id}:${resendBatchId}:${customer.id}`,
+              }))
+            )
+            .onConflictDoNothing({ target: customerNotifications.dedupeKey })
+            .returning({ id: customerNotifications.id })
+
+          createdNotificationIds = inserted.map((r) => r.id)
+        }
+      }
+
+      const notificationsCreated = createdNotificationIds.length
+      const [finalized] = await tx
+        .update(instagramUpdates)
+        .set({
+          notifiedCustomersCount: sql`${instagramUpdates.notifiedCustomersCount} + ${notificationsCreated}`,
+          updatedAt: new Date(),
+        })
+        .where(eq(instagramUpdates.id, target.id))
+        .returning()
+
+      return {
+        update: mapInstagramUpdateRow(finalized),
+        notificationsCreated,
+        createdNotificationIds,
+      }
+    })
+
+    if (txResult.createdNotificationIds.length > 0) {
+      await pushNotificationService.dispatchForNotificationIds(
+        txResult.createdNotificationIds
+      )
+    }
+
+    return {
+      update: txResult.update,
+      notificationsCreated: txResult.notificationsCreated,
+    }
+  },
+
+  /**
+   * Backfills in-app notifications for all previously published Instagram updates
+   * (Reels & Posts) in the customer's business so newly approved/created customers
+   * immediately see all past posted Instagram content in their Notification Centre.
+   * Idempotent via `ig:<updateId>:<customerId>` dedupeKey.
+   */
+  async backfillPublishedUpdatesForCustomer(
+    dbOrTx: DbOrTx,
+    params: {
+      businessId: string
+      customerId: string
+    }
+  ): Promise<number> {
+    const publishedUpdates = await dbOrTx
+      .select()
+      .from(instagramUpdates)
+      .where(
+        and(
+          eq(instagramUpdates.businessId, params.businessId),
+          eq(instagramUpdates.status, "published")
+        )
+      )
+      .orderBy(asc(instagramUpdates.publishedAt), asc(instagramUpdates.createdAt))
+
+    if (publishedUpdates.length === 0) return 0
+
+    const inserted = await dbOrTx
+      .insert(customerNotifications)
+      .values(
+        publishedUpdates.map((update) => ({
+          businessId: params.businessId,
+          customerId: params.customerId,
+          instagramUpdateId: update.id,
+          category: "store_announcements" as const,
+          categoryLabel: getContentTypeLabel(update.contentType),
+          title: update.title,
+          preview: buildNotificationPreview(update.caption),
+          details: update.caption,
+          bannerUrl: update.thumbnailUrl,
+          actionLabel: "View on Instagram",
+          actionHref: update.instagramUrl,
+          isRead: false,
+          dedupeKey: `ig:${update.id}:${params.customerId}`,
+          createdAt: update.publishedAt ?? update.createdAt,
+        }))
+      )
+      .onConflictDoNothing({ target: customerNotifications.dedupeKey })
+      .returning({
+        id: customerNotifications.id,
+        instagramUpdateId: customerNotifications.instagramUpdateId,
+      })
+
+    const insertedUpdateIds = inserted
+      .map((r) => r.instagramUpdateId)
+      .filter((id): id is string => Boolean(id))
+
+    if (insertedUpdateIds.length > 0) {
+      await dbOrTx
+        .update(instagramUpdates)
+        .set({
+          notifiedCustomersCount: sql`${instagramUpdates.notifiedCustomersCount} + 1`,
+          updatedAt: new Date(),
+        })
+        .where(inArray(instagramUpdates.id, insertedUpdateIds))
+    }
+
+    return inserted.length
   },
 
   /**
