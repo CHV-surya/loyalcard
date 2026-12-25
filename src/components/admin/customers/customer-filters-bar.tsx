@@ -1,7 +1,15 @@
 "use client"
 
 import * as React from "react"
-import { Calendar, ChevronDown, Filter, RotateCcw, Search, X } from "lucide-react"
+import {
+  Calendar,
+  ChevronDown,
+  Filter,
+  Plus,
+  RotateCcw,
+  Search,
+  X,
+} from "lucide-react"
 import { Input } from "@/components/ui/input"
 import { Button } from "@/components/ui/button"
 import {
@@ -19,10 +27,12 @@ interface CustomerFiltersBarProps {
   statusFilter: "all" | CustomerStatus
   registrationFilter: RegistrationDateFilter
   hasActiveFilters: boolean
+  businessTheme?: "manhar" | "attach"
   onSearchChange: (q: string) => void
   onStatusChange: (status: "all" | CustomerStatus) => void
   onRegistrationFilterChange: (filter: RegistrationDateFilter) => void
   onResetAll: () => void
+  onAddCustomer?: () => void
 }
 
 const STATUS_OPTIONS: { value: "all" | CustomerStatus; label: string }[] = [
@@ -45,11 +55,14 @@ export function CustomerFiltersBar({
   statusFilter,
   registrationFilter,
   hasActiveFilters,
+  businessTheme = "manhar",
   onSearchChange,
   onStatusChange,
   onRegistrationFilterChange,
   onResetAll,
+  onAddCustomer,
 }: CustomerFiltersBarProps) {
+  const isAttachTheme = businessTheme === "attach"
   const activeStatusLabel =
     STATUS_OPTIONS.find((o) => o.value === statusFilter)?.label ?? "All Statuses"
   const activeRegLabel =
@@ -152,6 +165,25 @@ export function CustomerFiltersBar({
             <RotateCcw className="size-3.5" />
             <span>Reset</span>
           </Button>
+        )}
+
+        {onAddCustomer && (
+          <button
+            type="button"
+            data-testid="filters-add-customer-btn"
+            onClick={onAddCustomer}
+            className="inline-flex h-10 cursor-pointer items-center gap-1.5 rounded-xl border px-4 text-xs font-bold tracking-wide text-white uppercase shadow-vastra-sm transition-opacity hover:opacity-92"
+            style={{
+              backgroundColor: isAttachTheme ? "#142B4A" : "#063D2E",
+              borderColor: isAttachTheme ? "#D6B15E" : "#D9AD52",
+            }}
+          >
+            <Plus
+              className="size-4 stroke-[2.5]"
+              style={{ color: isAttachTheme ? "#D6B15E" : "#D9AD52" }}
+            />
+            <span>ADD CUSTOMER</span>
+          </button>
         )}
       </div>
     </div>

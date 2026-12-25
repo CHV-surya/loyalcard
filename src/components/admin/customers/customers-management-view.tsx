@@ -44,7 +44,7 @@ import type {
 } from "@/types/customer"
 
 export function CustomersManagementView() {
-  const { user } = useStoreAuth()
+  const { user, activeScope } = useStoreAuth()
   const searchParams = useSearchParams()
   const { pendingCount: pendingRegistrationCount } =
     useAdminRegistrationNotifications()
@@ -385,6 +385,7 @@ export function CustomersManagementView() {
             statusFilter={statusFilter}
             registrationFilter={registrationFilter}
             hasActiveFilters={hasActiveFilters}
+            businessTheme={activeScope === "MANHAR" ? "manhar" : "attach"}
             onSearchChange={(q) => {
               setSearchQuery(q)
               setCurrentPage(1)
@@ -398,6 +399,7 @@ export function CustomersManagementView() {
               setCurrentPage(1)
             }}
             onResetAll={handleResetAll}
+            onAddCustomer={() => setAddOpen(true)}
           />
 
           {/* Bulk WhatsApp Selection Action Bar */}

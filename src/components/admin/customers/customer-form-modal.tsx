@@ -6,6 +6,7 @@ import { zodResolver } from "@hookform/resolvers/zod"
 import {
   Building2,
   Calendar,
+  Lock,
   Mail,
   MapPin,
   Phone,
@@ -20,6 +21,7 @@ import { StatusBadge } from "@/components/shared/status-badge"
 import {
   addCustomerFormSchema,
   customerFormSchema,
+  DEFAULT_CUSTOMER_PASSWORD,
   GENDER_OPTIONS,
   STATUS_OPTIONS,
   TIER_OPTIONS,
@@ -115,6 +117,7 @@ function AddCustomerModalForm({
       phone: "",
       birthday: "",
       billNumber: "",
+      password: DEFAULT_CUSTOMER_PASSWORD,
     },
   })
 
@@ -125,6 +128,7 @@ function AddCustomerModalForm({
       phone: "",
       birthday: "",
       billNumber: "",
+      password: DEFAULT_CUSTOMER_PASSWORD,
     })
   }, [open, reset])
 
@@ -147,6 +151,7 @@ function AddCustomerModalForm({
       phone: values.phone.trim(),
       birthday: values.birthday,
       billNumber: values.billNumber.trim(),
+      password: values.password,
       registrationDate: todayIso,
       ...branchPayload,
     })
@@ -269,6 +274,19 @@ function AddCustomerModalForm({
             {...register("billNumber")}
           />
         </div>
+
+        {/* Password Field (prefilled with default 1111, editable with built-in show/hide) */}
+        <FormInput
+          label="Password"
+          type="password"
+          placeholder="1111"
+          autoComplete="new-password"
+          leftIcon={<Lock className="size-4" />}
+          hint="Default customer login password is 1111 (editable; use the eye icon to show/hide)."
+          error={errors.password?.message}
+          required
+          {...register("password")}
+        />
 
         <div className="-mx-6 -mb-6 mt-4 flex flex-col-reverse gap-2 rounded-b-2xl border-t border-[#E5DFCF] bg-[#FDFBF7] px-6 py-4 sm:flex-row sm:justify-end">
           <Button

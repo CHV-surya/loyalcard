@@ -1,8 +1,10 @@
 import { after, NextResponse } from "next/server"
-import { and, desc, eq, sql } from "drizzle-orm"
+import { and, desc, eq, or, sql } from "drizzle-orm"
 import { z } from "zod"
+import { auth } from "@/lib/auth"
 import { getDb } from "@/db"
 import {
+  accounts,
   customerNotifications,
   customerProfiles,
   loyaltyMemberships,
@@ -12,6 +14,7 @@ import {
   rewardVouchers,
   stampTransactions,
   storeBills,
+  users,
 } from "@/db/schema"
 import {
   ATTACH_BUSINESS_ID,
@@ -25,6 +28,7 @@ import {
   resolveSessionLocationScope,
 } from "@/lib/business-scope"
 import {
+  computeInitials,
   generateNextMembershipCode,
   normalizePhone,
 } from "@/lib/server-auth-helpers"
@@ -79,6 +83,11 @@ const createCustomerBodySchema = z.object({
       /^[A-Za-z0-9][A-Za-z0-9\-/._\s]{0,63}$/,
       "Enter a valid bill number"
     ),
+  password: z
+    .string()
+    .min(4, "Password must be at least 4 characters")
+    .max(128, "Password cannot exceed 128 characters")
+    .default("1111"),
   email: z.string().trim().email("Enter a valid email address").optional().or(z.literal("")),
   gender: z
     .enum(["Female", "Male", "Non-binary", "Prefer not to say", ""])
@@ -410,34 +419,56 @@ export async function POST(request: Request) {
           : `member.${phoneNormalized}@mobile.manhar.local`
 
     const db = getDb()
-    const [existingPhone] = await db
-      .select({
-        id: customerProfiles.id,
-        fullName: customerProfiles.fullName,
-      })
-      .from(customerProfiles)
-      .where(
-        and(
-          eq(customerProfiles.businessId, businessId),
-          eq(customerProfiles.phoneNormalized, phoneNormalized)
+    const [existingPhone, existingAuthUser] = await Promise.all([
+      db
+        .select({
+          id: customerProfiles.id,
+          fullName: customerProfiles.fullName,
+        })
+        .from(customerProfiles)
+        .where(
+          and(
+            eq(customerProfiles.businessId, businessId),
+            eq(customerProfiles.phoneNormalized, phoneNormalized)
+          )
         )
-      )
-      .limit(1)
+        .limit(1),
+      db
+        .select({
+          id: users.id,
+          fullName: users.fullName,
+        })
+        .from(users)
+        .where(
+          and(
+            eq(users.businessId, businessId),
+            or(
+              eq(users.phoneNormalized, phoneNormalized),
+              eq(users.email, cleanEmail)
+            )
+          )
+        )
+        .limit(1),
+    ])
 
-    if (existingPhone) {
+    if (existingPhone[0] || existingAuthUser[0]) {
+      const conflictName =
+        existingPhone[0]?.fullName || existingAuthUser[0]?.fullName || "another customer"
       return NextResponse.json(
         {
           field: "phone",
-          error: `A customer with this phone number already exists (${existingPhone.fullName}).`,
+          error: `A customer with this phone number already exists (${conflictName}).`,
         },
         { status: 409 }
       )
     }
 
-    const [tierMap, settings] = await Promise.all([
+    const [tierMap, settings, authCtx] = await Promise.all([
       ensureMembershipTierDefaults(db, businessId),
       storeSettingsService.getStoreSettings(db, businessId),
+      auth.$context,
     ])
+    const passwordHash = await authCtx.password.hash(input.password || "1111")
     const tierConfig =
       tierMap.get(requestedTierCode) ??
       DEFAULT_MEMBERSHIP_TIER_CONFIGS[requestedTierCode]
@@ -607,12 +638,41 @@ export async function POST(request: Request) {
       const storedNormalizedBillNumber = displayBillNumber.toUpperCase()
       const activeFirstBadgeCount = badgeExpiryEval.isExpired ? 0 : 1
 
-      // 3. Create immediately APPROVED customer profile (no pending approval)
+      // 3. Create Better Auth customer user + hashed credential account (no plaintext password stored)
+      const [createdAuthUser] = await tx
+        .insert(users)
+        .values({
+          businessId,
+          name: input.fullName,
+          fullName: input.fullName,
+          email: cleanEmail,
+          emailVerified: true,
+          role: "customer",
+          accountType: "customer",
+          phoneNormalized,
+          avatarInitials: computeInitials(input.fullName),
+          isActive: true,
+          createdAt: now,
+          updatedAt: now,
+        })
+        .returning({ id: users.id })
+
+      await tx.insert(accounts).values({
+        userId: createdAuthUser.id,
+        accountId: createdAuthUser.id,
+        providerId: "credential",
+        password: passwordHash,
+        createdAt: now,
+        updatedAt: now,
+      })
+
+      // 4. Create immediately APPROVED customer profile linked to auth user (no pending approval)
       const [profile] = await tx
         .insert(customerProfiles)
         .values({
           businessId,
           locationId: resolvedLocation?.id ?? null,
+          userId: createdAuthUser.id,
           fullName: input.fullName,
           phone: input.phone,
           phoneNormalized,

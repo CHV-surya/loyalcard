@@ -136,6 +136,7 @@ export interface CreateCustomerInput {
   phone: string
   birthday: string
   billNumber: string
+  password?: string
   registrationDate?: string
   email?: string
   gender?: CustomerGender | ""

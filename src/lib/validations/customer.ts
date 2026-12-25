@@ -10,6 +10,7 @@ export const GENDER_OPTIONS = [
 
 export const STATUS_OPTIONS = ["active", "vip", "inactive"] as const
 export const TIER_OPTIONS = ["Silver", "Gold", "Platinum"] as const
+export const DEFAULT_CUSTOMER_PASSWORD = "1111"
 
 export function normalizePhone(phone: string): string {
   const digits = phone.replace(/\D/g, "")
@@ -34,8 +35,8 @@ const phoneFieldSchema = z
   )
 
 /**
- * Simplified 4-field schema for direct Admin & Manager customer registration:
- * Full Name, Phone Number, Date of Birth, and Bill Number.
+ * Simplified 5-field schema for direct Admin & Manager customer registration:
+ * Full Name, Phone Number, Date of Birth, Bill Number, and Password (default: 1111).
  */
 export const addCustomerFormSchema = z.object({
   fullName: z
@@ -54,6 +55,10 @@ export const addCustomerFormSchema = z.object({
       /^[A-Za-z0-9][A-Za-z0-9\-/._\s]{0,63}$/,
       "Enter a valid bill number"
     ),
+  password: z
+    .string()
+    .min(4, "Password must be at least 4 characters")
+    .max(128, "Password cannot exceed 128 characters"),
 })
 
 export const customerFormSchema = z.object({
