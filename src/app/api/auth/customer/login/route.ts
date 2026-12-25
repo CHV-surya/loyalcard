@@ -1,15 +1,17 @@
 import { NextResponse } from "next/server"
 import { and, eq } from "drizzle-orm"
 import { z } from "zod"
+import { hashPassword } from "better-auth/crypto"
 import { auth } from "@/lib/auth"
 import { getDb } from "@/db"
-import { customerProfiles, loyaltyMemberships, users } from "@/db/schema"
+import { accounts, customerProfiles, loyaltyMemberships, users } from "@/db/schema"
 import { isCustomerRole } from "@/lib/rbac"
 import {
   resolveBusinessByCode,
   resolveLocationForBusiness,
 } from "@/lib/business-scope"
 import {
+  computeInitials,
   copySetCookieHeaders,
   normalizePhone,
   verifyUserCredentialPassword,
@@ -178,12 +180,7 @@ export async function POST(request: Request) {
       if (!isEmail) {
         const normalized = normalizePhone(identifier)
         const [preApproved] = await db
-          .select({
-            id: customerProfiles.id,
-            approvalStatus: customerProfiles.approvalStatus,
-            userId: customerProfiles.userId,
-            isArchived: customerProfiles.isArchived,
-          })
+          .select()
           .from(customerProfiles)
           .where(
             and(
@@ -199,20 +196,100 @@ export async function POST(request: Request) {
           preApproved.userId === null &&
           preApproved.approvalStatus === "APPROVED"
         ) {
-          return NextResponse.json(
-            {
-              needsPasswordSetup: true,
-              error:
-                "Your membership is already approved! Please tap 'Create an account' once with this mobile number to set your password and sign in immediately.",
-            },
-            { status: 403 }
-          )
+          // For ATTACH, enforce registered branch before provisioning credentials
+          if (
+            targetBusiness.code === "ATTACH" &&
+            selectedLocation &&
+            preApproved.locationId &&
+            preApproved.locationId !== selectedLocation.id
+          ) {
+            const registeredLoc = resolvedBiz.locations.find(
+              (l) => l.id === preApproved.locationId
+            )
+            const registeredLocName =
+              registeredLoc?.shortName ||
+              registeredLoc?.name ||
+              "another location"
+            return NextResponse.json(
+              {
+                error: `This ATTACH account is registered under ${registeredLocName}. Please select ${registeredLocName} to sign in.`,
+              },
+              { status: 403 }
+            )
+          }
+
+          // Auto-provision credentials with default password `1111` for any legacy
+          // unlinked Admin-approved profile so the customer signs in immediately.
+          if (password === "1111") {
+            const cleanEmail =
+              preApproved.email?.trim().toLowerCase() ||
+              (targetBusiness.code === "ATTACH"
+                ? `member.${normalized}@mobile.attach.local`
+                : `member.${normalized}@mobile.manhar.local`)
+            const passwordHash = await hashPassword("1111")
+            const now = new Date()
+
+            const provisionedUser = await db.transaction(async (tx) => {
+              const [newUser] = await tx
+                .insert(users)
+                .values({
+                  businessId: targetBusiness.id,
+                  name: preApproved.fullName,
+                  fullName: preApproved.fullName,
+                  email: cleanEmail,
+                  emailVerified: true,
+                  role: "customer",
+                  accountType: "customer",
+                  phoneNormalized: normalized,
+                  avatarInitials: computeInitials(preApproved.fullName),
+                  isActive: true,
+                  createdAt: now,
+                  updatedAt: now,
+                })
+                .returning({
+                  id: users.id,
+                  businessId: users.businessId,
+                  email: users.email,
+                  name: users.name,
+                  fullName: users.fullName,
+                  role: users.role,
+                  avatarInitials: users.avatarInitials,
+                  isActive: users.isActive,
+                  deletedAt: users.deletedAt,
+                })
+
+              await tx.insert(accounts).values({
+                userId: newUser.id,
+                accountId: newUser.id,
+                providerId: "credential",
+                password: passwordHash,
+                createdAt: now,
+                updatedAt: now,
+              })
+
+              await tx
+                .update(customerProfiles)
+                .set({ userId: newUser.id, updatedAt: now })
+                .where(eq(customerProfiles.id, preApproved.id))
+
+              return newUser
+            })
+
+            dbUser = provisionedUser
+          } else {
+            return NextResponse.json(
+              { error: "Invalid email/mobile number or password." },
+              { status: 401 }
+            )
+          }
         }
       }
-      return NextResponse.json(
-        { error: "Invalid email/mobile number or password." },
-        { status: 401 }
-      )
+      if (!dbUser || dbUser.deletedAt || dbUser.businessId !== targetBusiness.id) {
+        return NextResponse.json(
+          { error: "Invalid email/mobile number or password." },
+          { status: 401 }
+        )
+      }
     }
 
     if (!dbUser.isActive) {
