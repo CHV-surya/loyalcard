@@ -19,7 +19,7 @@ export function notifyCustomersRefresh() {
 
 export type CustomerMutationResult =
   | { ok: true; customer: Customer }
-  | { ok: false; error: string; field?: "phone" | "email" }
+  | { ok: false; error: string; field?: "phone" | "email" | "billNumber" }
 
 export function useCustomers() {
   const [customers, setCustomers] = React.useState<Customer[]>([])
@@ -125,7 +125,7 @@ export function useCustomers() {
         const data = (await res.json().catch(() => null)) as {
           customer?: Customer
           error?: string
-          field?: "phone" | "email"
+          field?: "phone" | "email" | "billNumber"
         } | null
 
         if (!res.ok || !data?.customer) {
@@ -164,7 +164,7 @@ export function useCustomers() {
         const data = (await res.json().catch(() => null)) as {
           customer?: Customer
           error?: string
-          field?: "phone" | "email"
+          field?: "phone" | "email" | "billNumber"
         } | null
 
         if (!res.ok || !data?.customer) {

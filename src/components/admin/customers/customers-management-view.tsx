@@ -273,17 +273,16 @@ export function CustomersManagementView() {
               />
               <span className="hidden sm:inline">Refresh</span>
             </Button>
-            {user.role !== "manager" && (
-              <Button
-                type="button"
-                size="default"
-                onClick={() => setAddOpen(true)}
-                className="rounded-xl"
-              >
-                <UserPlus className="size-4" />
-                <span>Add Customer</span>
-              </Button>
-            )}
+            <Button
+              type="button"
+              size="default"
+              data-testid="add-customer-button"
+              onClick={() => setAddOpen(true)}
+              className="rounded-xl"
+            >
+              <UserPlus className="size-4" />
+              <span>Add Customer</span>
+            </Button>
           </>
         }
       />
@@ -459,7 +458,10 @@ export function CustomersManagementView() {
               setCurrentPage(1)
             }}
             onEdit={(c) => setEditingCustomer(c)}
-            onDelete={(c) => setDeletingCustomer(c)}
+            onDelete={(c) => {
+              if (user.role === "admin") setDeletingCustomer(c)
+            }}
+            canDelete={user.role === "admin"}
             onResetFilters={handleResetAll}
             onAddCustomer={() => setAddOpen(true)}
           />
@@ -485,15 +487,17 @@ export function CustomersManagementView() {
         onSubmitEdit={updateCustomer}
       />
 
-      {/* Delete Customer Confirmation Modal */}
-      <DeleteCustomerModal
-        customer={deletingCustomer}
-        open={Boolean(deletingCustomer)}
-        onOpenChange={(open) => {
-          if (!open) setDeletingCustomer(null)
-        }}
-        onConfirmDelete={handleConfirmDelete}
-      />
+      {/* Delete Customer Confirmation Modal — Super Admin Only */}
+      {user.role === "admin" && (
+        <DeleteCustomerModal
+          customer={deletingCustomer}
+          open={Boolean(deletingCustomer)}
+          onOpenChange={(open) => {
+            if (!open) setDeletingCustomer(null)
+          }}
+          onConfirmDelete={handleConfirmDelete}
+        />
+      )}
 
       {/* Individual & Bulk WhatsApp Messaging Queue Modal */}
       <WhatsAppMessagingModal

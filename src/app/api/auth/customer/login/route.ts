@@ -175,6 +175,40 @@ export async function POST(request: Request) {
     }
 
     if (!dbUser || dbUser.deletedAt || dbUser.businessId !== targetBusiness.id) {
+      if (!isEmail) {
+        const normalized = normalizePhone(identifier)
+        const [preApproved] = await db
+          .select({
+            id: customerProfiles.id,
+            approvalStatus: customerProfiles.approvalStatus,
+            userId: customerProfiles.userId,
+            isArchived: customerProfiles.isArchived,
+          })
+          .from(customerProfiles)
+          .where(
+            and(
+              eq(customerProfiles.businessId, targetBusiness.id),
+              eq(customerProfiles.phoneNormalized, normalized),
+              eq(customerProfiles.isArchived, false)
+            )
+          )
+          .limit(1)
+
+        if (
+          preApproved &&
+          preApproved.userId === null &&
+          preApproved.approvalStatus === "APPROVED"
+        ) {
+          return NextResponse.json(
+            {
+              needsPasswordSetup: true,
+              error:
+                "Your membership is already approved! Please tap 'Create an account' once with this mobile number to set your password and sign in immediately.",
+            },
+            { status: 403 }
+          )
+        }
+      }
       return NextResponse.json(
         { error: "Invalid email/mobile number or password." },
         { status: 401 }

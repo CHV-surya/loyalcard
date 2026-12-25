@@ -134,12 +134,15 @@ export interface Customer {
 export interface CreateCustomerInput {
   fullName: string
   phone: string
-  email: string
   birthday: string
+  billNumber: string
+  registrationDate?: string
+  email?: string
   gender?: CustomerGender | ""
   address?: string
-  registrationDate: string
   tier?: CustomerTier
+  businessCode?: "MANHAR" | "ATTACH"
+  locationCode?: string
 }
 
 export interface UpdateCustomerInput {

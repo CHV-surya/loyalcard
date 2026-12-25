@@ -64,6 +64,7 @@ interface CustomerTableProps {
   onPageSizeChange: (size: number) => void
   onEdit: (customer: Customer) => void
   onDelete: (customer: Customer) => void
+  canDelete?: boolean
   onResetFilters: () => void
   onAddCustomer: () => void
 }
@@ -135,6 +136,7 @@ export function CustomerTable({
   onPageSizeChange,
   onEdit,
   onDelete,
+  canDelete = false,
   onResetFilters,
   onAddCustomer,
 }: CustomerTableProps) {
@@ -463,15 +465,19 @@ export function CustomerTable({
                           <Pencil className="size-3.5 text-[#5B6662]" />
                           <span>Edit Customer</span>
                         </DropdownMenuItem>
-                        <DropdownMenuSeparator className="bg-[#EFEADE]" />
-                        <DropdownMenuItem
-                          variant="destructive"
-                          onClick={() => onDelete(customer)}
-                          className="cursor-pointer rounded-lg px-2.5 py-2 text-xs font-medium"
-                        >
-                          <Trash2 className="size-3.5" />
-                          <span>Delete Customer</span>
-                        </DropdownMenuItem>
+                        {canDelete && (
+                          <>
+                            <DropdownMenuSeparator className="bg-[#EFEADE]" />
+                            <DropdownMenuItem
+                              variant="destructive"
+                              onClick={() => onDelete(customer)}
+                              className="cursor-pointer rounded-lg px-2.5 py-2 text-xs font-medium"
+                            >
+                              <Trash2 className="size-3.5" />
+                              <span>Delete Customer</span>
+                            </DropdownMenuItem>
+                          </>
+                        )}
                       </DropdownMenuContent>
                     </DropdownMenu>
                   </td>
@@ -595,15 +601,17 @@ export function CustomerTable({
                     <Pencil className="size-3" />
                     Edit
                   </Button>
-                  <Button
-                    type="button"
-                    variant="destructive"
-                    size="xs"
-                    onClick={() => onDelete(customer)}
-                  >
-                    <Trash2 className="size-3" />
-                    Delete
-                  </Button>
+                  {canDelete && (
+                    <Button
+                      type="button"
+                      variant="destructive"
+                      size="xs"
+                      onClick={() => onDelete(customer)}
+                    >
+                      <Trash2 className="size-3" />
+                      Delete
+                    </Button>
+                  )}
                 </div>
               </div>
             </div>

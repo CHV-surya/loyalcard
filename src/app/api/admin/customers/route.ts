@@ -1,8 +1,9 @@
 import { after, NextResponse } from "next/server"
-import { and, desc, eq } from "drizzle-orm"
+import { and, desc, eq, sql } from "drizzle-orm"
 import { z } from "zod"
 import { getDb } from "@/db"
 import {
+  customerNotifications,
   customerProfiles,
   loyaltyMemberships,
   membershipTierAssignments,
@@ -12,8 +13,14 @@ import {
   stampTransactions,
   storeBills,
 } from "@/db/schema"
+import {
+  ATTACH_BUSINESS_ID,
+  BUSINESS_PRESETS,
+  type BusinessLocationSummary,
+} from "@/constants/businesses"
 import { requireApiRoles } from "@/lib/server-auth"
 import {
+  resolveBusinessByCode,
   resolveLocationForBusiness,
   resolveSessionLocationScope,
 } from "@/lib/business-scope"
@@ -23,15 +30,33 @@ import {
 } from "@/lib/server-auth-helpers"
 import { checkApiRateLimit } from "@/lib/api-rate-limit"
 import {
+  computeBadgeExpiryDateIso,
+  evaluateBadgeExpiry,
+  toStoreCalendarDateIso,
+} from "@/lib/badge-expiry"
+import {
   DEFAULT_MEMBERSHIP_TIER_CONFIGS,
   normalizeTierCode,
   tierLabelToCode,
 } from "@/lib/membership-rules"
+import { birthdayIsoSchema } from "@/lib/validations/auth"
 import { mapCustomerToDto, uiGenderToDb } from "@/server/mappers"
+import { buildTransactionCode } from "@/server/services/loyalty-transaction.service"
 import { ensureMembershipTierDefaults } from "@/server/services/membership.service"
 import { instagramService } from "@/server/services/instagram.service"
 import { membershipInactivityService } from "@/server/services/membership-inactivity.service"
 import { storeSettingsService } from "@/server/services/store-settings.service"
+
+class DirectRegistrationError extends Error {
+  constructor(
+    public readonly status: number,
+    public readonly field: "phone" | "billNumber" | undefined,
+    message: string
+  ) {
+    super(message)
+    this.name = "DirectRegistrationError"
+  }
+}
 
 const createCustomerBodySchema = z.object({
   fullName: z
@@ -44,10 +69,17 @@ const createCustomerBodySchema = z.object({
     .trim()
     .min(10, "Enter a valid mobile number")
     .regex(/^\+?[0-9\s\-()]{10,20}$/, "Enter a valid phone number format"),
-  email: z.string().trim().email("Enter a valid email address"),
-  birthday: z
+  birthday: birthdayIsoSchema,
+  billNumber: z
     .string()
-    .regex(/^\d{4}-\d{2}-\d{2}$/, "Birthday must be YYYY-MM-DD"),
+    .trim()
+    .min(1, "Bill number is required")
+    .max(64, "Bill number cannot exceed 64 characters")
+    .regex(
+      /^[A-Za-z0-9][A-Za-z0-9\-/._\s]{0,63}$/,
+      "Enter a valid bill number"
+    ),
+  email: z.string().trim().email("Enter a valid email address").optional().or(z.literal("")),
   gender: z
     .enum(["Female", "Male", "Non-binary", "Prefer not to say", ""])
     .optional(),
@@ -59,6 +91,7 @@ const createCustomerBodySchema = z.object({
   tier: z
     .enum(["Silver", "Gold", "Platinum", "silver", "gold", "platinum"])
     .optional(),
+  businessCode: z.enum(["MANHAR", "ATTACH"]).optional(),
   locationCode: z.string().trim().max(64).optional(),
   locationId: z.string().trim().max(64).optional(),
 })
@@ -250,7 +283,10 @@ export async function GET(request: Request) {
 }
 
 export async function POST(request: Request) {
-  const guard = await requireApiRoles(["admin", "staff"], request.headers)
+  const guard = await requireApiRoles(
+    ["admin", "manager", "staff"],
+    request.headers
+  )
   if (!guard.ok) return guard.response
 
   const rate = await checkApiRateLimit({
@@ -264,10 +300,15 @@ export async function POST(request: Request) {
     const body = await request.json().catch(() => null)
     const parsed = createCustomerBodySchema.safeParse(body)
     if (!parsed.success) {
+      const firstIssue = parsed.error.issues[0]
+      const issueField = firstIssue?.path[0]
       return NextResponse.json(
         {
           error:
-            parsed.error.issues[0]?.message ?? "Invalid customer registration payload.",
+            firstIssue?.message ?? "Invalid customer registration payload.",
+          ...(issueField === "phone" || issueField === "billNumber"
+            ? { field: issueField }
+            : {}),
         },
         { status: 400 }
       )
@@ -282,15 +323,91 @@ export async function POST(request: Request) {
       )
     }
 
-    const businessId = guard.context.business.id
-    let resolvedLocation = null
-    if (guard.context.locations.length > 0) {
-      const requestedLoc = input.locationId || input.locationCode
-      resolvedLocation =
-        (requestedLoc
-          ? await resolveLocationForBusiness(businessId, requestedLoc)
-          : null) ?? guard.context.locations[0]
+    const trimmedBillNumber = input.billNumber.trim()
+    const normalizedBillNumber = trimmedBillNumber.toUpperCase()
+    const isSuperAdmin = guard.context.user.role === "admin"
+
+    // Resolve authoritative business & home location:
+    // - Managers & Staff are ALWAYS locked to their server-verified assigned business & location.
+    //   Any businessCode/locationCode submitted by the client is ignored.
+    // - Super Admin can create MANHAR, ATTACH Vizag, or ATTACH Bobbili customers.
+    let targetBusiness = guard.context.business
+    let targetLocations: BusinessLocationSummary[] = guard.context.locations
+    let resolvedLocation: BusinessLocationSummary | null = null
+
+    if (isSuperAdmin) {
+      if (input.businessCode) {
+        const resolvedBiz = await resolveBusinessByCode(input.businessCode)
+        targetBusiness = resolvedBiz.business
+        targetLocations = resolvedBiz.locations
+      }
+      if (targetBusiness.code === "ATTACH") {
+        const requestedLoc = input.locationId || input.locationCode
+        if (requestedLoc) {
+          resolvedLocation = await resolveLocationForBusiness(
+            targetBusiness.id,
+            requestedLoc
+          )
+          if (!resolvedLocation) {
+            return NextResponse.json(
+              {
+                error:
+                  "Please select a valid ATTACH location (Visakhapatnam or Bobbili).",
+              },
+              { status: 400 }
+            )
+          }
+        } else {
+          resolvedLocation =
+            guard.context.selectedLocation ?? targetLocations[0] ?? null
+        }
+      } else {
+        resolvedLocation = null
+      }
+    } else {
+      // Manager or Staff: strictly bound to assigned business & location
+      targetBusiness = guard.context.business
+      if (targetBusiness.code === "ATTACH") {
+        resolvedLocation =
+          guard.context.assignedLocation ??
+          guard.context.selectedLocation ??
+          guard.context.locations[0] ??
+          null
+        if (!resolvedLocation) {
+          return NextResponse.json(
+            {
+              error:
+                "Your manager account is not assigned to an ATTACH location. Contact your Super Administrator.",
+            },
+            { status: 403 }
+          )
+        }
+      } else {
+        resolvedLocation = null
+      }
     }
+
+    const businessId = targetBusiness.id
+
+    // Only Super Admin can assign non-default tiers (Gold/Platinum) during creation
+    const requestedTierCode = input.tier ? tierLabelToCode(input.tier) : "silver"
+    if (requestedTierCode !== "silver" && !isSuperAdmin) {
+      return NextResponse.json(
+        {
+          error:
+            "Only Store Administrators can assign Gold or Platinum membership categories.",
+        },
+        { status: 403 }
+      )
+    }
+
+    // Deterministic business-scoped internal email when email is omitted from simplified form
+    const cleanEmail =
+      input.email && input.email.trim().length > 0
+        ? input.email.trim().toLowerCase()
+        : targetBusiness.code === "ATTACH"
+          ? `member.${phoneNormalized}@mobile.attach.local`
+          : `member.${phoneNormalized}@mobile.manhar.local`
 
     const db = getDb()
     const [existingPhone] = await db
@@ -317,21 +434,6 @@ export async function POST(request: Request) {
       )
     }
 
-    // Only Admin can assign non-default tiers (Gold/Platinum) during creation
-    const requestedTierCode = input.tier ? tierLabelToCode(input.tier) : "silver"
-    if (
-      requestedTierCode !== "silver" &&
-      guard.context.user.role !== "admin"
-    ) {
-      return NextResponse.json(
-        {
-          error:
-            "Only Store Administrators can assign Gold or Platinum membership categories.",
-        },
-        { status: 403 }
-      )
-    }
-
     const [tierMap, settings] = await Promise.all([
       ensureMembershipTierDefaults(db, businessId),
       storeSettingsService.getStoreSettings(db, businessId),
@@ -341,11 +443,171 @@ export async function POST(request: Request) {
       DEFAULT_MEMBERSHIP_TIER_CONFIGS[requestedTierCode]
 
     const membershipCode = await generateNextMembershipCode()
-    const todayIso = input.registrationDate ?? new Date().toISOString().slice(0, 10)
+    const storeTimezone = settings.storeTimezone
     const stampsPerCard = settings.stampsPerCard
     const now = new Date()
+    const todayIso =
+      input.registrationDate ?? toStoreCalendarDateIso(now, storeTimezone)
+    const creatorName = guard.context.user.name || `${targetBusiness.name} Admin`
+    const creatorRole: "admin" | "staff" =
+      guard.context.user.role === "admin" ? "admin" : "staff"
 
     const created = await db.transaction(async (tx) => {
+      // 1. Validate bill number uniqueness across existing customers & badges in this business
+      const [existingOwnerByNum] = await tx
+        .select({ id: customerProfiles.id })
+        .from(customerProfiles)
+        .where(
+          and(
+            eq(customerProfiles.businessId, businessId),
+            eq(
+              customerProfiles.firstPurchaseBillNumberNormalized,
+              normalizedBillNumber
+            )
+          )
+        )
+        .limit(1)
+
+      if (existingOwnerByNum) {
+        throw new DirectRegistrationError(
+          409,
+          "billNumber",
+          "This bill number is already assigned to another customer."
+        )
+      }
+
+      const [existingStampByBill] = await tx
+        .select({ id: stampTransactions.id })
+        .from(stampTransactions)
+        .where(
+          and(
+            eq(stampTransactions.businessId, businessId),
+            sql`upper(${stampTransactions.invoiceNumber}) = ${normalizedBillNumber}`
+          )
+        )
+        .limit(1)
+
+      if (existingStampByBill) {
+        throw new DirectRegistrationError(
+          409,
+          "billNumber",
+          "This bill number is already linked to an existing loyalty badge."
+        )
+      }
+
+      // 2. Check whether a matching bill already exists in `store_bills` (Scenario A vs Scenario B)
+      let [existingBillRow] = await tx
+        .select()
+        .from(storeBills)
+        .where(
+          and(
+            eq(storeBills.businessId, businessId),
+            eq(storeBills.manualBillNumberNormalized, normalizedBillNumber)
+          )
+        )
+        .limit(1)
+        .for("update")
+
+      if (!existingBillRow) {
+        ;[existingBillRow] = await tx
+          .select()
+          .from(storeBills)
+          .where(
+            and(
+              eq(storeBills.businessId, businessId),
+              eq(storeBills.billCode, normalizedBillNumber)
+            )
+          )
+          .limit(1)
+          .for("update")
+      }
+
+      // Scenario A: existing bill found -> verify ownership & first-purchase eligibility
+      if (existingBillRow) {
+        if (existingBillRow.customerId) {
+          throw new DirectRegistrationError(
+            409,
+            "billNumber",
+            "This bill is already linked to another customer."
+          )
+        }
+
+        const [existingLinkedById] = await tx
+          .select({ id: customerProfiles.id })
+          .from(customerProfiles)
+          .where(eq(customerProfiles.firstPurchaseBillId, existingBillRow.id))
+          .limit(1)
+
+        if (existingLinkedById) {
+          throw new DirectRegistrationError(
+            409,
+            "billNumber",
+            "This bill is already linked to another customer."
+          )
+        }
+
+        const billAmount = Number(existingBillRow.originalAmountInr)
+        const billedAtDate = existingBillRow.billedAt
+          ? new Date(existingBillRow.billedAt)
+          : null
+        const hasValidPurchaseDate =
+          billedAtDate !== null && !Number.isNaN(billedAtDate.getTime())
+
+        if (
+          existingBillRow.isExchangePurchase ||
+          existingBillRow.stampTransactionId !== null ||
+          existingBillRow.badgeEarned ||
+          existingBillRow.rewardRedemptionId !== null ||
+          !Number.isFinite(billAmount) ||
+          billAmount < tierConfig.minQualifyingPurchaseInr ||
+          !hasValidPurchaseDate
+        ) {
+          let reason = ""
+          if (existingBillRow.isExchangePurchase) {
+            reason = " Exchange purchases are not eligible for loyalty badges."
+          } else if (
+            existingBillRow.stampTransactionId !== null ||
+            existingBillRow.badgeEarned
+          ) {
+            reason = " A loyalty badge has already been issued for this bill."
+          } else if (existingBillRow.rewardRedemptionId !== null) {
+            reason = " Reward redemption bills cannot be used as a first purchase."
+          } else if (billAmount < tierConfig.minQualifyingPurchaseInr) {
+            reason = ` Minimum qualifying purchase for ${tierConfig.displayName} is ₹${tierConfig.minQualifyingPurchaseInr.toLocaleString("en-IN")}.`
+          }
+          throw new DirectRegistrationError(
+            400,
+            "billNumber",
+            `This bill is not eligible for first-purchase association.${reason}`
+          )
+        }
+      }
+
+      // Scenario A uses existing bill timestamp; Scenario B uses registration timestamp (NO fake bill!)
+      const purchaseDate = existingBillRow
+        ? new Date(existingBillRow.billedAt)
+        : now
+      const purchaseDateIso = toStoreCalendarDateIso(
+        purchaseDate,
+        storeTimezone
+      )
+      const badgeExpiryDateIso = computeBadgeExpiryDateIso(
+        purchaseDate,
+        storeTimezone
+      )
+      const badgeExpiryEval = evaluateBadgeExpiry({
+        issuedAt: purchaseDate,
+        storedExpiryDateIso: badgeExpiryDateIso,
+        now,
+        timeZone: storeTimezone,
+      })
+      const displayBillNumber = existingBillRow
+        ? existingBillRow.manualBillNumber || existingBillRow.billCode
+        : trimmedBillNumber
+      const storedNormalizedBillNumber = displayBillNumber.toUpperCase()
+      const activeFirstBadgeCount = badgeExpiryEval.isExpired ? 0 : 1
+
+      // 3. Create immediately APPROVED customer profile (no pending approval)
       const [profile] = await tx
         .insert(customerProfiles)
         .values({
@@ -354,22 +616,26 @@ export async function POST(request: Request) {
           fullName: input.fullName,
           phone: input.phone,
           phoneNormalized,
-          email: input.email.toLowerCase(),
+          email: cleanEmail,
           birthday: input.birthday,
           gender: uiGenderToDb(input.gender),
           address: input.address || null,
           registrationDate: todayIso,
-          lastVisitDate: todayIso,
+          registrationRequestedAt: now,
+          lastVisitDate: purchaseDateIso,
           totalVisits: 1,
           status: "active",
           approvalStatus: "APPROVED",
           approvedAt: now,
           approvedByUserId: guard.context.user.id,
-          approvedByNameSnapshot:
-            guard.context.user.name || `${guard.context.business.name} Admin`,
+          approvedByNameSnapshot: creatorName,
+          firstPurchaseBillId: existingBillRow ? existingBillRow.id : null,
+          firstPurchaseBillNumber: displayBillNumber,
+          firstPurchaseBillNumberNormalized: storedNormalizedBillNumber,
         })
         .returning()
 
+      // 4. Activate membership immediately with 1/8 first badge credited
       const [membership] = await tx
         .insert(loyaltyMemberships)
         .values({
@@ -381,11 +647,14 @@ export async function POST(request: Request) {
           tier: requestedTierCode,
           status: "active",
           currentCycleNumber: 1,
-          currentStamps: 0,
+          currentStamps: activeFirstBadgeCount,
           stampsPerCard,
+          lifetimeStampsEarned: 1,
+          lifetimeRewardsRedeemed: 0,
           membershipFeeInr: tierConfig.membershipFeeInr.toFixed(2),
           tierAssignedAt: now,
           tierAssignedByUserId: guard.context.user.id,
+          lastQualifyingActivityAt: purchaseDate,
         })
         .returning()
 
@@ -402,41 +671,144 @@ export async function POST(request: Request) {
           minQualifyingPurchaseSnapshotInr:
             tierConfig.minQualifyingPurchaseInr.toFixed(2),
           assignedByUserId: guard.context.user.id,
-          assignedByNameSnapshot:
-            guard.context.user.name || `${guard.context.business.name} Admin`,
-          notes: "Initial membership assignment at registration",
+          assignedByNameSnapshot: creatorName,
+          notes: `Direct registration with First Purchase Bill ${displayBillNumber}`,
           assignedAt: now,
         })
         .returning()
+
+      // 5. Award exactly ONE first badge linked to the entered bill number (idempotent key)
+      const [firstBadge] = await tx
+        .insert(stampTransactions)
+        .values({
+          businessId,
+          locationId: resolvedLocation?.id ?? null,
+          transactionCode: buildTransactionCode(),
+          customerId: profile.id,
+          membershipId: membership.id,
+          membershipCodeSnapshot: membership.membershipCode,
+          customerNameSnapshot: profile.fullName,
+          cycleNumber: 1,
+          stampsIssued: 1,
+          previousStamps: 0,
+          newStamps: 1,
+          stampsThresholdSnapshot: stampsPerCard,
+          membershipTierSnapshot: requestedTierCode,
+          qualifyingThresholdSnapshotInr:
+            tierConfig.minQualifyingPurchaseInr.toFixed(2),
+          source: "REGISTRATION_APPROVAL",
+          status: "completed",
+          staffUserId: guard.context.user.id,
+          staffNameSnapshot: creatorName,
+          staffRoleSnapshot: creatorRole,
+          purchaseAmountInr: existingBillRow
+            ? existingBillRow.originalAmountInr
+            : null,
+          purchaseNote: existingBillRow?.itemDescription
+            ? existingBillRow.itemDescription
+            : `First Purchase · Bill ${displayBillNumber}`,
+          invoiceNumber: displayBillNumber,
+          rewardUnlockedTitleSnapshot: null,
+          idempotencyKey: `reg-approval-badge:${profile.id}`,
+          issuedAt: purchaseDate,
+          expiryDate: badgeExpiryDateIso,
+        })
+        .onConflictDoNothing()
+        .returning()
+
+      // 6. Scenario A only: associate existing `store_bills` row without altering amounts/discounts/date
+      let linkedBillRow: typeof storeBills.$inferSelect | null = null
+      if (existingBillRow && firstBadge) {
+        const [updatedBill] = await tx
+          .update(storeBills)
+          .set({
+            customerId: profile.id,
+            membershipId: membership.id,
+            membershipCodeSnapshot: membership.membershipCode,
+            customerNameSnapshot: profile.fullName,
+            membershipTierSnapshot: requestedTierCode,
+            badgeEarned: true,
+            stampTransactionId: firstBadge.id,
+          })
+          .where(eq(storeBills.id, existingBillRow.id))
+          .returning()
+        linkedBillRow = updatedBill ?? existingBillRow
+      }
 
       await tx.insert(notificationPreferences).values({
         customerId: profile.id,
       })
 
-      // Deliver all previously published Instagram Reels & Posts to the newly created customer
+      // 7. Create welcome notification + backfill previously posted Instagram Reels & Posts
+      const bizPreset =
+        businessId === ATTACH_BUSINESS_ID
+          ? BUSINESS_PRESETS.ATTACH
+          : BUSINESS_PRESETS.MANHAR
+      await tx
+        .insert(customerNotifications)
+        .values({
+          businessId,
+          customerId: profile.id,
+          category: "loyalty_updates",
+          categoryLabel: "Registration Approved",
+          title: `Welcome to ${bizPreset.displayName}!`,
+          preview: `Your membership (${membership.membershipCode}) is active and your 1st loyalty badge (Bill ${displayBillNumber}) has been credited!`,
+          details: `Your ${bizPreset.displayName} membership (${membership.membershipCode}) is active and your 1st loyalty badge (${activeFirstBadgeCount}/${stampsPerCard}) has been linked to Bill ${displayBillNumber}.`,
+          actionLabel: "Open Loyalty Card",
+          actionHref: "/customer/card",
+          isRead: false,
+          dedupeKey: `reg-approved:${profile.id}`,
+        })
+        .onConflictDoNothing({ target: customerNotifications.dedupeKey })
+
       await instagramService.backfillPublishedUpdatesForCustomer(tx, {
         businessId,
         customerId: profile.id,
       })
 
-      return { profile, membership, assignment }
+      return {
+        profile,
+        membership,
+        assignment,
+        firstBadge,
+        linkedBillRow,
+      }
+    })
+
+    const dto = mapCustomerToDto({
+      profile: created.profile,
+      membership: created.membership,
+      stamps: created.firstBadge ? [created.firstBadge] : [],
+      vouchers: [],
+      redemptions: [],
+      bills: created.linkedBillRow ? [created.linkedBillRow] : [],
+      tierConfig,
+      tierAssignments: [created.assignment],
     })
 
     return NextResponse.json(
       {
-        customer: mapCustomerToDto({
-          profile: created.profile,
-          membership: created.membership,
-          stamps: [],
-          vouchers: [],
-          redemptions: [],
-          tierConfig,
-          tierAssignments: [created.assignment],
-        }),
+        customer: {
+          ...dto,
+          businessId: created.profile.businessId,
+          locationId: created.profile.locationId ?? null,
+          locationCode: resolvedLocation?.code ?? null,
+          locationName: resolvedLocation?.name ?? null,
+          locationShortName: resolvedLocation?.shortName ?? null,
+        },
       },
       { status: 201 }
     )
   } catch (error) {
+    if (error instanceof DirectRegistrationError) {
+      return NextResponse.json(
+        {
+          error: error.message,
+          ...(error.field ? { field: error.field } : {}),
+        },
+        { status: error.status }
+      )
+    }
     console.error("[POST /api/admin/customers] Failed:", error)
     return NextResponse.json(
       { error: "Unable to register customer in database." },

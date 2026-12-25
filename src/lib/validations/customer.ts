@@ -1,4 +1,5 @@
 import { z } from "zod"
+import { birthdayIsoSchema } from "@/lib/validations/auth"
 
 export const GENDER_OPTIONS = [
   "Female",
@@ -19,34 +20,55 @@ export function normalizePhone(phone: string): string {
   return digits
 }
 
+const phoneFieldSchema = z
+  .string()
+  .trim()
+  .min(10, "Enter a valid phone number")
+  .regex(/^\+?[0-9\s\-()]{10,18}$/, "Enter a valid phone number format")
+  .refine(
+    (val) => {
+      const len = normalizePhone(val).length
+      return len >= 10 && len <= 15
+    },
+    "Phone number must contain 10 to 15 digits"
+  )
+
+/**
+ * Simplified 4-field schema for direct Admin & Manager customer registration:
+ * Full Name, Phone Number, Date of Birth, and Bill Number.
+ */
+export const addCustomerFormSchema = z.object({
+  fullName: z
+    .string()
+    .trim()
+    .min(2, "Full name must be at least 2 characters")
+    .max(80, "Full name cannot exceed 80 characters"),
+  phone: phoneFieldSchema,
+  birthday: birthdayIsoSchema,
+  billNumber: z
+    .string()
+    .trim()
+    .min(1, "Bill number is required")
+    .max(64, "Bill number cannot exceed 64 characters")
+    .regex(
+      /^[A-Za-z0-9][A-Za-z0-9\-/._\s]{0,63}$/,
+      "Enter a valid bill number"
+    ),
+})
+
 export const customerFormSchema = z.object({
   fullName: z
     .string()
     .trim()
     .min(2, "Full name must be at least 2 characters")
     .max(80, "Full name cannot exceed 80 characters"),
-  phone: z
-    .string()
-    .trim()
-    .min(10, "Enter a valid phone number")
-    .regex(/^\+?[0-9\s\-()]{10,18}$/, "Enter a valid phone number format")
-    .refine(
-      (val) => {
-        const len = normalizePhone(val).length
-        return len >= 10 && len <= 15
-      },
-      "Phone number must contain 10 to 15 digits"
-    ),
+  phone: phoneFieldSchema,
   email: z
     .string()
     .trim()
     .min(1, "Email address is required")
     .email("Enter a valid email address"),
-  birthday: z
-    .string()
-    .min(1, "Date of birth is required")
-    .regex(/^\d{4}-\d{2}-\d{2}$/, "Use a valid date")
-    .refine((val) => val <= "2026-12-13", "Date of birth cannot be in the future"),
+  birthday: birthdayIsoSchema,
   gender: z.union([z.enum(GENDER_OPTIONS), z.literal("")]).optional(),
   address: z
     .string()
@@ -57,4 +79,5 @@ export const customerFormSchema = z.object({
   tier: z.enum(TIER_OPTIONS).optional(),
 })
 
+export type AddCustomerFormValues = z.infer<typeof addCustomerFormSchema>
 export type CustomerFormValues = z.infer<typeof customerFormSchema>

@@ -64,7 +64,7 @@ export function CustomerSignupForm({
       return
     }
     try {
-      await signup({
+      const createdCustomer = await signup({
         name: values.fullName,
         phone: values.phone,
         birthday: values.birthday,
@@ -72,6 +72,15 @@ export function CustomerSignupForm({
         businessCode,
         locationCode,
       })
+      if (createdCustomer.approvalStatus === "APPROVED") {
+        vastraToast.success(
+          `Welcome to ${shortBrand}!`,
+          "Your membership is active and ready to use."
+        )
+        router.push(ROUTES.customer.home)
+        router.refresh()
+        return
+      }
       vastraToast.success(
         "Registration submitted",
         `Your ${displayBrand} registration is awaiting Admin approval.`

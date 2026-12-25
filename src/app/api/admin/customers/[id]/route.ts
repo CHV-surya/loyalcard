@@ -225,17 +225,39 @@ export async function PATCH(
   request: Request,
   context: { params: Promise<{ id: string }> }
 ) {
-  const guard = await requireApiRoles(["admin", "staff"], request.headers)
+  const guard = await requireApiRoles(
+    ["admin", "manager", "staff"],
+    request.headers
+  )
   if (!guard.ok) return guard.response
 
   try {
     const { id } = await context.params
     const businessId = guard.context.business.id
-    const existing = await findCustomerProfile(id, businessId)
+    const existing = await findCustomerProfile(
+      id,
+      businessId,
+      guard.context.isOverallOverview
+    )
     if (!existing) {
       return NextResponse.json(
         { error: "Customer record not found." },
         { status: 404 }
+      )
+    }
+
+    // Location Managers can only edit customers within their assigned business & location
+    if (
+      guard.context.user.role === "manager" &&
+      guard.context.assignedLocation &&
+      existing.locationId &&
+      existing.locationId !== guard.context.assignedLocation.id
+    ) {
+      return NextResponse.json(
+        {
+          error: `You can only edit customers registered under ${guard.context.assignedLocation.shortName}.`,
+        },
+        { status: 403 }
       )
     }
 
@@ -397,7 +419,7 @@ export async function DELETE(
     const { id } = await context.params
     const result = await customerDeletionService.permanentlyDeleteCustomer(
       id,
-      guard.context.business.id
+      guard.context.isOverallOverview ? undefined : guard.context.business.id
     )
 
     if (result.alreadyDeleted || !result.deleted) {

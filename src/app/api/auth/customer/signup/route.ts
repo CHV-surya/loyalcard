@@ -166,6 +166,26 @@ export async function POST(request: Request) {
 
     const unlinkedProfile = existingProfiles.find((p) => p.userId === null)
 
+    // Preserve pre-registered ATTACH home location if Admin/Manager created this customer
+    if (
+      unlinkedProfile &&
+      targetBusiness.code === "ATTACH" &&
+      unlinkedProfile.locationId &&
+      selectedLocation &&
+      unlinkedProfile.locationId !== selectedLocation.id
+    ) {
+      const homeLoc = resolvedBiz.locations.find(
+        (loc) => loc.id === unlinkedProfile.locationId
+      )
+      const homeLocName = homeLoc?.shortName || homeLoc?.name || "your registered branch"
+      return NextResponse.json(
+        {
+          error: `Your ATTACH membership is registered under ${homeLocName}. Please select ${homeLocName} to activate your account.`,
+        },
+        { status: 403 }
+      )
+    }
+
     // 3. Create Better Auth user + credential account + DB session cookie.
     const authResponse = await auth.api.signUpEmail({
       body: {
@@ -235,12 +255,12 @@ export async function POST(request: Request) {
             .set({
               userId: createdUserId,
               businessId: targetBusiness.id,
-              locationId: selectedLocation?.id ?? unlinkedProfile.locationId,
-              fullName,
+              locationId: unlinkedProfile.locationId ?? selectedLocation?.id ?? null,
+              fullName: unlinkedProfile.fullName || fullName,
               email: unlinkedProfile.email || email,
               phone,
               phoneNormalized,
-              birthday,
+              birthday: unlinkedProfile.birthday || birthday,
               updatedAt: now,
             })
             .where(eq(customerProfiles.id, unlinkedProfile.id))

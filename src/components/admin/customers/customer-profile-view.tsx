@@ -1080,13 +1080,15 @@ export function CustomerProfileView({ customerId }: CustomerProfileViewProps) {
         onSubmitEdit={updateCustomer}
       />
 
-      {/* Delete Modal */}
-      <DeleteCustomerModal
-        customer={customer}
-        open={deleteOpen}
-        onOpenChange={setDeleteOpen}
-        onConfirmDelete={handleConfirmDelete}
-      />
+      {/* Delete Modal — Super Admin Only */}
+      {user.role === "admin" && (
+        <DeleteCustomerModal
+          customer={customer}
+          open={deleteOpen}
+          onOpenChange={setDeleteOpen}
+          onConfirmDelete={handleConfirmDelete}
+        />
+      )}
 
       {/* Admin Badge & Associated Bill Inspection Modal */}
       <VastraModal
