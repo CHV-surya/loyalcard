@@ -94,41 +94,165 @@ export interface VerifiedSessionContext {
   } | null
 }
 
+export type SessionResolutionFailureReason =
+  | "NO_SESSION"
+  | "SESSION_EXPIRED"
+  | "ACCOUNT_INACTIVE"
+  | "STAFF_INACTIVE"
+  | "TRANSIENT_ERROR"
+
+export type SessionResolutionResult =
+  | { ok: true; context: VerifiedSessionContext }
+  | { ok: false; reason: SessionResolutionFailureReason }
+
+function isTransientDbOrSocketError(err: unknown): boolean {
+  if (!err) return false
+  const msg =
+    err instanceof Error
+      ? `${err.name} ${err.message} ${String((err as { cause?: unknown }).cause ?? "")}`
+      : String(err)
+  return /ECONNRESET|ETIMEDOUT|EPIPE|fetch failed|socket|websocket|ErrorEvent|Connection terminated|terminating connection|timeout|57P01|08006|08003/i.test(
+    msg
+  )
+}
+
+function hasBetterAuthSessionCookie(cookieHeader: string | null): boolean {
+  if (!cookieHeader) return false
+  return /(?:^|;\s*)(?:__Secure-)?better-auth\.session_token=[^;\s]+/.test(
+    cookieHeader
+  )
+}
+
+async function getBetterAuthSessionWithRetry(
+  reqHeaders: Headers,
+  disableRefresh: boolean
+) {
+  let lastError: unknown = null
+  for (let attempt = 0; attempt < 2; attempt += 1) {
+    try {
+      return await auth.api.getSession({
+        headers: reqHeaders,
+        ...(disableRefresh ? { query: { disableRefresh: true } } : {}),
+      })
+    } catch (err) {
+      lastError = err
+      if (attempt === 0 && isTransientDbOrSocketError(err)) {
+        await new Promise((r) => setTimeout(r, 120))
+        continue
+      }
+      throw err
+    }
+  }
+  throw lastError
+}
+
 /**
  * Authoritative server-side session & role resolver backed by Neon PostgreSQL.
  * Never relies on client-provided role claims or unverified cookie presence.
+ * Retries once on transient Neon idle WebSocket drops and distinguishes expired
+ * sessions, inactive accounts, and transient DB connectivity issues.
  */
-async function resolveVerifiedServerSessionInternal(
-  customHeaders?: Headers
-): Promise<VerifiedSessionContext | null> {
+async function resolveVerifiedServerSessionDetailed(
+  customHeaders?: Headers,
+  options?: { disableRefresh?: boolean }
+): Promise<SessionResolutionResult> {
   const reqHeaders = customHeaders ?? (await headers())
-  const session = await auth.api.getSession({
-    headers: reqHeaders,
-  })
+  const cookieHeader = reqHeaders.get("cookie")
+  const hadSessionCookie = hasBetterAuthSessionCookie(cookieHeader)
+
+  let session: Awaited<ReturnType<typeof auth.api.getSession>> | null = null
+  try {
+    session = await getBetterAuthSessionWithRetry(
+      reqHeaders,
+      Boolean(options?.disableRefresh)
+    )
+  } catch (err) {
+    if (isTransientDbOrSocketError(err)) {
+      console.warn(
+        "[server-auth] Transient error validating session:",
+        err instanceof Error ? err.message : String(err)
+      )
+      return { ok: false, reason: "TRANSIENT_ERROR" }
+    }
+    console.error("[server-auth] Unexpected session verification error:", err)
+    return {
+      ok: false,
+      reason: hadSessionCookie ? "SESSION_EXPIRED" : "NO_SESSION",
+    }
+  }
 
   if (!session?.user?.id || !session.session?.id) {
-    return null
+    return {
+      ok: false,
+      reason: hadSessionCookie ? "SESSION_EXPIRED" : "NO_SESSION",
+    }
   }
 
   const db = getDb()
-  const [dbUser] = await db
-    .select({
-      id: users.id,
-      businessId: users.businessId,
-      email: users.email,
-      name: users.name,
-      fullName: users.fullName,
-      role: users.role,
-      avatarInitials: users.avatarInitials,
-      isActive: users.isActive,
-      deletedAt: users.deletedAt,
-    })
-    .from(users)
-    .where(eq(users.id, session.user.id))
-    .limit(1)
+  let dbUser:
+    | {
+        id: string
+        businessId: string
+        email: string
+        name: string
+        fullName: string
+        role: string
+        avatarInitials: string
+        isActive: boolean
+        deletedAt: Date | null
+      }
+    | undefined
 
-  if (!dbUser || !dbUser.isActive || dbUser.deletedAt) {
-    return null
+  try {
+    const rows = await db
+      .select({
+        id: users.id,
+        businessId: users.businessId,
+        email: users.email,
+        name: users.name,
+        fullName: users.fullName,
+        role: users.role,
+        avatarInitials: users.avatarInitials,
+        isActive: users.isActive,
+        deletedAt: users.deletedAt,
+      })
+      .from(users)
+      .where(eq(users.id, session.user.id))
+      .limit(1)
+    dbUser = rows[0]
+  } catch (err) {
+    if (isTransientDbOrSocketError(err)) {
+      const retryRows = await db
+        .select({
+          id: users.id,
+          businessId: users.businessId,
+          email: users.email,
+          name: users.name,
+          fullName: users.fullName,
+          role: users.role,
+          avatarInitials: users.avatarInitials,
+          isActive: users.isActive,
+          deletedAt: users.deletedAt,
+        })
+        .from(users)
+        .where(eq(users.id, session.user.id))
+        .limit(1)
+        .catch(() => null)
+      if (!retryRows) {
+        return { ok: false, reason: "TRANSIENT_ERROR" }
+      }
+      dbUser = retryRows[0]
+    } else {
+      throw err
+    }
+  }
+
+  if (!dbUser || dbUser.deletedAt) {
+    return { ok: false, reason: "SESSION_EXPIRED" }
+  }
+
+  if (!dbUser.isActive) {
+    return { ok: false, reason: "ACCOUNT_INACTIVE" }
   }
 
   const role = dbUser.role as AppRole
@@ -147,6 +271,9 @@ async function resolveVerifiedServerSessionInternal(
       where: eq(staffProfiles.userId, dbUser.id),
       with: { role: true, location: true },
     })
+    if (staff && !staff.isActive) {
+      return { ok: false, reason: "STAFF_INACTIVE" }
+    }
     if (staff && staff.isActive) {
       authoritativeBusinessId = staff.businessId || dbUser.businessId
       assignedLocationId = staff.locationId ?? null
@@ -288,28 +415,42 @@ async function resolveVerifiedServerSessionInternal(
     : [activeScope]
 
   return {
-    sessionId: session.session.id,
-    activeScope,
-    isOverallOverview,
-    business,
-    locations,
-    assignedLocation,
-    selectedLocation,
-    canSwitchBusiness,
-    allowedBusinesses,
-    allowedScopes,
-    user: {
-      id: dbUser.id,
-      businessId: business.id,
-      email: dbUser.email,
-      name: dbUser.fullName || dbUser.name,
-      role,
-      avatarInitials: dbUser.avatarInitials || "VS",
-      isActive: dbUser.isActive,
+    ok: true,
+    context: {
+      sessionId: session.session.id,
+      activeScope,
+      isOverallOverview,
+      business,
+      locations,
+      assignedLocation,
+      selectedLocation,
+      canSwitchBusiness,
+      allowedBusinesses,
+      allowedScopes,
+      user: {
+        id: dbUser.id,
+        businessId: business.id,
+        email: dbUser.email,
+        name: dbUser.fullName || dbUser.name,
+        role,
+        avatarInitials: dbUser.avatarInitials || "VS",
+        isActive: dbUser.isActive,
+      },
+      staffProfile: staffInfo,
+      customerProfile: customerInfo,
     },
-    staffProfile: staffInfo,
-    customerProfile: customerInfo,
   }
+}
+
+async function resolveVerifiedServerSessionInternal(
+  customHeaders?: Headers,
+  options?: { disableRefresh?: boolean }
+): Promise<VerifiedSessionContext | null> {
+  const result = await resolveVerifiedServerSessionDetailed(
+    customHeaders,
+    options
+  )
+  return result.ok ? result.context : null
 }
 
 const getCachedRequestSession = cache(async () =>
@@ -321,12 +462,13 @@ const getCachedRequestSession = cache(async () =>
  * Deduplicates repeated calls within the same RSC render pass via React.cache().
  */
 export async function getVerifiedServerSession(
-  customHeaders?: Headers
+  customHeaders?: Headers,
+  options?: { disableRefresh?: boolean }
 ): Promise<VerifiedSessionContext | null> {
-  if (!customHeaders) {
+  if (!customHeaders && !options) {
     return getCachedRequestSession()
   }
-  return resolveVerifiedServerSessionInternal(customHeaders)
+  return resolveVerifiedServerSessionInternal(customHeaders, options)
 }
 
 /**
@@ -396,30 +538,67 @@ export async function requireCustomerPendingSession(): Promise<VerifiedSessionCo
 }
 
 /**
- * API route authorization helper — returns strict 401/403 JSON responses.
+ * API route authorization helper — returns strict 401/403/503 JSON responses
+ * with meaningful, non-sensitive error messages.
  */
 export async function requireApiRoles(
   allowedRoles: readonly AppRole[],
-  customHeaders?: Headers
+  customHeaders?: Headers,
+  options?: { forbiddenMessage?: string }
 ): Promise<
   | { ok: true; context: VerifiedSessionContext }
   | { ok: false; response: NextResponse }
 > {
-  const ctx = await getVerifiedServerSession(customHeaders)
-  if (!ctx) {
+  const resolved = await resolveVerifiedServerSessionDetailed(customHeaders)
+  if (!resolved.ok) {
+    if (resolved.reason === "ACCOUNT_INACTIVE" || resolved.reason === "STAFF_INACTIVE") {
+      return {
+        ok: false,
+        response: NextResponse.json(
+          {
+            code: "ACCOUNT_INACTIVE",
+            error: "Your account is inactive.",
+          },
+          { status: 403 }
+        ),
+      }
+    }
+    if (resolved.reason === "TRANSIENT_ERROR") {
+      return {
+        ok: false,
+        response: NextResponse.json(
+          {
+            code: "TRANSIENT_ERROR",
+            error:
+              "Temporary connection issue while verifying your session. Please try again.",
+          },
+          { status: 503 }
+        ),
+      }
+    }
     return {
       ok: false,
       response: NextResponse.json(
-        { error: "Authentication required" },
+        {
+          code: resolved.reason,
+          error: "Session expired. Please log in again.",
+        },
         { status: 401 }
       ),
     }
   }
+
+  const ctx = resolved.context
   if (!allowedRoles.includes(ctx.user.role)) {
     return {
       ok: false,
       response: NextResponse.json(
-        { error: "Insufficient permissions for this resource" },
+        {
+          code: "FORBIDDEN",
+          error:
+            options?.forbiddenMessage ??
+            "Insufficient permissions for this resource",
+        },
         { status: 403 }
       ),
     }

@@ -127,15 +127,15 @@ export const auth = betterAuth({
     enabled: true,
     storage: "database",
     window: 60,
-    max: 60,
+    max: 300, // Allow concurrent multi-manager store counters sharing one IP while keeping strict auth rules below
     customRules: {
       "/sign-in/email": {
         window: 60,
-        max: 12,
+        max: 15,
       },
       "/sign-up/email": {
         window: 60,
-        max: 10,
+        max: 15,
       },
       "/request-password-reset": {
         window: 300,

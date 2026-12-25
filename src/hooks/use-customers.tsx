@@ -19,7 +19,12 @@ export function notifyCustomersRefresh() {
 
 export type CustomerMutationResult =
   | { ok: true; customer: Customer }
-  | { ok: false; error: string; field?: "phone" | "email" | "billNumber" }
+  | {
+      ok: false
+      error: string
+      field?: "phone" | "email" | "billNumber"
+      authExpired?: boolean
+    }
 
 export function useCustomers() {
   const [customers, setCustomers] = React.useState<Customer[]>([])
@@ -116,17 +121,40 @@ export function useCustomers() {
   const addCustomer = React.useCallback(
     async (input: CreateCustomerInput): Promise<CustomerMutationResult> => {
       try {
-        const res = await fetch("/api/admin/customers", {
+        let res = await fetch("/api/admin/customers", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
           credentials: "include",
+          cache: "no-store",
           body: JSON.stringify(input),
         })
+
+        // Retry once cleanly on transient 503 connection hiccup (never retries 400/401/403/409)
+        if (res.status === 503) {
+          await new Promise((r) => setTimeout(r, 250))
+          res = await fetch("/api/admin/customers", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            credentials: "include",
+            cache: "no-store",
+            body: JSON.stringify(input),
+          })
+        }
+
         const data = (await res.json().catch(() => null)) as {
           customer?: Customer
           error?: string
           field?: "phone" | "email" | "billNumber"
+          code?: string
         } | null
+
+        if (res.status === 401) {
+          return {
+            ok: false,
+            authExpired: true,
+            error: data?.error || "Session expired. Please log in again.",
+          }
+        }
 
         if (!res.ok || !data?.customer) {
           return {
@@ -142,7 +170,7 @@ export function useCustomers() {
       } catch {
         return {
           ok: false,
-          error: "Network error while creating customer record.",
+          error: "Network error while creating customer record. Please try again.",
         }
       }
     },

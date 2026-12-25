@@ -33,8 +33,16 @@ export function createDbClient(connectionString?: string): {
   const pool = new Pool({
     connectionString: url,
     max: 10,
-    idleTimeoutMillis: 20_000,
-    connectionTimeoutMillis: 10_000,
+    idleTimeoutMillis: 15_000,
+    connectionTimeoutMillis: 15_000,
+    allowExitOnIdle: true,
+  })
+  // Prevent dropped idle Neon serverless WebSockets from emitting uncaught ErrorEvents
+  pool.on("error", (err: unknown) => {
+    console.warn(
+      "[db/pool] Recycled idle Neon connection after socket error:",
+      err instanceof Error ? err.message : String(err)
+    )
   })
   const db = drizzle({ client: pool, schema })
   return { pool, db }

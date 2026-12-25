@@ -1,6 +1,7 @@
 "use client"
 
 import * as React from "react"
+import { useRouter } from "next/navigation"
 import { useForm } from "react-hook-form"
 import { zodResolver } from "@hookform/resolvers/zod"
 import {
@@ -36,6 +37,7 @@ import {
   tierLabelToCode,
 } from "@/lib/membership-rules"
 import { useStoreAuth } from "@/hooks/use-auth"
+import { ROUTES } from "@/constants/routes"
 import type {
   CreateCustomerInput,
   Customer,
@@ -81,6 +83,7 @@ function AddCustomerModalForm({
     values: CreateCustomerInput
   ) => Promise<CustomerMutationResult> | CustomerMutationResult
 }) {
+  const router = useRouter()
   const { user: storeUser, business, activeScope, assignedLocation } =
     useStoreAuth()
   const isSuperAdmin = storeUser.role === "admin"
@@ -157,6 +160,15 @@ function AddCustomerModalForm({
     })
 
     if (!result.ok) {
+      if (result.authExpired) {
+        vastraToast.error(
+          "Session expired",
+          result.error || "Session expired. Please log in again."
+        )
+        handleModalOpenChange(false)
+        router.push(`${ROUTES.auth.login}?next=${encodeURIComponent(ROUTES.admin.customers)}`)
+        return
+      }
       if (result.field === "phone" || result.field === "billNumber") {
         setError(result.field, { message: result.error })
       }

@@ -54,7 +54,9 @@ export async function proxy(request: NextRequest) {
       return NextResponse.redirect(loginUrl)
     }
 
-    const verified = await getVerifiedServerSession(request.headers)
+    const verified = await getVerifiedServerSession(request.headers, {
+      disableRefresh: true,
+    })
     if (!verified) {
       const loginUrl = new URL("/login", request.url)
       loginUrl.searchParams.set("next", `${pathname}${search}`)
@@ -79,7 +81,9 @@ export async function proxy(request: NextRequest) {
       return NextResponse.redirect(new URL("/customer/login", request.url))
     }
 
-    const verified = await getVerifiedServerSession(request.headers)
+    const verified = await getVerifiedServerSession(request.headers, {
+      disableRefresh: true,
+    })
     if (!verified) {
       return NextResponse.redirect(new URL("/customer/login", request.url))
     }
@@ -102,7 +106,9 @@ export async function proxy(request: NextRequest) {
       return NextResponse.redirect(customerLoginUrl)
     }
 
-    const verified = await getVerifiedServerSession(request.headers)
+    const verified = await getVerifiedServerSession(request.headers, {
+      disableRefresh: true,
+    })
     if (!verified) {
       const customerLoginUrl = new URL("/customer/login", request.url)
       customerLoginUrl.searchParams.set("next", `${pathname}${search}`)

@@ -1,7 +1,7 @@
 import { after, NextResponse } from "next/server"
 import { and, desc, eq, or, sql } from "drizzle-orm"
 import { z } from "zod"
-import { auth } from "@/lib/auth"
+import { hashPassword } from "better-auth/crypto"
 import { getDb } from "@/db"
 import {
   accounts,
@@ -29,7 +29,6 @@ import {
 } from "@/lib/business-scope"
 import {
   computeInitials,
-  generateNextMembershipCode,
   normalizePhone,
 } from "@/lib/server-auth-helpers"
 import { checkApiRateLimit } from "@/lib/api-rate-limit"
@@ -294,13 +293,14 @@ export async function GET(request: Request) {
 export async function POST(request: Request) {
   const guard = await requireApiRoles(
     ["admin", "manager", "staff"],
-    request.headers
+    request.headers,
+    { forbiddenMessage: "You do not have permission to create customers." }
   )
   if (!guard.ok) return guard.response
 
   const rate = await checkApiRateLimit({
     key: `create-customer:${guard.context.user.id}`,
-    limit: 40,
+    limit: 60,
     windowMs: 60_000,
   })
   if (!rate.ok) return rate.response
@@ -359,10 +359,7 @@ export async function POST(request: Request) {
           )
           if (!resolvedLocation) {
             return NextResponse.json(
-              {
-                error:
-                  "Please select a valid ATTACH location (Visakhapatnam or Bobbili).",
-              },
+              { error: "Invalid business or location assignment." },
               { status: 400 }
             )
           }
@@ -370,24 +367,29 @@ export async function POST(request: Request) {
           resolvedLocation =
             guard.context.selectedLocation ?? targetLocations[0] ?? null
         }
+        if (!resolvedLocation) {
+          return NextResponse.json(
+            { error: "Invalid business or location assignment." },
+            { status: 400 }
+          )
+        }
       } else {
         resolvedLocation = null
       }
     } else {
-      // Manager or Staff: strictly bound to assigned business & location
+      // Manager or Staff: strictly bound to active staff profile's assigned business & location
+      if (!guard.context.staffProfile) {
+        return NextResponse.json(
+          { error: "Invalid business or location assignment." },
+          { status: 403 }
+        )
+      }
       targetBusiness = guard.context.business
       if (targetBusiness.code === "ATTACH") {
-        resolvedLocation =
-          guard.context.assignedLocation ??
-          guard.context.selectedLocation ??
-          guard.context.locations[0] ??
-          null
+        resolvedLocation = guard.context.assignedLocation ?? null
         if (!resolvedLocation) {
           return NextResponse.json(
-            {
-              error:
-                "Your manager account is not assigned to an ATTACH location. Contact your Super Administrator.",
-            },
+            { error: "Invalid business or location assignment." },
             { status: 403 }
           )
         }
@@ -419,8 +421,27 @@ export async function POST(request: Request) {
           : `member.${phoneNormalized}@mobile.manhar.local`
 
     const db = getDb()
-    const [existingPhone, existingAuthUser] = await Promise.all([
-      db
+    const [tierMap, settings, passwordHash] = await Promise.all([
+      ensureMembershipTierDefaults(db, businessId),
+      storeSettingsService.getStoreSettings(db, businessId),
+      hashPassword(input.password || "1111"),
+    ])
+    const tierConfig =
+      tierMap.get(requestedTierCode) ??
+      DEFAULT_MEMBERSHIP_TIER_CONFIGS[requestedTierCode]
+
+    const storeTimezone = settings.storeTimezone
+    const stampsPerCard = settings.stampsPerCard
+    const now = new Date()
+    const todayIso =
+      input.registrationDate ?? toStoreCalendarDateIso(now, storeTimezone)
+    const creatorName = guard.context.user.name || `${targetBusiness.name} Admin`
+    const creatorRole: "admin" | "staff" =
+      guard.context.user.role === "admin" ? "admin" : "staff"
+
+    const created = await db.transaction(async (tx) => {
+      // 0. Atomic duplicate customer check inside transaction (prevents race conditions on retries)
+      const [existingPhone] = await tx
         .select({
           id: customerProfiles.id,
           fullName: customerProfiles.fullName,
@@ -432,8 +453,17 @@ export async function POST(request: Request) {
             eq(customerProfiles.phoneNormalized, phoneNormalized)
           )
         )
-        .limit(1),
-      db
+        .limit(1)
+
+      if (existingPhone) {
+        throw new DirectRegistrationError(
+          409,
+          "phone",
+          `Customer already exists (${existingPhone.fullName}).`
+        )
+      }
+
+      const [existingAuthUser] = await tx
         .select({
           id: users.id,
           fullName: users.fullName,
@@ -448,42 +478,49 @@ export async function POST(request: Request) {
             )
           )
         )
-        .limit(1),
-    ])
+        .limit(1)
 
-    if (existingPhone[0] || existingAuthUser[0]) {
-      const conflictName =
-        existingPhone[0]?.fullName || existingAuthUser[0]?.fullName || "another customer"
-      return NextResponse.json(
-        {
-          field: "phone",
-          error: `A customer with this phone number already exists (${conflictName}).`,
-        },
-        { status: 409 }
+      if (existingAuthUser) {
+        throw new DirectRegistrationError(
+          409,
+          "phone",
+          `Customer already exists (${existingAuthUser.fullName}).`
+        )
+      }
+
+      // Generate unique sequential membership code safely under transaction advisory lock
+      await tx.execute(
+        sql`SELECT pg_advisory_xact_lock(hashtext('vastra_membership_code_seq'))`
       )
-    }
+      const recentCodes = await tx
+        .select({ code: loyaltyMemberships.membershipCode })
+        .from(loyaltyMemberships)
+        .orderBy(desc(loyaltyMemberships.createdAt))
+        .limit(100)
+      let maxNum = 1099
+      for (const row of recentCodes) {
+        const match = /^VST-(\d+)$/i.exec(row.code.trim())
+        if (match) {
+          const parsedNum = Number.parseInt(match[1], 10)
+          if (Number.isFinite(parsedNum) && parsedNum > maxNum) {
+            maxNum = parsedNum
+          }
+        }
+      }
+      let membershipCode = `VST-${maxNum + 1}`
+      for (let offset = 1; offset <= 25; offset += 1) {
+        const candidate = `VST-${maxNum + offset}`
+        const [collision] = await tx
+          .select({ id: loyaltyMemberships.id })
+          .from(loyaltyMemberships)
+          .where(eq(loyaltyMemberships.membershipCode, candidate))
+          .limit(1)
+        if (!collision) {
+          membershipCode = candidate
+          break
+        }
+      }
 
-    const [tierMap, settings, authCtx] = await Promise.all([
-      ensureMembershipTierDefaults(db, businessId),
-      storeSettingsService.getStoreSettings(db, businessId),
-      auth.$context,
-    ])
-    const passwordHash = await authCtx.password.hash(input.password || "1111")
-    const tierConfig =
-      tierMap.get(requestedTierCode) ??
-      DEFAULT_MEMBERSHIP_TIER_CONFIGS[requestedTierCode]
-
-    const membershipCode = await generateNextMembershipCode()
-    const storeTimezone = settings.storeTimezone
-    const stampsPerCard = settings.stampsPerCard
-    const now = new Date()
-    const todayIso =
-      input.registrationDate ?? toStoreCalendarDateIso(now, storeTimezone)
-    const creatorName = guard.context.user.name || `${targetBusiness.name} Admin`
-    const creatorRole: "admin" | "staff" =
-      guard.context.user.role === "admin" ? "admin" : "staff"
-
-    const created = await db.transaction(async (tx) => {
       // 1. Validate bill number uniqueness across existing customers & badges in this business
       const [existingOwnerByNum] = await tx
         .select({ id: customerProfiles.id })
@@ -503,7 +540,7 @@ export async function POST(request: Request) {
         throw new DirectRegistrationError(
           409,
           "billNumber",
-          "This bill number is already assigned to another customer."
+          "Bill number is already assigned."
         )
       }
 
@@ -522,7 +559,7 @@ export async function POST(request: Request) {
         throw new DirectRegistrationError(
           409,
           "billNumber",
-          "This bill number is already linked to an existing loyalty badge."
+          "Bill number is already assigned."
         )
       }
 
@@ -869,9 +906,29 @@ export async function POST(request: Request) {
         { status: error.status }
       )
     }
+    // Map concurrent PostgreSQL unique constraint violations (23505) to clear 409 responses
+    const pgCode =
+      (error as { code?: string; cause?: { code?: string; constraint?: string } })?.code ??
+      (error as { cause?: { code?: string; constraint?: string } })?.cause?.code
+    const pgConstraint =
+      (error as { constraint?: string; cause?: { constraint?: string } })?.constraint ??
+      (error as { cause?: { constraint?: string } })?.cause?.constraint ??
+      ""
+    if (pgCode === "23505") {
+      if (pgConstraint.includes("bill")) {
+        return NextResponse.json(
+          { field: "billNumber", error: "Bill number is already assigned." },
+          { status: 409 }
+        )
+      }
+      return NextResponse.json(
+        { field: "phone", error: "Customer already exists." },
+        { status: 409 }
+      )
+    }
     console.error("[POST /api/admin/customers] Failed:", error)
     return NextResponse.json(
-      { error: "Unable to register customer in database." },
+      { error: "Unable to register customer right now. Please try again." },
       { status: 500 }
     )
   }
